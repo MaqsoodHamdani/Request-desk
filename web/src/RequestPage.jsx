@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useData } from './api.js';
-import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, SOURCE_LABEL, activityText, channelWord, contact, duration, senderName, when } from './format.js';
+import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, SOURCE_LABEL, activityText, channelWord, contact, date, duration, senderName, when } from './format.js';
 import { filterLink } from './filters.js';
 import { RequestSkeleton } from './skeletons.jsx';
 import { Icon, Level, Status, Tile } from './ui.jsx';
+import { NoteList } from './notes.jsx';
+import { Facts } from './PropertyPage.jsx';
 import { ChangePriority, MarkDone } from './dialogs.jsx';
 
 const statusValue = (r) => (r.status === 'waiting' ? `waiting:${r.holdReason}` : r.status);
@@ -64,6 +66,7 @@ export function RequestPage({ id, me, staff, now, act }) {
             ))}
           </section>
           {r.resolutionNote && <section className="card"><h2>What was done</h2><p className="message">{r.resolutionNote}</p></section>}
+          <FixedBefore jobs={r.knowledge?.fixedBefore ?? []} />
           <Why r={r} now={now} />
           <section className="card">
             <h2>Activity</h2>
@@ -80,15 +83,15 @@ export function RequestPage({ id, me, staff, now, act }) {
               <Select label="Status" value={statusValue(r)} onChange={changeStatus}>
                 {r.status === 'new' && <option value="new">New</option>}
                 <option value="in_progress">In progress</option>
-                <option value="waiting:contractor">On hold: waiting for contractor</option>
+                <option value="waiting:contractor">On hold: waiting for vendor</option>
                 <option value="waiting:tenant">On hold: waiting for tenant</option>
                 <option value="waiting:other">On hold: other reason</option>
               </Select>
               <Select label="Assignee" value={r.assignee?.id ?? ''} onChange={(v) => patch({ assigneeId: v ? Number(v) : null }, 'Assignee changed')}>
                 <option value="">Unassigned</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </Select>
-              <Select label="Contractor" value={r.contractor?.id ?? ''} onChange={(v) => patch({ contractorId: v ? Number(v) : null }, 'Contractor changed')}>
-                <option value="">None yet</option>{options?.contractors.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.cities})</option>)}
+              <Select label="Vendor" value={r.contractor?.id ?? ''} onChange={(v) => patch({ contractorId: v ? Number(v) : null }, 'Vendor changed')}>
+                <option value="">None yet</option><VendorOptions vendors={options?.contractors ?? []} here={r.knowledge?.vendorIds ?? []} />
               </Select>
               <Select label="Category" value={r.category} onChange={(v) => patch({ category: v }, 'Category changed')}>
                 {(options?.categories ?? [{ key: r.category, label: r.categoryLabel }]).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
@@ -96,10 +99,11 @@ export function RequestPage({ id, me, staff, now, act }) {
             </section>
           )}
           <section className="card">
-            <div className="with-tile"><Tile property={r.property} /><div><h2>{r.property?.ref ?? 'No property matched'}</h2><span className="muted small">{r.property ? `Property, ${r.property.city}` : 'The sender is not in the tenant list'}</span></div></div>
+            <div className="with-tile"><Tile property={r.property} /><div><h2>{r.property ? <a className="strong" href={`#/property/${r.property.id}`}>{r.property.ref}</a> : 'No property matched'}</h2><span className="muted small">{r.property ? `Property, ${r.property.city}` : 'The sender is not in the tenant list'}</span></div></div>
             {r.property ? (
               <dl className="facts">
                 <dt>Address</dt><dd>{r.property.address}</dd>
+                <dt>Looked after by</dt><dd>{r.knowledge.main?.name ?? 'Nobody'}{r.knowledge.backup && `, backup ${r.knowledge.backup.name}`}</dd>
                 {r.tenant && <><dt>Tenant</dt><dd>{r.tenant.fullName}</dd>{r.tenant.phone && <><dt>Phone</dt><dd className="n">{contact(r.tenant.phone)}</dd></>}{r.tenant.email && <><dt>Email</dt><dd>{r.tenant.email}</dd></>}
                   {r.tenant.flag && <><dt>Flag</dt><dd><span className="pill level-urgent"><i />{r.tenant.flag}</span></dd></>}</>}
               </dl>
@@ -109,6 +113,7 @@ export function RequestPage({ id, me, staff, now, act }) {
               </Select></div>
             )}
           </section>
+          {r.knowledge && <GoodToKnow k={r.knowledge} property={r.property} />}
         </div>
       </div>
 
@@ -121,6 +126,40 @@ export function RequestPage({ id, me, staff, now, act }) {
 const Select = ({ label, value, onChange, children }) => (
   <label className="field"><span className="field-label">{label}</span><select value={value} onChange={(e) => onChange(e.target.value)}>{children}</select></label>
 );
+
+/** Vendors who already work at this property come first. */
+function VendorOptions({ vendors, here }) {
+  const option = (c) => <option key={c.id} value={c.id}>{c.name} ({c.cities})</option>;
+  const known = vendors.filter((c) => here.includes(c.id)), rest = vendors.filter((c) => !here.includes(c.id));
+  return known.length ? <><optgroup label="Attached to this property">{known.map(option)}</optgroup><optgroup label="Other vendors">{rest.map(option)}</optgroup></> : rest.map(option);
+}
+
+function FixedBefore({ jobs }) {
+  if (!jobs.length) return null;
+  return (
+    <section className="card">
+      <h2>Fixed here before</h2>
+      <ul className="notes">{jobs.map((j) => (
+        <li key={j.id}><span>
+          <span className="note-body">{j.resolutionNote}</span>
+          <span className="muted small block">{j.vendor && <a className="link inline" href={`#/vendor/${j.vendor.id}`}>{j.vendor.name}</a>}{j.vendor && ', '}{j.handledBy && `handled by ${j.handledBy.name}, `}{date(j.closedAt)}. <a className="link inline" href={`#/request/${j.id}`}>#{j.id} {j.summary}</a></span>
+        </span></li>
+      ))}</ul>
+    </section>
+  );
+}
+
+function GoodToKnow({ k, property }) {
+  const notes = [...k.notes, ...k.tenantNotes];
+  return (
+    <section className="card">
+      <div className="card-title-row"><h2>Good to know</h2><a className="link" href={`#/property/${property.id}`}>Open property</a></div>
+      <Facts of={k} />
+      <NoteList notes={notes} />
+      {k.invoicing.length > 0 && <><h3 className="sub">Invoicing exceptions</h3><NoteList notes={k.invoicing} /></>}
+    </section>
+  );
+}
 
 function Why({ r, now }) {
   const points = r.reasons.filter((x) => x.points !== null);

@@ -21,6 +21,7 @@ const PATHS = {
   warning: <><path d="M12 4l9 15.5H3z" /><path d="M12 10v4M12 16.8v.2" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   copy: <path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4" />,
+  wrench: <path d="M14.7 6.3a4.2 4.2 0 0 1 5.4-1.6L17.3 7.5l.4 2.1 2.1.4 2.8-2.8a4.2 4.2 0 0 1-5.7 5.2L9 20.3a2.1 2.1 0 0 1-3-3l7.9-7.9a4.2 4.2 0 0 1 .8-3.1z" transform="translate(-2 -.5)" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
 };
 PATHS.in_person = PATHS.person;
@@ -52,7 +53,16 @@ export const Bubbles = ({ options, current }) => options.map((o) => (
   <a key={o.key} href={o.href} className={`bubble${o.key === 'late' && o.count ? ' hot' : ''}`} aria-current={o.key === current ? 'true' : undefined}>{o.label}<span className="n">{o.count}</span></a>
 ));
 
+/** @param options [[key, text]], or an object. An object with number-like keys would lose its order. */
+export const FilterSelect = ({ label, value, off, options, onChange }) => (
+  <select className={`filter-select${value === off ? '' : ' on'}`} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+    {(Array.isArray(options) ? options : Object.entries(options)).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+  </select>
+);
+
 export const Empty = ({ title, children }) => <div className="empty"><strong>{title}</strong><span>{children}</span></div>;
+/** Instead of a page whose data cannot be read. */
+export const NotLoaded = ({ error }) => <div className="card" role="alert"><strong>This page could not load.</strong><p className="lead">{error.message.replace(/\.$/, "")}. If the app was just updated, stop it and run npm start again.</p></div>;
 export const Problem = ({ children }) => <p className="problem" role="alert">{children}</p>;
 
 export function Field({ label, error, hint, children }) {

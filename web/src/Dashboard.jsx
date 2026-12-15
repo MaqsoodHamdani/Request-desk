@@ -1,11 +1,10 @@
 import { useData } from './api.js';
-import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, activityText, ago, countByLevel, dayDiff, dueText, duration, levelSentence, senderName, time, when } from './format.js';
+import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, activityText, ago, countByLevel, dayDiff, dueText, duration, levelSentence, senderName, time, when, plural } from './format.js';
 import { filterLink } from './filters.js';
 import { whyText } from './Requests.jsx';
 import { DashboardSkeleton, RowsSkeleton } from './skeletons.jsx';
 import { Empty, Icon, Level, LevelBar, Status, Tile } from './ui.jsx';
 
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const left = (r, now) => new Date(r.dueAt) - new Date(now);
 
 /** The whole team's work at a glance. New requests belong to nobody yet, so they show up here first. */
@@ -53,7 +52,7 @@ function Numbers({ items, now }) {
   const unassigned = items.filter((i) => !i.assignee);
   const held = items.filter((i) => i.status === 'waiting');
   const longest = late.reduce((a, b) => (a && a.dueAt < b.dueAt ? a : b), null);
-  const heldFor = [['contractor', 'for a contractor'], ['tenant', 'for a tenant'], ['other', 'for another reason']]
+  const heldFor = [['contractor', 'for a vendor'], ['tenant', 'for a tenant'], ['other', 'for another reason']]
     .map(([key, text]) => [held.filter((i) => i.holdReason === key).length, text]).filter(([n]) => n).map(([n, text]) => `${n} ${text}`).join(', ');
   return (
     <section className="card flush numbers" aria-label="Request numbers">

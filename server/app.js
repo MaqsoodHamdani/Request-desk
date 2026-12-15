@@ -8,6 +8,10 @@ import { seed } from './db/seed.js';
 import { makeTriage } from './services/triage.js';
 import { makeIntake } from './services/intake.js';
 import { makeRequests } from './services/requests.js';
+import { FACTS, makeProperties } from './services/properties.js';
+import { makeVendors } from './services/vendors.js';
+import { makeNotes } from './services/notes.js';
+import { makeHandover } from './services/handover.js';
 import { makeAlerts } from './services/alerts.js';
 import { makeOutbox } from './services/outbox.js';
 import { makeClock } from './services/clock.js';
@@ -19,6 +23,7 @@ import { SAMPLE_MESSAGES } from './providers/messaging/sample-messages.js';
 export const CHANNELS = ['phone', 'whatsapp', 'email', 'in_person'];
 const STATUSES = ['new', 'in_progress', 'waiting', 'closed'];
 const HOLD_REASONS = ['contractor', 'tenant', 'other'];
+const NOTE_TYPES = ['property', 'tenant', 'vendor', 'invoicing'];
 const SKIP_HOURS = [1, 24];
 const MAX_BODY = 1_000_000;
 const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
@@ -42,6 +47,12 @@ function id(v, field, { nullable = true } = {}) {
   return v;
 }
 
+/** What a note says and what kind it is. Who or what it is about comes separately. */
+const noteInput = (n) => ({
+  type: oneOf(n.type, NOTE_TYPES, 'type', 'What the note is about'),
+  body: text(n.body, 'body', { min: 3, max: 1000, label: 'A note' }),
+});
+
 // ---------- Wiring ----------
 /**
  * @param {{db: import('node:sqlite').DatabaseSync, llm: object, messaging: Record<string, object>, mail: object,
@@ -56,7 +67,11 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const alerts = makeAlerts({ db, repos, outbox, clock });
   const triage = makeTriage({ repos, llm, llmTimeoutMs: config.llmTimeoutMs });
   const intake = makeIntake({ db, repos, triage, clock });
-  const requests = makeRequests({ db, repos, triage, outbox, clock });
+  const properties = makeProperties({ db, repos, clock });
+  const notes = makeNotes({ repos, clock });
+  const handover = makeHandover({ db, repos, clock });
+  const vendors = makeVendors({ repos });
+  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes });
 
   /** Runs after every change and every 30 seconds. Never fails the request that caused it. */
   function tick() {
@@ -143,8 +158,51 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
       .map(([k, v]) => [k, text(v, 'replies', { max: 2000, label: 'The reply' })]));
     return requests.close(reqId(params), {
       note: text(body.note, 'note', { min: 3, max: 1000, label: 'A note on what was done' }), replies,
+      learned: body.learned ? noteInput(body.learned) : null,
     }, staff);
   }, { write: true });
+
+  // ---------- What the firm knows ----------
+  on('GET', '/api/properties', () => properties.list());
+  on('GET', '/api/properties/:id', ({ params }) => properties.get(reqId(params)));
+  on('PATCH', '/api/properties/:id', ({ params, body, staff }) => {
+    const patch = {};
+    for (const k of ['mainStaffId', 'backupStaffId']) if (k in body) patch[k] = id(body[k], k);
+    for (const k of Object.keys(FACTS)) if (k in body) patch[k] = text(body[k] ?? '', k, { min: 0, max: 1000, label: FACTS[k] }) || null;
+    if (!Object.keys(patch).length) throw badRequest('Send something to change');
+    return properties.update(reqId(params), patch, staff);
+  }, { write: true });
+  on('POST', '/api/properties/:id/vendors', ({ params, body, staff }) =>
+    properties.attach(reqId(params), id(body.vendorId, 'vendorId', { nullable: false }), staff), { write: true });
+  on('DELETE', '/api/properties/:id/vendors/:vendorId', ({ params, staff }) =>
+    properties.detach(reqId(params), id(Number(params.vendorId), 'vendorId', { nullable: false }), staff), { write: true });
+
+  on('POST', '/api/handover', ({ body, staff }) => handover({
+    fromId: id(body.fromId, 'fromId'), toId: id(body.toId, 'toId'), requests: body.requests === true, properties: body.properties === true,
+  }, staff), { write: true });
+
+  on('POST', '/api/notes', ({ body, staff }) => ({
+    status: 201,
+    body: notes.add({
+      ...noteInput(body), propertyId: id(body.propertyId, 'propertyId'), tenantId: id(body.tenantId, 'tenantId'), vendorId: id(body.vendorId, 'vendorId'),
+    }, staff),
+  }), { write: true });
+  on('DELETE', '/api/notes/:id', ({ params, staff }) => notes.remove(reqId(params), staff), { write: true });
+
+  const vendorInput = (body) => ({
+    name: text(body.name, 'name', { max: 100, label: 'A name' }),
+    trade: oneOf(body.trade, Object.keys(CATEGORIES), 'trade', 'Trade'),
+    cities: text(body.cities, 'cities', { max: 200, label: 'At least one city' }),
+    phone: text(body.phone ?? '', 'phone', { min: 0, max: 50, label: 'The phone number' }) || null,
+    email: text(body.email ?? '', 'email', { min: 0, max: 200, label: 'The email' }) || null,
+  });
+  on('POST', '/api/vendors', ({ body }) => ({ status: 201, body: vendors.add(vendorInput(body)) }), { write: true });
+  on('PATCH', '/api/vendors/:id', ({ params, body }) => {
+    const vendorId = reqId(params);
+    return vendors.update(vendorId, vendorInput({ ...vendors.get(vendorId), ...body }));
+  }, { write: true });
+  on('GET', '/api/vendors', () => vendors.list());
+  on('GET', '/api/vendors/:id', ({ params }) => vendors.get(reqId(params)));
 
   // Webhook: real channels cannot send X-Staff-Id, so this route does not require it.
   on('POST', '/api/inbound/:channel', async ({ params, req, body, rawBody }) => {

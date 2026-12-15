@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Refresh, api, getStaffId, setStaffId, useData } from './api.js';
 import { duration, longDay, time } from './format.js';
 import { Avatar, Icon } from './ui.jsx';
 import { Dashboard } from './Dashboard.jsx';
 import { Requests } from './Requests.jsx';
 import { RequestPage } from './RequestPage.jsx';
+import { Properties } from './Properties.jsx';
+import { PropertyPage } from './PropertyPage.jsx';
+import { VendorPage, Vendors } from './Vendors.jsx';
 import { Alerts, AlertsBell, Outbox } from './Lists.jsx';
 import { Bone, PageSkeleton } from './skeletons.jsx';
 import { NewRequest, Simulate } from './dialogs.jsx';
-import { readFilters } from './filters.js';
+import { readAlertFilters, readFilters, readPropertyFilters, readVendorFilters } from './filters.js';
 
 function useRoute() {
   const read = () => {
@@ -18,12 +21,16 @@ function useRoute() {
   };
   const [route, setRoute] = useState(read);
   useEffect(() => {
-    const onChange = () => { setRoute(read()); window.scrollTo(0, 0); };
+    let path = location.hash.split('?')[0];
+    // A new page starts at the top. Filtering or searching the same page stays where it is.
+    const onChange = () => { const now = location.hash.split('?')[0]; setRoute(read()); if (now !== path) window.scrollTo(0, 0); path = now; };
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
   return route;
 }
+
+const TITLES = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests', properties: 'Properties', property: 'Properties', vendors: 'Vendors', vendor: 'Vendors' };
 
 function NavLink({ to, icon, current, count, hot, children }) {
   return (
@@ -45,12 +52,18 @@ export function App() {
   return <Refresh.Provider value={value}><Shell refresh={refresh} /></Refresh.Provider>;
 }
 
+/** A popover, so it also shows above an open dialog. */
+function Toast({ toast }) {
+  const ref = useRef(null);
+  useEffect(() => { ref.current.hidePopover(); ref.current.showPopover(); }, [toast]);
+  return <p ref={ref} popover="manual" className={toast.bad ? 'bad' : ''}>{toast.text}</p>;
+}
+
 function Shell({ refresh }) {
   const route = useRoute();
   const [staffId, setStaff] = useState(getStaffId);
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState(null);
-  const [search, setSearch] = useState('');
   const { data: status, error } = useData('/status');
   const { data: staff } = useData('/staff');
   // ponytail: loads done requests too, so every bubble has a count. Page the done ones once there are thousands.
@@ -63,12 +76,12 @@ function Shell({ refresh }) {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  /** Runs a change, reads everything again and reports the result. Returns false when it failed. */
+  /** Runs a change, reads everything again and reports the result. `done` may build its text from the answer. Returns false when it failed. */
   const act = useCallback(async (method, path, body, done) => {
     try {
-      await api(method, path, body);
+      const answer = await api(method, path, body);
       refresh();
-      if (done) setToast({ text: done });
+      if (done) setToast({ text: typeof done === 'function' ? done(answer) : done });
       return true;
     } catch (err) {
       refresh();
@@ -86,7 +99,7 @@ function Shell({ refresh }) {
 
   const items = queue?.items;
   const now = status?.now;
-  const title = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests' }[route.page] ?? 'Dashboard';
+  const title = TITLES[route.page] ?? 'Dashboard';
   const inList = route.page === 'requests';
   const mine = items?.filter((i) => i.status !== 'closed' && i.assignee?.id === me?.id).length;
 
@@ -100,6 +113,8 @@ function Shell({ refresh }) {
         <p className="nav-head">Work</p>
         <NavLink to="" icon="grid" current={route.page === 'dashboard'}>Dashboard</NavLink>
         <NavLink to="requests" icon="inbox" current={inList || route.page === 'request'} count={mine}>Requests</NavLink>
+        <NavLink to="properties" icon="building" current={['properties', 'property'].includes(route.page)}>Properties</NavLink>
+        <NavLink to="vendors" icon="wrench" current={['vendors', 'vendor'].includes(route.page)}>Vendors</NavLink>
         <NavLink to="alerts" icon="bell" current={route.page === 'alerts'} count={status?.openAlerts} hot>Alerts</NavLink>
         <NavLink to="outbox" icon="send" current={route.page === 'outbox'}>Outbox</NavLink>
         {status?.demoMode && <>
@@ -126,13 +141,6 @@ function Shell({ refresh }) {
       <div className="main">
         <header className="top">
           <p className="top-title">{title}</p>
-          {inList && (
-            <div className="search">
-              <Icon name="search" size={15} />
-              <label className="sr" htmlFor="search">Search</label>
-              <input id="search" type="search" placeholder="Search requests, properties, tenants" value={search} onChange={(e) => setSearch(e.target.value)} />
-            </div>
-          )}
           {!now ? <span className="push"><Bone w={190} h={38} r={10} /></span> : (
             <span className={`n date${status.skippedMs ? ' ahead' : ''}`}>
               <Icon name="calendar" size={16} />{longDay(now)}, {time(now)}
@@ -146,10 +154,14 @@ function Shell({ refresh }) {
         <main>
           {!(now && me) ? !error && <PageSkeleton page={route.page} /> : (
             route.page === 'dashboard' ? <Dashboard items={items} me={me} now={now} act={act} onSimulate={() => setDialog('simulate')} />
-              : inList ? <Requests filters={readFilters(route.query)} items={items} me={me} now={now} search={search} setSearch={setSearch} />
+              : inList ? <Requests filters={readFilters(route.query)} items={items} me={me} staff={staff} now={now} />
               : route.page === 'request' ? <RequestPage key={route.id} id={route.id} me={me} staff={staff} now={now} act={act} />
-                : route.page === 'alerts' ? <Alerts now={now} query={route.query} />
-                  : route.page === 'outbox' ? <Outbox now={now} status={status} />
+              : route.page === 'properties' ? <Properties filters={readPropertyFilters(route.query)} requests={items} me={me} staff={staff} act={act} />
+              : route.page === 'property' ? <PropertyPage key={route.id} id={route.id} me={me} staff={staff} act={act} />
+              : route.page === 'vendors' ? <Vendors filters={readVendorFilters(route.query)} />
+              : route.page === 'vendor' ? <VendorPage key={route.id} id={route.id} act={act} />
+                : route.page === 'alerts' ? <Alerts now={now} filters={readAlertFilters(route.query)} requests={items} />
+                  : route.page === 'outbox' ? <Outbox now={now} status={status} q={new URLSearchParams(route.query).get('q') ?? ''} />
                     : <p>That page does not exist. <a href="#/">Go to the dashboard</a></p>
           )}
         </main>
@@ -157,7 +169,7 @@ function Shell({ refresh }) {
 
       {dialog === 'new' && <NewRequest onClose={() => setDialog(null)} onSaved={(id) => { setDialog(null); refresh(); location.hash = `#/request/${id}`; }} />}
       {dialog === 'simulate' && <Simulate onClose={() => setDialog(null)} refresh={refresh} ai={status?.ai} />}
-      <div className="toasts" role="status" aria-live="polite">{toast && <p className={toast.bad ? 'bad' : ''}>{toast.text}</p>}</div>
+      <div className="toasts" role="status" aria-live="polite">{toast && <Toast toast={toast} />}</div>
     </div>
   );
 }

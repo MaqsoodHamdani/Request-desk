@@ -1,23 +1,27 @@
 import { useRef, useState } from 'react';
 import { useData } from './api.js';
 import { channelWord, contact, duration, when } from './format.js';
+import { ALERTS, KIND, alertLink, alertRow, messageRow, narrowAlerts, narrowOutbox, outboxLink } from './filters.js';
+import { readQuery } from './search.js';
+import { FoundIn, Marked, SearchBox } from './SearchBox.jsx';
 import { ListSkeleton, RowsSkeleton } from './skeletons.jsx';
-import { Bubbles, Empty, Icon, Level, Status, Tile } from './ui.jsx';
+import { Bubbles, Empty, Icon, Level, NotLoaded, Status, Tile } from './ui.jsx';
 
-const ALERTS = { all: 'All', not_started: 'Not started', on_hold: 'On hold too long', not_finished: 'Not finished' };
-
-export function Alerts({ now, query }) {
-  const { data } = useData('/alerts');
-  if (!data) return <ListSkeleton what="alerts" bubbles={4} />;
-  const asked = new URLSearchParams(query).get('type');
-  const type = Object.hasOwn(ALERTS, asked) ? asked : 'all';
+export function Alerts({ now, filters, requests }) {
+  const { data, error } = useData('/alerts');
+  if (!data) return error ? <NotLoaded error={error} /> : <ListSkeleton what="alerts" bubbles={4} />;
+  const { type, q } = filters;
   const ofType = (list, t) => (t === 'all' ? list : list.filter((a) => a.type === t));
-  const open = ofType(data.open, type), cleared = ofType(data.cleared, type);
+  const found = narrowAlerts(data.open, requests, q);
+  const open = ofType(found, type), cleared = ofType(narrowAlerts(data.cleared, requests, q), type);
+  const query = readQuery(q), mark = (text) => <Marked text={text} query={query} />;
+  const why = (a) => <FoundIn row={alertRow(a, requests?.find((r) => r.id === a.request.id))} query={query} />;
   return (
     <>
       <div><h1>Alerts</h1><p className="lead">Requests that passed a time limit. An alert clears itself when the request moves on.</p></div>
       <div className="filters" role="group" aria-label="Filter alerts">
-        <Bubbles current={type} options={Object.entries(ALERTS).map(([key, label]) => ({ key, label, count: ofType(data.open, key).length, href: key === 'all' ? '#/alerts' : `#/alerts?type=${key}` }))} />
+        <Bubbles current={type} options={Object.entries(ALERTS).map(([key, label]) => ({ key, label, count: ofType(found, key).length, href: alertLink({ type: key, q }) }))} />
+        <div className="filter-end"><SearchBox label="Search alerts" placeholder="Name, phone, address or #12" hint="Tenant, phone number, address, vendor, assignee or request number" value={q} count={open.length + cleared.length} onChange={(v) => location.replace(alertLink({ type, q: v }))} /></div>
       </div>
       <section className="card flush">
         <div className="card-head"><h2>Open alerts <span className="n muted">{open.length}</span></h2></div>
@@ -25,17 +29,18 @@ export function Alerts({ now, query }) {
           <ul className="rows">{open.map((a) => (
             <li key={a.id}>
               <span className="row-icon late"><Icon name="bell" size={18} /></span>
-              <span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {a.request.summary}</a><span className="muted small">{a.label}, {duration(new Date(now) - new Date(a.dueAt))} past the limit. {a.request.assignee ? `Assigned to ${a.request.assignee.name}.` : 'Nobody is assigned.'}</span></span>
-              <span className="row-side"><Level level={a.request.level} /><Status request={a.request} /><span className="row-ref"><Tile property={a.request.property} />{a.request.property?.ref ?? 'No property'}</span></span>
+              <span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {mark(a.request.summary)}</a><span className="muted small">{mark(a.label)}, {duration(new Date(now) - new Date(a.dueAt))} past the limit. {a.request.assignee ? <>Assigned to {mark(a.request.assignee.name)}.</> : 'Nobody is assigned.'} {why(a)}</span></span>
+              <span className="row-side"><Level level={a.request.level} /><Status request={a.request} /><span className="row-ref"><Tile property={a.request.property} />{a.request.property ? mark(a.request.property.ref) : 'No property'}</span></span>
             </li>
           ))}</ul>
-        ) : data.open.length ? <Empty title="No matches">No open alerts of this kind.</Empty> : <Empty title="Nothing is late">New alerts appear here as soon as a limit passes.</Empty>}
+        ) : found.length ? <Empty title="No matches">No open alerts of this kind{q.trim() && ' match'}. <a className="link" href={alertLink({ q })}>Look in all alerts</a></Empty>
+          : data.open.length ? <Empty title="No matches">No open alert matches this search.</Empty> : <Empty title="Nothing is late">New alerts appear here as soon as a limit passes.</Empty>}
       </section>
       {cleared.length > 0 && (
         <section className="card flush">
           <div className="card-head"><h2>Cleared</h2><span className="muted small">Latest 20</span></div>
           <ul className="rows">{cleared.map((a) => (
-            <li key={a.id}><span className="row-icon"><Icon name="check" size={18} /></span><span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {a.request.summary}</a><span className="muted small">{a.label}, cleared {when(a.clearedAt, now)}</span></span></li>
+            <li key={a.id}><span className="row-icon"><Icon name="check" size={18} /></span><span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {mark(a.request.summary)}</a><span className="muted small">{mark(a.label)}, cleared {when(a.clearedAt, now)}. {why(a)}</span></span></li>
           ))}</ul>
         </section>
       )}
@@ -77,34 +82,37 @@ export function AlertsBell({ count, now }) {
   );
 }
 
-const KIND = { alert: ['bell', 'Late alert'], done: ['check', 'Request done'], reply: ['send', 'Reply to tenant'] };
 const SENT = { pending: 'Sending', simulated: 'Simulated', sent: 'Sent', failed: 'Failed' };
 
-export function Outbox({ now, status }) {
-  const { data } = useData('/outbox');
-  if (!data) return <ListSkeleton what="messages" />;
+export function Outbox({ now, status, q }) {
+  const { data, error } = useData('/outbox');
+  if (!data) return error ? <NotLoaded error={error} /> : <ListSkeleton what="messages" />;
   const live = status.mail === 'smtp';
+  const shown = narrowOutbox(data, q);
+  const query = readQuery(q), mark = (text) => <Marked text={text} query={query} />;
   return (
     <>
       <div><h1>Outbox</h1><p className="lead">{live
         ? `Alerts and “done” emails are really sent to ${status.reviewerEmail}. Replies to tenants are simulated.`
         : 'Every message the app would send. Simulated means nothing left this computer.'}</p></div>
       <section className="card flush">
-        <div className="card-head"><h2>Messages <span className="n muted">{data.length}</span></h2><span className="muted small">Newest first</span></div>
-        {data.length ? (
-          <ul className="rows">{data.map((m) => (
+        <div className="card-head"><h2>Messages <span className="n muted">{shown.length}</span></h2><span className="muted small">Newest first</span>
+          <span className="filter-end"><SearchBox label="Search messages" placeholder="Recipient, words or #12" hint="Recipient, subject, words from the message or request number" value={q} count={shown.length} onChange={(v) => location.replace(outboxLink({ q: v }))} /></span>
+        </div>
+        {shown.length ? (
+          <ul className="rows">{shown.map((m) => (
             <li key={m.id}>
               <span className={`row-icon${m.kind === 'alert' ? ' late' : ''}`}><Icon name={KIND[m.kind][0]} size={18} /></span>
               <details className="row-main">
-                <summary><span className="strong">{m.subject ?? KIND[m.kind][1]}</span><span className="muted small">{KIND[m.kind][1]} by {channelWord(m.channel)} to {contact(m.recipient)}, {when(m.createdAt, now)}</span></summary>
-                <pre>{m.body}</pre>
+                <summary><span className="strong">{mark(m.subject ?? KIND[m.kind][1])}</span><span className="muted small">{mark(KIND[m.kind][1])} by {mark(channelWord(m.channel))} to {mark(contact(m.recipient))}, {when(m.createdAt, now)}. <FoundIn row={messageRow(m)} query={query} /></span></summary>
+                <pre>{mark(m.body)}</pre>
                 {m.error && <p className="problem">Could not send: {m.error}</p>}
                 {m.requestId && <a className="link" href={`#/request/${m.requestId}`}>Open request #{m.requestId}</a>}
               </details>
               <span className="row-side"><span className={`tag mail-${m.status}`}>{SENT[m.status]}</span></span>
             </li>
           ))}</ul>
-        ) : <Empty title="Nothing sent yet">Mark a request as done, or skip ahead a day to trigger alerts.</Empty>}
+        ) : data.length ? <Empty title="No matches">No message matches this search.</Empty> : <Empty title="Nothing sent yet">Mark a request as done, or skip ahead a day to trigger alerts.</Empty>}
       </section>
     </>
   );

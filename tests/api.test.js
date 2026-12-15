@@ -60,7 +60,7 @@ describe('seed check', () => {
     assert.ok((await app.queue(`?assignee=${JAVIER}`)).items.every((i) => i.assignee.id === JAVIER));
     assert.equal((await app.queue('?overdue=1')).items.length, 5);
     const closed = (await app.queue('?status=closed')).items;
-    assert.equal(closed.length, 40);
+    assert.equal(closed.length, 72);
     assert.ok(closed.every((i) => i.status === 'closed' && !i.overdue));
     assert.equal((await app.call('GET', '/api/requests?status=bogus')).status, 400);
   });

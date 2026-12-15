@@ -162,16 +162,23 @@ export function ChangePriority({ r, onClose, act }) {
 
 export function MarkDone({ r, onClose, act }) {
   const [note, setNote] = useState('');
-  const [texts, setTexts] = useState(() => Object.fromEntries(r.replies.map((m) => [m.requestId, m.text])));
+  const [edited, setEdited] = useState({}); // a merge can add a reply while this is open
+  const texts = Object.fromEntries(r.replies.map((m) => [m.requestId, edited[m.requestId] ?? m.text]));
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [learned, setLearned] = useState({ type: 'property', body: '' });
+  const topics = [['property', `The property, ${r.property?.ref}`], ...(r.tenant ? [['tenant', `The tenant, ${r.tenant.fullName}`]] : []),
+    ...(r.contractor ? [['vendor', `The vendor, ${r.contractor.name}`]] : []), ['invoicing', 'Invoicing at this property']];
   const badNote = note.trim().length < 3;
+  const badLearned = learned.body.trim().length > 0 && learned.body.trim().length < 3;
+  // A colleague may take the vendor or tenant off the request while this is open.
+  const gone = learned.body.trim().length > 0 && !topics.some(([key]) => key === learned.type);
   const badReply = (id) => !texts[id].trim();
   async function save() {
     setTried(true);
-    if (badNote || r.replies.some((m) => badReply(m.requestId))) return;
+    if (badNote || badLearned || gone || r.replies.some((m) => badReply(m.requestId))) return;
     setBusy(true);
-    if (await act('POST', `/requests/${r.id}/close`, { note, replies: texts }, r.replies.length ? 'Done. The reply is in Outbox.' : 'Done')) onClose();
+    if (await act('POST', `/requests/${r.id}/close`, { note, replies: texts, ...(learned.body.trim() && { learned }) }, r.replies.length ? 'Done. The reply is in Outbox.' : 'Done')) onClose();
     else setBusy(false);
   }
   return (
@@ -179,9 +186,17 @@ export function MarkDone({ r, onClose, act }) {
       <Field label="What was done?" hint="Only your team and the reviewer see this." error={tried && badNote && 'Add a short note on what was done.'}>
         <textarea rows="2" autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="For example: replaced the radiator valve" />
       </Field>
+      {r.property && (
+        <div className="own">
+          <Field label="Anything the next person should know? (optional)" hint="Saved as a note, so it doesn't stay only in your head." error={tried && badLearned && 'Write at least 3 characters, or leave it empty.'}>
+            <textarea rows="2" maxLength={1000} value={learned.body} onChange={(e) => setLearned({ ...learned, body: e.target.value })} placeholder="For example: the valve must be replaced next time" />
+          </Field>
+          {learned.body.trim() && <Field label="What is it about?" error={gone && `This request no longer has a ${learned.type}. Choose again.`}><select value={gone ? '' : learned.type} onChange={(e) => setLearned({ ...learned, type: e.target.value })}>{gone && <option value="" disabled>Choose</option>}{topics.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></Field>}
+        </div>
+      )}
       {r.replies.map((m) => (
         <Field key={m.requestId} label={`Reply to ${m.name ?? showContact(m.to)} by ${channelWord(m.channel)}`} hint="Written in the tenant's language. You can change it." error={tried && badReply(m.requestId) && 'The reply is empty.'}>
-          <textarea rows="4" value={texts[m.requestId]} onChange={(e) => setTexts({ ...texts, [m.requestId]: e.target.value })} />
+          <textarea rows="4" value={texts[m.requestId]} onChange={(e) => setEdited({ ...edited, [m.requestId]: e.target.value })} />
         </Field>
       ))}
       {!r.replies.length && <p className="muted small">This came in by {channelWord(r.channel)}, so no automatic reply is sent.</p>}

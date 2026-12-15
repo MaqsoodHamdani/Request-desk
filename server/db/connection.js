@@ -4,7 +4,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
 // 2: alerts, outbox, message ids, duplicates, hold reasons.
-const SCHEMA_VERSION = 2;
+// 3: main and backup people, attached vendors, invoicing notes, property activity.
+const SCHEMA_VERSION = 3;
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 

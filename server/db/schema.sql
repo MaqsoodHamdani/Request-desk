@@ -15,7 +15,10 @@ CREATE TABLE IF NOT EXISTS properties (
   country      TEXT NOT NULL CHECK (country IN ('PT', 'ES')),
   access_info  TEXT,
   shutoff_info TEXT,
-  heating_info TEXT
+  heating_info TEXT,
+  main_staff_id   INTEGER REFERENCES staff(id),
+  backup_staff_id INTEGER REFERENCES staff(id),
+  CHECK (main_staff_id <> backup_staff_id)
 );
 
 CREATE TABLE IF NOT EXISTS tenants (
@@ -36,6 +39,13 @@ CREATE TABLE IF NOT EXISTS contractors (
   phone  TEXT,
   email  TEXT,
   cities TEXT NOT NULL
+);
+
+-- Which contractors ("vendors" on screen) work at which property.
+CREATE TABLE IF NOT EXISTS property_vendors (
+  property_id   INTEGER NOT NULL REFERENCES properties(id),
+  contractor_id INTEGER NOT NULL REFERENCES contractors(id),
+  PRIMARY KEY (property_id, contractor_id)
 );
 
 CREATE TABLE IF NOT EXISTS requests (
@@ -78,20 +88,28 @@ CREATE TABLE IF NOT EXISTS notes (
   author_id         INTEGER REFERENCES staff(id),
   source_request_id INTEGER REFERENCES requests(id),
   created_at        TEXT NOT NULL,
-  CHECK ((property_id IS NOT NULL) + (tenant_id IS NOT NULL) + (contractor_id IS NOT NULL) = 1)
+  invoicing         INTEGER NOT NULL DEFAULT 0 CHECK (invoicing IN (0, 1)),
+  removed_at        TEXT,
+  removed_by        INTEGER REFERENCES staff(id),
+  CHECK ((property_id IS NOT NULL) + (tenant_id IS NOT NULL) + (contractor_id IS NOT NULL) = 1),
+  CHECK (invoicing = 0 OR tenant_id IS NULL)
 );
 
+-- What happened to a request, or to a property itself. For a property, `reason` says what changed.
 CREATE TABLE IF NOT EXISTS activity (
-  id         INTEGER PRIMARY KEY,
-  request_id INTEGER NOT NULL REFERENCES requests(id),
+  id          INTEGER PRIMARY KEY,
+  request_id  INTEGER REFERENCES requests(id),
+  property_id INTEGER REFERENCES properties(id),
   actor_id   INTEGER REFERENCES staff(id),
   type       TEXT NOT NULL CHECK (type IN ('created', 'classified', 'level_changed', 'status_changed',
                                            'assigned', 'contractor_set', 'linked', 'closed',
-                                           'duplicate_flagged', 'duplicate_dismissed', 'merged', 'replied')),
+                                           'duplicate_flagged', 'duplicate_dismissed', 'merged', 'replied',
+                                           'people_changed', 'fact_changed', 'vendor_attached', 'vendor_detached')),
   from_value TEXT,
   to_value   TEXT,
   reason     TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  CHECK ((request_id IS NOT NULL) + (property_id IS NOT NULL) = 1)
 );
 
 -- One row per alert. cleared_at is set when the request moves on.
@@ -135,3 +153,4 @@ CREATE INDEX IF NOT EXISTS notes_property ON notes(property_id);
 CREATE INDEX IF NOT EXISTS notes_tenant ON notes(tenant_id);
 CREATE INDEX IF NOT EXISTS notes_contractor ON notes(contractor_id);
 CREATE INDEX IF NOT EXISTS activity_request ON activity(request_id);
+CREATE INDEX IF NOT EXISTS activity_property ON activity(property_id);

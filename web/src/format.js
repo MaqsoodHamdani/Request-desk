@@ -3,7 +3,7 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const LEVELS = ['emergency', 'urgent', 'normal', 'low'];
 export const LEVEL_LABEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 export const CHANNEL_LABEL = { whatsapp: 'WhatsApp', email: 'Email', phone: 'Phone', in_person: 'In person' };
-export const HOLD_LABEL = { contractor: 'contractor', tenant: 'tenant', other: 'other reason' };
+export const HOLD_LABEL = { contractor: 'vendor', tenant: 'tenant', other: 'other reason' };
 /** For the middle of a sentence: "by WhatsApp", "by email". */
 export const channelWord = (c) => (c === 'whatsapp' ? 'WhatsApp' : (CHANNEL_LABEL[c] ?? c).toLowerCase());
 /** +351912345678 -> +351 912 345 678. Emails and anything unusual stay as they are. */
@@ -22,6 +22,9 @@ export const day = (iso) => {
   return `${part(d, { weekday: 'short' })} ${d.getDate()} ${part(d, { month: 'short' })}`;
 };
 export const longDay = (iso) => `${day(iso)} ${new Date(iso).getFullYear()}`;
+
+/** 15 Dec 2026. For records that may be months old. */
+export const date = (iso) => part(new Date(iso), { day: 'numeric', month: 'short', year: 'numeric' });
 
 /** Whole calendar days from `now` to `iso`: 0 is today. */
 export function dayDiff(iso, now) {
@@ -54,6 +57,10 @@ export function dueText(item, now) {
 /** What has to happen before the limit: "Start by 14:00", "to start". */
 export const DUE_VERB = { not_started: 'Start', on_hold: 'Resume', not_finished: 'Finish' };
 
+export const LANGUAGE = { en: 'English', pt: 'Portuguese', es: 'Spanish' };
+/** "1 job", "2 jobs" */
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 export const initials = (name) => name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 export const senderName = (r) => r.tenant?.fullName ?? (contact(r.sender) || 'Unknown sender');
 
@@ -71,7 +78,7 @@ export function activityText(a) {
     case 'level_changed': return `Priority changed from ${LEVEL_LABEL[a.fromValue]} to ${LEVEL_LABEL[a.toValue]}${by}. ${a.reason ?? ''}`;
     case 'status_changed': return `${status(a.toValue)}${a.reason ? `: ${HOLD_LABEL[a.reason] ?? a.reason}` : ''}${by}`;
     case 'assigned': return a.toValue && a.toValue === who ? `${who} took this request` : a.toValue ? `Assigned to ${a.toValue}${by}` : `Unassigned${by}`;
-    case 'contractor_set': return a.toValue ? `Contractor set to ${a.toValue}${by}` : `Contractor removed${by}`;
+    case 'contractor_set': return a.toValue ? `Vendor set to ${a.toValue}${by}` : `Vendor removed${by}`;
     case 'linked': return `${a.reason} ${a.toValue ? `set to ${a.toValue}` : 'removed'}${by}`;
     case 'closed': return `Done${by}. ${a.reason ?? ''}`;
     case 'duplicate_flagged': return `Possible duplicate of #${a.toValue}`;
@@ -79,5 +86,24 @@ export function activityText(a) {
     case 'merged': return a.toValue ? `Merged into #${a.toValue}${by}` : `Request #${a.fromValue} merged into this one${by}`;
     case 'replied': return `Reply to ${contact(a.toValue)} by ${a.reason}`;
     default: return a.type;
+  }
+}
+
+/** The same rule as on the server: an empty place, your own, or you lead the team. */
+export const mayMove = (me, person) => !person || person.id === me.id || me.role === 'lead';
+
+/** One line of a property's log, without the person's name: the page shows that separately. */
+export function logText(e) {
+  const { fromValue: from, toValue: to, reason: what } = e;
+  const about = e.note?.about ? ` (${e.note.about})` : '';
+  switch (e.type) {
+    case 'note_added': return `Note${about}: ${e.note.body}`;
+    case 'note_removed': return `Note removed${about}: ${e.note.body}`;
+    case 'vendor_attached': return `Vendor attached: ${to}`;
+    case 'vendor_detached': return `Vendor detached: ${from}`;
+    case 'people_changed': return !from ? `${what} set to ${to}` : to ? `${what} changed from ${from} to ${to}` : `${what} removed: ${from}`;
+    case 'fact_changed': return !from ? `${what} recorded: ${to}` : to ? `${what} changed to: ${to}. Before: ${from}` : `${what} cleared. Before: ${from}`;
+    case 'classified': return 'Category changed';
+    default: return activityText({ ...e, actor: null }).trim() + (e.vendor ? ` (${e.vendor})` : '');
   }
 }

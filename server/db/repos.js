@@ -34,6 +34,26 @@ const REQUEST_SELECT = `
   LEFT JOIN requests d ON d.id = r.duplicate_of
   LEFT JOIN contractors c ON c.id = r.contractor_id`;
 
+// A finished job: closed, and not just merged into another request.
+const JOB = "r.status = 'closed' AND r.merged_into IS NULL";
+
+const PROPERTY_SELECT = `
+  SELECT p.*, m.name AS main_name, b.name AS backup_name
+  FROM properties p
+  LEFT JOIN staff m ON m.id = p.main_staff_id
+  LEFT JOIN staff b ON b.id = p.backup_staff_id`;
+
+const NOTE_SELECT = `
+  SELECT n.*, a.name AS author_name, x.name AS remover_name, c.name AS contractor_name, t.full_name AS tenant_name,
+         r.summary AS source_summary
+  FROM notes n
+  LEFT JOIN staff a ON a.id = n.author_id
+  LEFT JOIN staff x ON x.id = n.removed_by
+  LEFT JOIN contractors c ON c.id = n.contractor_id
+  LEFT JOIN tenants t ON t.id = n.tenant_id
+  LEFT JOIN requests r ON r.id = n.source_request_id`;
+const NEWEST = 'ORDER BY n.created_at DESC, n.id DESC';
+
 const toRequest = (row) => {
   const r = camel(row);
   if (r) r.reasons = JSON.parse(r.reasons);
@@ -59,9 +79,31 @@ export function makeRepos(db) {
       insert: (s) => insert(db, 'staff', s),
     },
     properties: {
-      get: (id) => one('SELECT * FROM properties WHERE id = ?', id),
+      get: (id) => one(`${PROPERTY_SELECT} WHERE p.id = ?`, id),
+      listFull: () => all(`${PROPERTY_SELECT} ORDER BY p.ref`),
+      /** Everyone who finished a request at a property, or wrote a note about it or its tenants. One row per person. */
+      whoKnows: () => all(`
+        SELECT k.property_id, k.staff_id, s.name AS staff_name FROM (
+          SELECT r.property_id, a.actor_id AS staff_id FROM activity a JOIN requests r ON r.id = a.request_id WHERE a.type = 'closed'
+          UNION
+          SELECT COALESCE(n.property_id, t.property_id), n.author_id FROM notes n LEFT JOIN tenants t ON t.id = n.tenant_id WHERE n.removed_at IS NULL
+        ) k JOIN staff s ON s.id = k.staff_id WHERE k.property_id IS NOT NULL`),
       list: () => all('SELECT id, ref, address, city, country FROM properties ORDER BY ref'),
       insert: (p) => insert(db, 'properties', p),
+      update: (id, patch) => update(db, 'properties', id, patch),
+    },
+    propertyVendors: {
+      list: () => all('SELECT v.property_id, v.contractor_id, c.name AS contractor_name FROM property_vendors v JOIN contractors c ON c.id = v.contractor_id ORDER BY c.name'),
+      ofVendor: (contractorId) => all('SELECT p.id, p.ref, p.address, p.city FROM property_vendors v JOIN properties p ON p.id = v.property_id WHERE v.contractor_id = ? ORDER BY p.ref', contractorId),
+      /** Attached vendors, with the jobs each did at this property. */
+      atProperty: (propertyId) => all(`
+        SELECT c.*, COUNT(r.id) AS jobs, MAX(r.closed_at) AS last_job_at
+        FROM property_vendors v JOIN contractors c ON c.id = v.contractor_id
+        LEFT JOIN requests r ON r.contractor_id = c.id AND r.property_id = v.property_id AND ${JOB}
+        WHERE v.property_id = ? GROUP BY c.id ORDER BY c.name`, propertyId),
+      has: (propertyId, contractorId) => Boolean(one('SELECT 1 AS found FROM property_vendors WHERE property_id = ? AND contractor_id = ?', propertyId, contractorId)),
+      attach: (propertyId, contractorId) => insert(db, 'property_vendors', { propertyId, contractorId }),
+      detach: (propertyId, contractorId) => db.prepare('DELETE FROM property_vendors WHERE property_id = ? AND contractor_id = ?').run(propertyId, contractorId),
     },
     tenants: {
       get: (id) => one('SELECT * FROM tenants WHERE id = ?', id),
@@ -73,12 +115,21 @@ export function makeRepos(db) {
           : one('SELECT * FROM tenants WHERE phone = ? ORDER BY id LIMIT 1', key);
       },
       list: () => all('SELECT id, property_id, full_name, phone, email FROM tenants ORDER BY full_name'),
+      atProperty: (propertyId) => all(`
+        SELECT t.*, (SELECT COUNT(*) FROM requests r WHERE r.tenant_id = t.id AND ${JOB}) AS past_requests
+        FROM tenants t WHERE t.property_id = ? ORDER BY t.id`, propertyId),
       insert: (t) => insert(db, 'tenants', t),
     },
     contractors: {
       get: (id) => one('SELECT * FROM contractors WHERE id = ?', id),
       list: () => all('SELECT id, name, trade, cities FROM contractors ORDER BY name'),
+      listFull: () => all(`
+        SELECT c.*, (SELECT COUNT(*) FROM property_vendors v WHERE v.contractor_id = c.id) AS properties,
+               COUNT(r.id) AS jobs, MAX(r.closed_at) AS last_job_at
+        FROM contractors c LEFT JOIN requests r ON r.contractor_id = c.id AND ${JOB}
+        GROUP BY c.id ORDER BY c.name`),
       insert: (c) => insert(db, 'contractors', c),
+      update: (id, patch) => update(db, 'contractors', id, patch),
     },
     requests: {
       insert: (r) => insert(db, 'requests', r),
@@ -89,6 +140,21 @@ export function makeRepos(db) {
         const where = status === 'open' ? "WHERE r.status <> 'closed'"
           : status === 'closed' ? "WHERE r.status = 'closed'" : '';
         return db.prepare(`${REQUEST_SELECT} ${where}`).all().map(toRequest);
+      },
+      openAt: (propertyId) => db.prepare(`${REQUEST_SELECT} WHERE r.property_id = ? AND r.status <> 'closed'`).all(propertyId).map(toRequest),
+      /** Finished jobs matching every given column, newest first. `before`: only those closed earlier than this time. */
+      pastJobs(match, { before = '9999', limit = -1 } = {}) {
+        const keys = Object.keys(match);
+        return all(`
+          SELECT r.id, r.summary, r.resolution_note, r.closed_at, p.id AS property_id, p.ref AS property_ref,
+                 c.id AS contractor_id, c.name AS contractor_name, s.id AS handled_by_id, s.name AS handled_by_name
+          FROM requests r
+          LEFT JOIN properties p ON p.id = r.property_id
+          LEFT JOIN contractors c ON c.id = r.contractor_id
+          LEFT JOIN activity a ON a.request_id = r.id AND a.type = 'closed'
+          LEFT JOIN staff s ON s.id = a.actor_id
+          WHERE ${[JOB, 'r.closed_at < ?', ...keys.map((k) => `r.${snake(k)} = ?`)].join(' AND ')}
+          ORDER BY r.closed_at DESC, r.id DESC LIMIT ?`, before, ...keys.map((k) => match[k]), limit);
       },
       /**
        * The most recent request at the same property and category received
@@ -116,7 +182,19 @@ export function makeRepos(db) {
       },
     },
     notes: {
+      get: (id) => one(`${NOTE_SELECT} WHERE n.id = ?`, id),
+      forProperty: (id) => all(`${NOTE_SELECT} WHERE n.property_id = ? AND n.removed_at IS NULL ${NEWEST}`, id),
+      forTenant: (id) => all(`${NOTE_SELECT} WHERE n.tenant_id = ? AND n.removed_at IS NULL ${NEWEST}`, id),
+      /** Every note about a property or one of its tenants. */
+      atProperties: () => all(`${NOTE_SELECT.replace('n.*,', 'n.*, COALESCE(n.property_id, t.property_id) AS place_id,')} WHERE n.contractor_id IS NULL AND n.removed_at IS NULL ${NEWEST}`),
+      /** Removed ones too: a vendor has no log to keep them in. */
+      forVendor: (id) => all(`${NOTE_SELECT} WHERE n.contractor_id = ? ${NEWEST}`, id),
+      invoicingOfAttached: (propertyId) => all(`${NOTE_SELECT} WHERE n.invoicing = 1 AND n.removed_at IS NULL
+        AND n.contractor_id IN (SELECT contractor_id FROM property_vendors WHERE property_id = ?) ORDER BY c.name, n.created_at DESC`, propertyId),
+      /** About the property or its tenants, or written while finishing a request there. Removed ones too. */
+      forLog: (propertyId) => all(`${NOTE_SELECT} WHERE n.property_id = ?1 OR t.property_id = ?1 OR r.property_id = ?1 ${NEWEST}`, propertyId),
       insert: (n) => insert(db, 'notes', n),
+      update: (id, patch) => update(db, 'notes', id, patch),
     },
     activity: {
       insert: (a) => insert(db, 'activity', a),
@@ -124,6 +202,14 @@ export function makeRepos(db) {
         SELECT a.*, s.name AS actor_name FROM activity a
         LEFT JOIN staff s ON s.id = a.actor_id
         WHERE a.request_id = ? ORDER BY a.created_at, a.id`, requestId),
+      /** What people did to a property and its requests. Automatic steps, such as ranking, are left out. */
+      listForProperty: (propertyId) => all(`
+        SELECT a.*, s.name AS actor_name, r.summary AS request_summary, c.name AS contractor_name
+        FROM activity a LEFT JOIN requests r ON r.id = a.request_id LEFT JOIN staff s ON s.id = a.actor_id
+        LEFT JOIN contractors c ON c.id = r.contractor_id
+        WHERE (a.property_id = ?1 OR r.property_id = ?1)
+          AND a.type NOT IN ('replied', 'duplicate_flagged') AND NOT (a.type = 'classified' AND a.actor_id IS NULL)
+        ORDER BY a.created_at DESC, a.id DESC`, propertyId),
       recent: (limit) => all(`
         SELECT a.*, s.name AS actor_name, r.channel, r.sender, r.level, p.ref AS property_ref, t.full_name AS tenant_name
         FROM activity a

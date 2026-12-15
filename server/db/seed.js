@@ -63,6 +63,19 @@ const PINNED = {
 
 const LIS014_HEATING = 'Vaillant combi boiler in the kitchen cupboard, left of the window. Reset button bottom left; pressure should read 1–1.5 bar. Radiator valve in the living room is stiff, turn gently.';
 
+// Who looks after what. Ana has Portugal and Javier has Spain, except these, which are Carmen's.
+const CARMENS = ['LIS-022', 'LIS-044', 'OPO-024', 'MAD-002', 'MAD-021', 'VAL-006'];
+// Nobody covers these when the main person is away.
+const NO_BACKUP = ['LIS-003', 'LIS-009', 'LIS-022', 'LIS-035', 'OPO-005', 'OPO-019', 'OPO-029', 'MAD-011', 'MAD-024', 'VAL-009'];
+
+function peopleFor(ref, country, i) {
+  const main = CARMENS.includes(ref) ? CARMEN : country === 'PT' ? ANA : JAVIER;
+  if (NO_BACKUP.includes(ref)) return { mainStaffId: main, backupStaffId: null };
+  if (ref === 'LIS-014') return { mainStaffId: ANA, backupStaffId: JAVIER };
+  const others = [ANA, JAVIER, CARMEN].filter((id) => id !== main);
+  return { mainStaffId: main, backupStaffId: others[i % 2] };
+}
+
 function buildProperties() {
   const out = [];
   let i = 0;
@@ -76,6 +89,7 @@ function buildProperties() {
         accessInfo: p.access[i % p.access.length].replace('{n}', String(i + 1)),
         shutoffInfo: p.shutoff[i % p.shutoff.length],
         heatingInfo: ref === 'LIS-014' ? LIS014_HEATING : p.heating[i % p.heating.length],
+        ...peopleFor(ref, c.country, i),
       };
       // 15 properties have at least one pinned field still empty ("Not recorded yet").
       if ([2, 5, 8].includes(i % 10) && ref !== 'LIS-014') {
@@ -163,15 +177,15 @@ const CONTRACTORS = [
   { name: 'Manitas Valencia', trade: 'general', phone: '+34963000600', email: 'manitas@example.com', cities: 'Valencia, Madrid' },
 ];
 
-// ---------- Closed history (about 40) ----------
+// ---------- Closed history (about 70): category, message, what was done, what is worth knowing next time ----------
 const HISTORY = [
-  ['heating', 'Boiler not firing, no hot water this morning', 'Reset boiler and replaced the ignition electrode.'],
+  ['heating', 'Boiler not firing, no hot water this morning', 'Reset boiler and replaced the ignition electrode.', 'The boiler electrode wears out about once a year. Have one ready before winter.'],
   ['water_leak', 'Water dripping from the bathroom ceiling light', 'Resealed the bath upstairs; ceiling dried, no damage to wiring.'],
   ['electrical', 'Kitchen sockets keep tripping', 'Faulty kettle lead was tripping the RCD. Advised tenant; board tested OK.'],
   ['locks', 'Front door key snapped in the lock', 'Extracted key, replaced cylinder, three new keys (one in office).'],
-  ['appliances', 'Fridge not cooling', 'Replaced thermostat. Fridge is 9 years old; plan replacement.'],
+  ['appliances', 'Fridge not cooling', 'Replaced thermostat. Fridge is 9 years old; plan replacement.', 'The fridge is 9 years old. Replace it next time instead of repairing it.'],
   ['drains', 'Kitchen sink draining slowly', 'Cleared grease trap and U-bend.'],
-  ['windows_walls', 'Mould behind the bedroom wardrobe', 'Treated wall, advised tenant to keep wardrobe 5 cm off the wall.'],
+  ['windows_walls', 'Mould behind the bedroom wardrobe', 'Treated wall, advised tenant to keep wardrobe 5 cm off the wall.', 'The bedroom wall gets mould every winter. Check it on each visit.'],
   ['pests', 'Ants in the kitchen', 'Bait stations placed; follow-up visit not needed.'],
   ['general', 'Smoke alarm battery replacement', 'Replaced battery and tested.'],
   ['common_areas', 'Intercom not ringing in the flat', 'Building administrator replaced the handset.'],
@@ -182,17 +196,28 @@ const SEED_NOTES = [
   ['LIS-022', 'Gas meter is in the shared hallway cupboard; building administrator has the key.', CARMEN, 90],
   ['OPO-031', 'Boiler is a Junkers Cerapur, installed 2015. Error F28 usually means no gas supply.', ANA, 120],
   ['MAD-007', 'Spare room radiator has an air lock every winter; bleed it first.', JAVIER, 60],
-  ['MAD-019', 'Lucía has limited mobility on stairs; contractors should allow time at the door.', JAVIER, 75],
+  ['MAD-019', 'Lucía has limited mobility on stairs; vendors should allow time at the door.', JAVIER, 75],
   ['VAL-004', 'Street door lock is the building\'s; only the flat door is ours.', JAVIER, 150],
   ['LIS-007', 'Kitchen units are new (2025). Plumber must not drill the worktop.', ANA, 55],
   ['LIS-030', 'Shower tray drain is shallow; a plunger usually fixes it.', ANA, 200],
   ['OPO-012', 'Tenant works nights; visits after 13:00 only.', ANA, 33],
   ['MAD-002', 'Old timber windows, listed building: replacement needs council approval.', CARMEN, 240],
-  ['VAL-011', 'Washing machine is the tenant\'s own, not ours. Check before sending a contractor.', JAVIER, 18],
+  ['VAL-011', 'Washing machine is the tenant\'s own, not ours. Check before sending a vendor.', JAVIER, 18],
   ['OPO-019', 'Noise complaints about flat 4º go to the building administrator first.', ANA, 45],
   ['LIS-019', 'Bathroom is directly under the roof terrace; check the terrace drain after heavy rain.', CARMEN, 130],
-  ['MAD-011', 'Owner wants to be told before any job over €300.', JAVIER, 95],
   ['LIS-041', 'Sam is often travelling; email works better than phone.', ANA, 28],
+];
+
+// Property or vendor, what differs from normal billing, who wrote it, days ago.
+const INVOICING_NOTES = [
+  ['LIS-014', 'Owner approves any work over €200 before it starts.', ANA, 110],
+  ['MAD-011', 'Owner wants to be told before any job over €300.', JAVIER, 95],
+  ['OPO-031', 'Send boiler invoices to the owner, not to us.', ANA, 84],
+  ['LIS-022', 'The building pays for anything on the shared gas pipe. Bill the administrator.', CARMEN, 88],
+  ['VAL-004', 'The tenant pays for lost keys, as agreed in the contract.', JAVIER, 140],
+  ['Calor Madrid SL', 'Call-out fee €45, charged even when nothing needs repair.', JAVIER, 80],
+  ['Fixa Lda', 'Sends one invoice a month. Ask for a separate one when the owner pays.', CARMEN, 100],
+  ['Canalizações Tejo', 'Weekend visits cost double. Check with a lead first.', ANA, 61],
 ];
 
 function seedBase(db, repos, now) {
@@ -210,26 +235,30 @@ function seedBase(db, repos, now) {
 
   const contractorId = {};
   for (const c of CONTRACTORS) contractorId[c.name] = repos.contractors.insert(c);
-  const contractorFor = (trade, country) => {
-    const pool = CONTRACTORS.filter((c) => (country === 'PT' ? /Lisboa|Porto/ : /Madrid|Valencia/).test(c.cities));
+  // The right trade in that city, or else the general handyman there.
+  const contractorFor = (trade, city) => {
+    const pool = CONTRACTORS.filter((c) => c.cities.includes(city));
     const c = pool.find((x) => x.trade === trade) ?? pool.find((x) => x.trade === 'general');
     return contractorId[c.name];
   };
   const tenantAt = (ref) => tenants.findIndex((t) => t.propertyId === propIdByRef[ref]) + 1;
 
-  function closed({ ref, category, text, note, contractor, daysAgo, by = ANA, nextNote = null }) {
+  function closed({ ref, category, text, note, daysAgo, by, nextNote = null }) {
     const prop = props.find((p) => p.ref === ref);
+    const vendor = contractorFor(category, prop.city);
+    if (!repos.propertyVendors.has(propIdByRef[ref], vendor)) repos.propertyVendors.attach(propIdByRef[ref], vendor);
     const s = score({ category, text });
     const receivedAt = at(daysAgo * DAY);
     const closedAt = at(daysAgo * DAY - 2 * DAY);
+    const channel = daysAgo % 2 ? 'whatsapp' : 'phone';
     const id = repos.requests.insert({
-      propertyId: propIdByRef[ref], tenantId: tenantAt(ref) || null, channel: daysAgo % 2 ? 'whatsapp' : 'phone',
+      propertyId: propIdByRef[ref], tenantId: tenantAt(ref) || null, channel,
       sender: null, rawText: text, summary: shortSummary(text), category, categorySource: 'rules',
       level: s.level, levelSource: 'score', baseScore: s.baseScore, reasons: s.reasons, status: 'closed',
-      assigneeId: by, contractorId: contractor ?? contractorFor(category, prop.country),
+      assigneeId: by, contractorId: vendor,
       receivedAt, respondedAt: at(daysAgo * DAY - HOUR), closedAt, resolutionNote: note,
     });
-    repos.activity.insert({ requestId: id, actorId: null, type: 'created', toValue: 'phone', createdAt: receivedAt });
+    repos.activity.insert({ requestId: id, actorId: null, type: 'created', toValue: channel, createdAt: receivedAt });
     repos.activity.insert({ requestId: id, actorId: by, type: 'closed', toValue: 'closed', reason: note, createdAt: closedAt });
     if (nextNote) {
       repos.notes.insert({ propertyId: propIdByRef[ref], body: nextNote, authorId: by, sourceRequestId: id, createdAt: closedAt });
@@ -239,31 +268,38 @@ function seedBase(db, repos, now) {
 
   // The LIS-014 heating history the demo relies on: Fixa Lda, twice.
   closed({ ref: 'LIS-014', category: 'heating', text: 'Radiators lukewarm and the boiler keeps cutting out', daysAgo: 160,
-    note: 'Bled radiators, repressurised boiler to 1.2 bar. Fixa Lda, 1 h.', contractor: contractorId['Fixa Lda'] });
+    by: ANA, note: 'Bled radiators, repressurised boiler to 1.2 bar.' });
   // 23 days before the open LIS-014 request, which arrived 3 hours ago.
   closed({ ref: 'LIS-014', category: 'heating', text: 'No heating, boiler shows a flame error', daysAgo: 23 + 3 / 24,
-    note: 'Replaced thermocouple; valve is stiff', contractor: contractorId['Fixa Lda'],
+    by: ANA, note: 'Replaced thermocouple; valve is stiff',
     nextNote: 'Living-room radiator valve is stiff and will need replacing on the next visit.' });
 
   // Everything else is older than 30 days, so no other open request gets a repeat bonus.
-  const refs = props.map((p) => p.ref).filter((r) => r !== 'LIS-014');
-  for (let i = 0; i < 38; i++) {
-    const [category, text, note] = HISTORY[i % HISTORY.length];
-    const ref = refs[(i * 7) % refs.length];
-    closed({
-      ref, category, text, note, daysAgo: 35 + i * 7, by: [ANA, JAVIER, CARMEN][i % 3],
-      nextNote: i % 4 === 0 ? `After "${text.toLowerCase()}": ${note}` : null,
-    });
+  // The main person handles the first at each property. At two thirds of them a colleague handles another,
+  // so at the rest only one person knows the place. A few properties have no history at all.
+  const others = props.filter((p) => p.ref !== 'LIS-014');
+  for (let i = 0; i < 42; i++) {
+    const { ref, mainStaffId, backupStaffId } = others[(i * 9) % others.length];
+    const past = (n, by, daysAgo) => {
+      const [category, text, note, nextNote] = HISTORY[n % HISTORY.length];
+      closed({ ref, category, text, note, nextNote, by, daysAgo });
+    };
+    past(i, mainStaffId, 35 + i * 7);
+    if (i % 3) past(i + 3, backupStaffId ?? (mainStaffId === CARMEN ? ANA : CARMEN), 64 + i * 7);
   }
 
   for (const [ref, body, authorId, daysAgo] of SEED_NOTES) {
     repos.notes.insert({ propertyId: propIdByRef[ref], body, authorId, createdAt: at(daysAgo * DAY) });
   }
+  for (const [about, body, authorId, daysAgo] of INVOICING_NOTES) {
+    const subject = propIdByRef[about] ? { propertyId: propIdByRef[about] } : { contractorId: contractorId[about] };
+    repos.notes.insert({ ...subject, invoicing: 1, body, authorId, createdAt: at(daysAgo * DAY) });
+  }
   repos.notes.insert({ tenantId: tenantIdByName['Marta Silva'], body: 'Speaks English and Portuguese. Infant at home: offer the earliest slot.', authorId: ANA, createdAt: at(41 * DAY) });
   repos.notes.insert({ tenantId: tenantIdByName['Pablo Martín'], body: 'Very understanding; happy with afternoon visits.', authorId: JAVIER, createdAt: at(70 * DAY) });
-  repos.notes.insert({ tenantId: tenantIdByName['Lucía Fernández'], body: 'Her son (+34 611 900 112) can let contractors in.', authorId: JAVIER, createdAt: at(52 * DAY) });
+  repos.notes.insert({ tenantId: tenantIdByName['Lucía Fernández'], body: 'Her son (+34 611 900 112) can let vendors in.', authorId: JAVIER, createdAt: at(52 * DAY) });
   repos.notes.insert({ contractorId: contractorId['Fixa Lda'], body: 'Reliable; usually same-day in Lisbon if called before 11:00.', authorId: CARMEN, createdAt: at(100 * DAY) });
-  repos.notes.insert({ contractorId: contractorId['Calor Madrid SL'], body: 'Call-out fee €45; ask for Sergio.', authorId: JAVIER, createdAt: at(80 * DAY) });
+  repos.notes.insert({ contractorId: contractorId['Calor Madrid SL'], body: 'Ask for Sergio; he knows our buildings.', authorId: JAVIER, createdAt: at(80 * DAY) });
   repos.notes.insert({ contractorId: contractorId['Chaves Já'], body: 'Keeps copies of our master cylinders; quote the property ref.', authorId: ANA, createdAt: at(65 * DAY) });
 
   return { propIdByRef, tenantIdByName };
@@ -296,7 +332,7 @@ export async function seed(db, now = new Date()) {
 
   const ids = tx(db, () => {
     db.exec('UPDATE requests SET duplicate_of = NULL, merged_into = NULL');
-    for (const t of ['settings', 'outbox', 'alerts', 'activity', 'notes', 'requests', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
+    for (const t of ['settings', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'requests', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
     return seedBase(db, repos, now);
   });
 

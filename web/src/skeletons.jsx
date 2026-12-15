@@ -29,14 +29,14 @@ export const DashboardSkeleton = () => (
   </Loading>
 );
 
-export const RequestsSkeleton = () => (
-  <Loading what="requests"><Heading /><div className="card flush"><div className="card-head"><Bone w={180} h={16} /></div><div className="in-card filters"><Bubbles n={6} /></div><Rows rows={7} /></div></Loading>
+export const RequestsSkeleton = ({ what = 'requests' }) => (
+  <Loading what={what}><Heading /><div className="card flush"><div className="card-head"><Bone w={180} h={16} /></div><div className="in-card filters"><Bubbles n={6} /><span className="push"><Bone w={240} h={36} r={999} /></span></div><Rows rows={7} /></div></Loading>
 );
 
 export const ListSkeleton = ({ what, bubbles = 0 }) => <Loading what={what}><Heading />{bubbles > 0 && <Bubbles n={bubbles} />}<Panel rows={6} /></Loading>;
 
-export const RequestSkeleton = () => (
-  <Loading what="request">
+export const RequestSkeleton = ({ what = 'request' }) => (
+  <Loading what={what}>
     <div className="bones"><Bone w={160} /><Bone w="60%" h={26} /><Bone w={280} h={24} /></div>
     <div className="grid start">
       <div className="span8 stack"><div className="card bones"><Bone w={200} h={16} /><Bone /><Bone w="85%" /></div><div className="card bones"><Bone w={160} h={16} /><Bone w="70%" /><Bone /><Bone /><Bone /></div><Panel rows={3} /></div>
@@ -48,5 +48,6 @@ export const RequestSkeleton = () => (
 export const ChoicesSkeleton = ({ n }) => <div className="samples skeleton">{times(n, (i) => <Bone key={i} h={58} r={10} />)}</div>;
 /** The page that is about to appear, before the app knows the time or who is using it. */
 export const PageSkeleton = ({ page }) => (
-  page === 'dashboard' ? <DashboardSkeleton /> : page === 'requests' ? <RequestsSkeleton /> : page === 'request' ? <RequestSkeleton />
+  page === 'dashboard' ? <DashboardSkeleton /> : ['requests', 'properties', 'vendors'].includes(page) ? <RequestsSkeleton what={page} />
+    : ['request', 'property', 'vendor'].includes(page) ? <RequestSkeleton what={page} />
     : <ListSkeleton what="page" bubbles={page === 'alerts' ? 4 : 0} />);
