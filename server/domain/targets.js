@@ -1,7 +1,7 @@
-// Target response times. Emergency and Urgent run on a continuous clock.
+// Time limits. Starting work: Emergency and Urgent run on a continuous clock.
 // Normal and Low count working days (Mon–Fri) in the property's timezone.
 // Public holidays are ignored in the prototype.
-import { TARGETS } from './weights.js';
+import { TARGETS, FINISH_HOURS, HOLD_HOURS } from './weights.js';
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -35,7 +35,7 @@ const isWeekend = (wall) => [0, 6].includes(new Date(wall).getUTCDay());
  * @param {string} level
  * @param {string|Date} receivedAt
  * @param {'PT'|'ES'|null} country
- * @returns {string} ISO time the first response is due
+ * @returns {string} ISO time by which work must have started
  */
 export function dueAt(level, receivedAt, country) {
   const start = new Date(receivedAt).getTime();
@@ -56,8 +56,26 @@ export function dueAt(level, receivedAt, country) {
   return new Date(fromWall(wall, tz)).toISOString();
 }
 
-/** Overdue: the target has passed and nobody has responded yet (T1). */
-export function isOverdue({ level, receivedAt, respondedAt, status, country }, now) {
-  if (respondedAt || status === 'closed') return false;
-  return new Date(now).getTime() > new Date(dueAt(level, receivedAt, country)).getTime();
+export const finishDueAt = (level, receivedAt) =>
+  new Date(new Date(receivedAt).getTime() + FINISH_HOURS[level] * HOUR).toISOString();
+
+/**
+ * The time limits that apply to a request right now. Each one becomes an alert
+ * once it has passed.
+ * @param {{status: string, level: string, receivedAt: string, heldAt: string|null, country: string|null}} r
+ * @returns {{type: 'not_started'|'on_hold'|'not_finished', dueAt: string}[]}
+ */
+export function limits(r) {
+  if (r.status === 'closed') return [];
+  const out = [];
+  // Assigning someone is not starting: only leaving New stops this clock.
+  if (r.status === 'new') out.push({ type: 'not_started', dueAt: dueAt(r.level, r.receivedAt, r.country) });
+  if (r.status === 'waiting' && r.heldAt) {
+    out.push({ type: 'on_hold', dueAt: new Date(new Date(r.heldAt).getTime() + HOLD_HOURS * HOUR).toISOString() });
+  }
+  // Going on hold does not pause the finish limit.
+  out.push({ type: 'not_finished', dueAt: finishDueAt(r.level, r.receivedAt) });
+  return out;
 }
+
+export const isPast = (iso, now) => new Date(now).getTime() > new Date(iso).getTime();

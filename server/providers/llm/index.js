@@ -1,13 +1,14 @@
 /**
- * Language-model contract. One function:
+ * AI contract. One function:
  *
- *   suggestCategory({ text, categories }) -> Promise<{ category: string, summary: string }>
+ *   analyse({ text, categories, levels, tenantFlagged, repeatIssue })
+ *     -> Promise<{ level: string, category: string, summary: string, reason: string }>
  *
- * `text` is the request text only: never names, phones or addresses.
- * `categories` is the list of allowed category keys.
- * Throws an Error with `code`: 'not_configured' (no model; triage stays silent),
- * or anything else ('timeout', 'provider_error', 'invalid_response', 'refused'),
- * which triage records as "Ranked by rules only".
+ * `text` is the tenant's message. We add no names, phones or addresses to it.
+ * `tenantFlagged` and `repeatIssue` are yes/no facts from our records.
+ * Throws an Error with `code`: 'not_configured' (no AI; keyword rules rank silently),
+ * or anything else ('timeout', 'provider_error', 'invalid_response', 'refused',
+ * 'unknown_message'), which triage records as "Ranked by keyword rules".
  *
  * Adding a provider = one file here and one line below.
  */

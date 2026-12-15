@@ -15,7 +15,7 @@ export const THRESHOLDS = { urgent: 45, normal: 20 };
 
 export const WAITING = { pointsPerHour: 2, max: 24 };
 
-// Target response times. `hours` runs continuously; `workingDays` counts Mon–Fri
+// Time to start work. `hours` runs continuously; `workingDays` counts Mon–Fri
 // in the property's timezone.
 export const TARGETS = {
   emergency: { hours: 1 },
@@ -23,3 +23,9 @@ export const TARGETS = {
   normal: { workingDays: 2 },
   low: { workingDays: 5 },
 };
+
+// Finish limits, counted from the moment the request arrived. Continuous clock.
+export const FINISH_HOURS = { emergency: 24, urgent: 3 * 24, normal: 7 * 24, low: 14 * 24 };
+
+// How long a request may stay on hold before someone is alerted.
+export const HOLD_HOURS = 24;

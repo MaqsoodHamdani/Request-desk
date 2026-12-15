@@ -1,0 +1,163 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Refresh, api, getStaffId, setStaffId, useData } from './api.js';
+import { duration, longDay, time } from './format.js';
+import { Avatar, Icon } from './ui.jsx';
+import { Dashboard } from './Dashboard.jsx';
+import { Requests } from './Requests.jsx';
+import { RequestPage } from './RequestPage.jsx';
+import { Alerts, AlertsBell, Outbox } from './Lists.jsx';
+import { Bone, PageSkeleton } from './skeletons.jsx';
+import { NewRequest, Simulate } from './dialogs.jsx';
+import { readFilters } from './filters.js';
+
+function useRoute() {
+  const read = () => {
+    const [path, query] = location.hash.replace(/^#\/?/, '').split('?');
+    const [page, id] = path.split('/');
+    return { page: page || 'dashboard', id, query };
+  };
+  const [route, setRoute] = useState(read);
+  useEffect(() => {
+    const onChange = () => { setRoute(read()); window.scrollTo(0, 0); };
+    window.addEventListener('hashchange', onChange);
+    return () => window.removeEventListener('hashchange', onChange);
+  }, []);
+  return route;
+}
+
+function NavLink({ to, icon, current, count, hot, children }) {
+  return (
+    <a href={`#/${to}`} className="nav-item" aria-current={current ? 'page' : undefined}>
+      <Icon name={icon} />{children}
+      {count !== undefined && <span className={`n nav-count${hot && count ? ' hot' : ''}`}>{count}</span>}
+    </a>
+  );
+}
+
+export function App() {
+  const [tick, setTick] = useState(0);
+  const refresh = useCallback(() => setTick((t) => t + 1), []);
+  const value = useMemo(() => ({ tick, refresh }), [tick, refresh]);
+  useEffect(() => {
+    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 4000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+  return <Refresh.Provider value={value}><Shell refresh={refresh} /></Refresh.Provider>;
+}
+
+function Shell({ refresh }) {
+  const route = useRoute();
+  const [staffId, setStaff] = useState(getStaffId);
+  const [dialog, setDialog] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [search, setSearch] = useState('');
+  const { data: status, error } = useData('/status');
+  const { data: staff } = useData('/staff');
+  // ponytail: loads done requests too, so every bubble has a count. Page the done ones once there are thousands.
+  const { data: queue } = useData('/requests?status=all');
+  const me = staff?.find((s) => s.id === staffId) ?? staff?.[0];
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  /** Runs a change, reads everything again and reports the result. Returns false when it failed. */
+  const act = useCallback(async (method, path, body, done) => {
+    try {
+      await api(method, path, body);
+      refresh();
+      if (done) setToast({ text: done });
+      return true;
+    } catch (err) {
+      refresh();
+      setToast({ text: err.message, bad: true });
+      return false;
+    }
+  }, [refresh]);
+
+  const skip = (hours) => act('POST', '/demo/skip', { hours }, `Skipped ahead ${hours === 1 ? '1 hour' : '1 day'}. New alerts are in Alerts, their emails in Outbox.`);
+  const reset = () => {
+    if (confirm('Reset the demo? Everything you changed is replaced by the sample data.')) {
+      act('POST', '/demo/reset', {}, 'Sample data restored').then((ok) => { if (ok) location.hash = '#/'; });
+    }
+  };
+
+  const items = queue?.items;
+  const now = status?.now;
+  const title = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests' }[route.page] ?? 'Dashboard';
+  const inList = route.page === 'requests';
+  const mine = items?.filter((i) => i.status !== 'closed' && i.assignee?.id === me?.id).length;
+
+  return (
+    <div className="shell">
+      <nav className="side" aria-label="Main">
+        <a href="#/" className="brand">
+          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2.5 28 9.5v13L16 29.5 4 22.5v-13z" fill="#2563EB" /><path d="M10 17c2-2 4-2 6 0s4 2 6 0M10 12.5c2-2 4-2 6 0s4 2 6 0" stroke="#FFF" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
+          <span><strong>Atlântico</strong><small>Request desk</small></span>
+        </a>
+        <p className="nav-head">Work</p>
+        <NavLink to="" icon="grid" current={route.page === 'dashboard'}>Dashboard</NavLink>
+        <NavLink to="requests" icon="inbox" current={inList || route.page === 'request'} count={mine}>Requests</NavLink>
+        <NavLink to="alerts" icon="bell" current={route.page === 'alerts'} count={status?.openAlerts} hot>Alerts</NavLink>
+        <NavLink to="outbox" icon="send" current={route.page === 'outbox'}>Outbox</NavLink>
+        {status?.demoMode && <>
+          <p className="nav-head">Demo</p>
+          <button type="button" className="nav-item" onClick={() => setDialog('simulate')}><Icon name="whatsapp" />Simulate message</button>
+          <button type="button" className="nav-item" onClick={() => skip(1)}><Icon name="forward" />Skip ahead 1 hour</button>
+          <button type="button" className="nav-item" onClick={() => skip(24)}><Icon name="forward" />Skip ahead 1 day</button>
+          <button type="button" className="nav-item" onClick={reset}><Icon name="reset" />Reset demo data</button>
+        </>}
+        {!me ? <div className="acting" aria-hidden="true"><Bone w={36} h={36} r={18} /><Bone w={110} /></div> : (
+          <label className="acting">
+            <Avatar name={me.name} size={36} />
+            <span>
+              <span className="sr">Acting as</span>
+              <select value={me.id} onChange={(e) => { setStaffId(e.target.value); setStaff(Number(e.target.value)); refresh(); }}>
+                {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+              </select>
+              <small>{me.role === 'lead' ? 'Team lead' : 'Coordinator'}</small>
+            </span>
+          </label>
+        )}
+      </nav>
+
+      <div className="main">
+        <header className="top">
+          <p className="top-title">{title}</p>
+          {inList && (
+            <div className="search">
+              <Icon name="search" size={15} />
+              <label className="sr" htmlFor="search">Search</label>
+              <input id="search" type="search" placeholder="Search requests, properties, tenants" value={search} onChange={(e) => setSearch(e.target.value)} />
+            </div>
+          )}
+          {!now ? <span className="push"><Bone w={190} h={38} r={10} /></span> : (
+            <span className={`n date${status.skippedMs ? ' ahead' : ''}`}>
+              <Icon name="calendar" size={16} />{longDay(now)}, {time(now)}
+              {status.skippedMs > 0 && <b>{duration(status.skippedMs)} ahead</b>}
+            </span>
+          )}
+          <AlertsBell count={status?.openAlerts ?? 0} now={now} />
+          <button type="button" className="button primary" onClick={() => setDialog('new')}><Icon name="plus" size={15} />New request</button>
+        </header>
+        {error && <p className="offline" role="alert">{error.message}</p>}
+        <main>
+          {!(now && me) ? !error && <PageSkeleton page={route.page} /> : (
+            route.page === 'dashboard' ? <Dashboard items={items} me={me} now={now} act={act} onSimulate={() => setDialog('simulate')} />
+              : inList ? <Requests filters={readFilters(route.query)} items={items} me={me} now={now} search={search} setSearch={setSearch} />
+              : route.page === 'request' ? <RequestPage key={route.id} id={route.id} me={me} staff={staff} now={now} act={act} />
+                : route.page === 'alerts' ? <Alerts now={now} query={route.query} />
+                  : route.page === 'outbox' ? <Outbox now={now} status={status} />
+                    : <p>That page does not exist. <a href="#/">Go to the dashboard</a></p>
+          )}
+        </main>
+      </div>
+
+      {dialog === 'new' && <NewRequest onClose={() => setDialog(null)} onSaved={(id) => { setDialog(null); refresh(); location.hash = `#/request/${id}`; }} />}
+      {dialog === 'simulate' && <Simulate onClose={() => setDialog(null)} refresh={refresh} ai={status?.ai} />}
+      <div className="toasts" role="status" aria-live="polite">{toast && <p className={toast.bad ? 'bad' : ''}>{toast.text}</p>}</div>
+    </div>
+  );
+}

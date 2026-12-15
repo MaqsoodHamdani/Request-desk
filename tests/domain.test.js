@@ -4,7 +4,7 @@ import { normalise, shortSummary } from '../server/domain/text.js';
 import { detectHazard } from '../server/domain/safety-rules.js';
 import { categorise } from '../server/domain/categories.js';
 import { score, levelFromScore } from '../server/domain/scoring.js';
-import { dueAt, isOverdue } from '../server/domain/targets.js';
+import { dueAt, limits } from '../server/domain/targets.js';
 import { waitingPoints, waitingReason, sortQueue } from '../server/domain/queue.js';
 
 describe('normalise', () => {
@@ -238,12 +238,18 @@ describe('targets', () => {
     assert.equal(dueAt('normal', '2026-03-27T10:00:00Z', 'PT'), '2026-03-31T09:00:00.000Z');
   });
 
-  test('overdue only while nobody has responded', () => {
-    const r = { level: 'urgent', receivedAt: '2026-12-15T06:00:00Z', respondedAt: null, status: 'new', country: 'PT' };
-    assert.equal(isOverdue(r, '2026-12-15T09:59:00Z'), false);
-    assert.equal(isOverdue(r, '2026-12-15T10:01:00Z'), true);
-    assert.equal(isOverdue({ ...r, respondedAt: '2026-12-15T07:00:00Z' }, '2026-12-15T12:00:00Z'), false);
-    assert.equal(isOverdue({ ...r, status: 'closed' }, '2026-12-15T12:00:00Z'), false);
+  test('which limits apply in each status', () => {
+    const r = { level: 'urgent', receivedAt: '2026-12-15T06:00:00Z', status: 'new', heldAt: null, country: 'PT' };
+    assert.deepEqual(limits(r), [
+      { type: 'not_started', dueAt: '2026-12-15T10:00:00.000Z' },
+      { type: 'not_finished', dueAt: '2026-12-18T06:00:00.000Z' },
+    ]);
+    assert.deepEqual(limits({ ...r, status: 'in_progress' }).map((l) => l.type), ['not_finished']);
+    assert.deepEqual(limits({ ...r, status: 'waiting', heldAt: '2026-12-15T08:00:00Z' }), [
+      { type: 'on_hold', dueAt: '2026-12-16T08:00:00.000Z' },
+      { type: 'not_finished', dueAt: '2026-12-18T06:00:00.000Z' },
+    ]);
+    assert.deepEqual(limits({ ...r, status: 'closed' }), []);
   });
 });
 

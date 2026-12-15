@@ -20,7 +20,7 @@ describe('seed check', () => {
       'VAL-004', 'OPO-012', 'LIS-007', 'LIS-011', 'MAD-007', // Normal
       'LIS-030', 'MAD-002', 'MAD-024', 'LIS-033', 'VAL-011', 'unknown', 'OPO-019', // Low
     ]);
-    assert.deepEqual(counts, { open: 15, overdue: 2, emergency: 0 });
+    assert.deepEqual(counts, { open: 15, overdue: 5, emergency: 0, unassigned: 8 });
   });
 
   test('the repeat heating request at LIS-014 scores 80 with its reasons', async () => {
@@ -49,13 +49,16 @@ describe('seed check', () => {
     const { items } = await app.queue();
     const lift = items.find((i) => !i.property);
     assert.equal(lift.sender, '+34 611 204 877');
-    assert.deepEqual(items.filter((i) => i.overdue).map((i) => i.property.ref), ['OPO-031', 'MAD-002']);
+    assert.deepEqual(items.filter((i) => i.overdue).map((i) => i.property.ref), ['OPO-031', 'VAL-004', 'LIS-030', 'MAD-002', 'MAD-024']);
+    // Late means the same thing in the list and in Alerts.
+    const alerts = (await app.call('GET', '/api/alerts')).body.open;
+    assert.deepEqual(new Set(items.filter((i) => i.overdue).map((i) => i.id)), new Set(alerts.map((a) => a.request.id)));
   });
 
   test('filters: unassigned, mine, overdue, closed', async () => {
     assert.equal((await app.queue('?assignee=none')).items.length, 8);
     assert.ok((await app.queue(`?assignee=${JAVIER}`)).items.every((i) => i.assignee.id === JAVIER));
-    assert.equal((await app.queue('?overdue=1')).items.length, 2);
+    assert.equal((await app.queue('?overdue=1')).items.length, 5);
     const closed = (await app.queue('?status=closed')).items;
     assert.equal(closed.length, 40);
     assert.ok(closed.every((i) => i.status === 'closed' && !i.overdue));
@@ -108,8 +111,8 @@ describe('intake', () => {
 
   test('the simulated gas message lands alone at the top as an Emergency', async () => {
     const gas = sample('gas');
-    const r = await app.call('POST', '/api/inbound/mock', { body: { channel: gas.channel, from: gas.from, text: gas.text } });
-    assert.equal(r.status, 201);
+    const r = await app.inbound({ channel: gas.channel, from: gas.from, text: gas.text });
+    assert.equal(r.status, 200);
     const { items, counts } = await app.queue();
     const top = items[0];
     assert.equal(top.id, r.body.requestId);
@@ -123,7 +126,7 @@ describe('intake', () => {
 
   test('negation in a message is not an Emergency', async () => {
     const m = sample('negation');
-    const r = await app.call('POST', '/api/inbound/mock', { body: { from: m.from, text: m.text } });
+    const r = await app.inbound({ from: m.from, text: m.text });
     const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
     assert.equal(d.level, 'normal');
     assert.equal(d.category, 'heating');
@@ -131,24 +134,16 @@ describe('intake', () => {
 
   test('an email sender is matched by address', async () => {
     const m = sample('hot-water');
-    const r = await app.call('POST', '/api/inbound/mock', { body: { channel: 'email', from: m.from, text: m.text } });
+    const r = await app.inbound({ channel: 'email', from: m.from, text: m.text });
     const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
     assert.deepEqual([d.tenant.fullName, d.property.ref, d.level, d.baseScore], ['Diego Herrera', 'MAD-011', 'urgent', 50]);
   });
 
   test('the only-toilet message from a flagged tenant scores 60', async () => {
     const m = sample('toilet');
-    const r = await app.call('POST', '/api/inbound/mock', { body: { from: m.from, text: m.text } });
+    const r = await app.inbound({ from: m.from, text: m.text });
     const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
     assert.deepEqual([d.property.ref, d.level, d.baseScore], ['OPO-005', 'urgent', 60]);
-  });
-
-  test('an invalid inbound payload is refused and nothing is saved', async () => {
-    const before = (await app.queue()).counts.open;
-    const r = await app.call('POST', '/api/inbound/mock', { body: { from: '+351 900' } });
-    assert.equal(r.status, 400);
-    assert.equal((await app.queue()).counts.open, before);
-    assert.equal((await app.call('POST', '/api/inbound/whatsapp', { body: {} })).status, 404);
   });
 });
 
@@ -158,7 +153,7 @@ describe('sender matching and linking later', () => {
   after(() => app.close());
 
   test('an unknown number creates a request with no property; linking one re-ranks it', async () => {
-    const r = await app.call('POST', '/api/inbound/mock', { body: { from: '+34 699 000 111', text: 'The radiator in the bedroom is cold' } });
+    const r = await app.inbound({ from: '+34 699 000 111', text: 'The radiator in the bedroom is cold' });
     let d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
     assert.equal(d.property, null);
     assert.equal(d.level, 'normal');
@@ -229,7 +224,7 @@ describe('changing the level by hand', () => {
 
   test('a safety-rule level survives a re-rank, and staff can still lower it', async () => {
     const gas = sample('gas');
-    const { requestId } = (await app.call('POST', '/api/inbound/mock', { body: { from: gas.from, text: gas.text } })).body;
+    const { requestId } = (await app.inbound({ from: gas.from, text: gas.text })).body;
     let d = (await app.call('PATCH', `/api/requests/${requestId}`, { body: { category: 'appliances' }, staff: ANA })).body;
     assert.deepEqual([d.level, d.levelSource], ['emergency', 'safety_rule']);
     d = (await app.call('POST', `/api/requests/${requestId}/level`, { body: { level: 'urgent', reason: 'Gas company already on site' }, staff: ANA })).body;
@@ -257,20 +252,14 @@ describe('acting on a request', () => {
     assert.equal((await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: JAVIER }, staff: ANA })).status, 200);
   });
 
-  test('anyone can take unassigned work, which stops the overdue clock (T1)', async () => {
+  test('assigning is not starting: only leaving New stops the start clock', async () => {
     const hotWater = await app.find('OPO-031');
     assert.equal(hotWater.overdue, true);
-    const d = (await app.call('PATCH', `/api/requests/${hotWater.id}`, { body: { assigneeId: ANA }, staff: ANA })).body;
-    assert.equal(d.respondedAt, NOW.toISOString());
-    assert.equal(d.overdue, false);
-    assert.equal((await app.queue()).counts.overdue, 1);
-  });
-
-  test('moving out of New also counts as a response', async () => {
-    const leak = await app.find('LIS-007');
-    const d = (await app.call('PATCH', `/api/requests/${leak.id}`, { body: { status: 'waiting' }, staff: JAVIER })).body;
-    assert.equal(d.respondedAt, NOW.toISOString());
-    assert.equal(d.assignee, null);
+    let d = (await app.call('PATCH', `/api/requests/${hotWater.id}`, { body: { assigneeId: ANA }, staff: ANA })).body;
+    assert.deepEqual([d.respondedAt, d.overdue, d.dueType], [null, true, 'not_started']);
+    d = (await app.call('PATCH', `/api/requests/${hotWater.id}`, { body: { status: 'in_progress' }, staff: ANA })).body;
+    assert.deepEqual([d.respondedAt, d.overdue, d.dueType], [NOW.toISOString(), false, 'not_finished']);
+    assert.equal((await app.queue()).counts.overdue, 4);
   });
 
   test('every change writes an activity entry', async () => {
@@ -318,40 +307,26 @@ describe('model fallback', () => {
     test(`mock model in "${mode}" mode: still saved, ranked by rules, noted`, async () => {
       const app = await startApp({ llm: makeMockLlm({ mode, delayMs: 200 }), config: { llmTimeoutMs: 50 } });
       try {
-        const r = await app.call('POST', '/api/inbound/mock', { body: { channel: 'email', from: vague.from, text: vague.text } });
-        assert.equal(r.status, 201);
+        const r = await app.inbound({ channel: 'email', from: vague.from, text: vague.text });
+        assert.equal(r.status, 200);
         const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
         assert.deepEqual([d.category, d.categorySource, d.level, d.baseScore], ['general', 'rules', 'normal', 20]);
         assert.equal(d.triageNote, RULES_ONLY_NOTE);
-        assert.match(d.activity.find((a) => a.type === 'classified').reason, /Suggestion service unavailable/);
+        assert.match(d.activity.find((a) => a.type === 'classified').reason, /AI unavailable/);
       } finally {
         await app.close();
       }
     });
   }
 
-  test('mock model in "ok" mode fills the category the rules could not', async () => {
+  test('mock AI sets the level, category, summary and reason', async () => {
     const app = await startApp({ llm: makeMockLlm({ mode: 'ok' }) });
     try {
-      const r = await app.call('POST', '/api/inbound/mock', { body: { channel: 'email', from: vague.from, text: vague.text } });
-      const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
-      assert.deepEqual([d.category, d.categorySource, d.baseScore, d.triageNote], ['locks', 'model', 25, null]);
+      const r = await app.inbound({ channel: 'email', from: vague.from, text: vague.text });
+      const d = await app.detail(r.body.requestId);
+      assert.deepEqual([d.level, d.levelSource, d.category, d.categorySource, d.baseScore, d.triageNote], ['normal', 'model', 'locks', 'model', 25, null]);
       assert.equal(d.summary, 'Something by the front door needs looking at');
-    } finally {
-      await app.close();
-    }
-  });
-
-  test('requests the rules can categorise never call the model', async () => {
-    let calls = 0;
-    const spy = { name: 'spy', async suggestCategory() { calls++; return { category: 'pests', summary: 'x' }; } };
-    const app = await startApp({ llm: spy });
-    try {
-      const m = sample('noise');
-      const r = await app.call('POST', '/api/inbound/mock', { body: { from: m.from, text: m.text } });
-      const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
-      assert.equal(d.category, 'noise');
-      assert.equal(calls, 0);
+      assert.match(d.levelReason, /Unclear/);
     } finally {
       await app.close();
     }
@@ -360,7 +335,7 @@ describe('model fallback', () => {
   test('without a model there is no note', async () => {
     const app = await startApp();
     try {
-      const r = await app.call('POST', '/api/inbound/mock', { body: { channel: 'email', from: vague.from, text: vague.text } });
+      const r = await app.inbound({ channel: 'email', from: vague.from, text: vague.text });
       const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
       assert.deepEqual([d.category, d.triageNote], ['general', null]);
     } finally {
@@ -373,12 +348,12 @@ describe('demo routes', () => {
   test('samples and reset', async () => {
     const app = await startApp();
     try {
-      assert.equal((await app.call('GET', '/api/demo/messages')).body.length, 8);
-      await app.call('POST', '/api/inbound/mock', { body: { from: sample('gas').from, text: sample('gas').text } });
+      assert.equal((await app.call('GET', '/api/demo/messages')).body.length, 9);
+      await app.inbound({ from: sample('gas').from, text: sample('gas').text });
       assert.equal((await app.queue()).counts.open, 16);
       assert.equal((await app.call('POST', '/api/demo/reset')).status, 401);
       assert.equal((await app.call('POST', '/api/demo/reset', { staff: CARMEN })).status, 204);
-      assert.deepEqual((await app.queue()).counts, { open: 15, overdue: 2, emergency: 0 });
+      assert.deepEqual((await app.queue()).counts, { open: 15, overdue: 5, emergency: 0, unassigned: 8 });
     } finally {
       await app.close();
     }

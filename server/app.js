@@ -1,18 +1,28 @@
 // HTTP layer on node:http: routes check input, identify the acting staff member,
 // call one service function and return JSON. No business rules live here.
+import { createReadStream, statSync } from 'node:fs';
+import { extname, join, normalize, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { makeRepos } from './db/repos.js';
 import { seed } from './db/seed.js';
 import { makeTriage } from './services/triage.js';
 import { makeIntake } from './services/intake.js';
 import { makeRequests } from './services/requests.js';
+import { makeAlerts } from './services/alerts.js';
+import { makeOutbox } from './services/outbox.js';
+import { makeClock } from './services/clock.js';
 import { AppError, badRequest, unauthorized, notFound } from './services/errors.js';
 import { LEVELS } from './domain/weights.js';
-import { isCategory } from './domain/categories.js';
+import { isCategory, CATEGORIES } from './domain/categories.js';
 import { SAMPLE_MESSAGES } from './providers/messaging/sample-messages.js';
 
 export const CHANNELS = ['phone', 'whatsapp', 'email', 'in_person'];
 const STATUSES = ['new', 'in_progress', 'waiting', 'closed'];
-const MAX_BODY = 100_000;
+const HOLD_REASONS = ['contractor', 'tenant', 'other'];
+const SKIP_HOURS = [1, 24];
+const MAX_BODY = 1_000_000;
+const DIST = fileURLToPath(new URL('../dist/', import.meta.url));
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
 // ---------- Validators ----------
 function text(v, field, { min = 1, max = 4000, label = field } = {}) {
@@ -34,15 +44,25 @@ function id(v, field, { nullable = true } = {}) {
 
 // ---------- Wiring ----------
 /**
- * @param {{db: import('node:sqlite').DatabaseSync, llm: object, messaging: object,
- *          config: {demoMode: boolean, llmTimeoutMs: number, messagingProvider: string},
- *          clock?: () => Date}} deps
+ * @param {{db: import('node:sqlite').DatabaseSync, llm: object, messaging: Record<string, object>, mail: object,
+ *          config: {demoMode: boolean, llmTimeoutMs: number, reviewerEmail: string},
+ *          now?: () => Date}} deps
+ * @returns {((req, res) => Promise<void>) & {tick: () => Promise<void>}} tick: check limits and send waiting messages
  */
-export function createApp({ db, llm, messaging, config, clock = () => new Date() }) {
+export function createApp({ db, llm, messaging, mail, config, now = () => new Date() }) {
   const repos = makeRepos(db);
+  const clock = makeClock({ repos, base: now });
+  const outbox = makeOutbox({ repos, messaging, mail, config, clock });
+  const alerts = makeAlerts({ db, repos, outbox, clock });
   const triage = makeTriage({ repos, llm, llmTimeoutMs: config.llmTimeoutMs });
   const intake = makeIntake({ db, repos, triage, clock });
-  const requests = makeRequests({ db, repos, triage, clock });
+  const requests = makeRequests({ db, repos, triage, outbox, clock });
+
+  /** Runs after every change and every 30 seconds. Never fails the request that caused it. */
+  function tick() {
+    try { alerts.check(); } catch (err) { console.error('Alert check failed:', err); }
+    return outbox.flush();
+  }
 
   const routes = [];
   const on = (method, path, handler, opts = {}) => {
@@ -54,7 +74,29 @@ export function createApp({ db, llm, messaging, config, clock = () => new Date()
 
   on('GET', '/api/health', () => ({ ok: true }));
 
+  on('GET', '/api/status', () => ({
+    now: clock.now().toISOString(),
+    skippedMs: clock.offset(),
+    openAlerts: alerts.openCount(),
+    ai: llm.name,
+    mail: mail.name,
+    reviewerEmail: config.reviewerEmail || null,
+    demoMode: config.demoMode,
+  }));
+
   on('GET', '/api/staff', () => repos.staff.list());
+
+  /** Choices for the forms. */
+  on('GET', '/api/options', () => ({
+    properties: repos.properties.list(),
+    tenants: repos.tenants.list(),
+    contractors: repos.contractors.list(),
+    categories: Object.entries(CATEGORIES).map(([key, c]) => ({ key, label: c.label })),
+  }));
+
+  on('GET', '/api/alerts', () => alerts.list());
+  on('GET', '/api/outbox', () => outbox.list());
+  on('GET', '/api/activity', () => repos.activity.recent(30));
 
   on('GET', '/api/requests', ({ query }) => requests.list({
     status: oneOf(query.get('status') ?? 'open', ['open', 'closed', 'all'], 'status'),
@@ -63,7 +105,7 @@ export function createApp({ db, llm, messaging, config, clock = () => new Date()
   }));
 
   on('POST', '/api/requests', async ({ body, staff }) => {
-    const newId = await intake.create({
+    const { requestId: newId } = await intake.create({
       text: text(body.text, 'text', { label: 'A description of the problem' }),
       channel: oneOf(body.channel, CHANNELS, 'channel', 'Channel'),
       propertyId: id(body.propertyId, 'propertyId'),
@@ -75,11 +117,12 @@ export function createApp({ db, llm, messaging, config, clock = () => new Date()
   on('GET', '/api/requests/:id', ({ params }) => requests.get(reqId(params)));
 
   on('PATCH', '/api/requests/:id', ({ params, body, staff }) => {
-    const allowed = ['status', 'assigneeId', 'contractorId', 'propertyId', 'tenantId', 'category'];
+    const allowed = ['status', 'holdReason', 'assigneeId', 'contractorId', 'propertyId', 'tenantId', 'category'];
     const patch = {};
     for (const k of allowed) if (k in body) patch[k] = body[k];
     if (!Object.keys(patch).length) throw badRequest(`Send at least one of: ${allowed.join(', ')}`);
     if ('status' in patch) oneOf(patch.status, STATUSES, 'status', 'Status');
+    if ('holdReason' in patch) oneOf(patch.holdReason, HOLD_REASONS, 'holdReason', 'Hold reason');
     if ('category' in patch && !isCategory(patch.category)) throw badRequest('That category does not exist', 'category');
     for (const k of ['assigneeId', 'contractorId', 'propertyId', 'tenantId']) if (k in patch) id(patch[k], k);
     return requests.update(reqId(params), patch, staff);
@@ -90,24 +133,43 @@ export function createApp({ db, llm, messaging, config, clock = () => new Date()
     reason: text(body.reason, 'reason', { min: 5, max: 500, label: 'A reason for changing the level' }),
   }, staff), { write: true });
 
-  // Webhook: real providers cannot send X-Staff-Id, so this route does not require it.
-  on('POST', '/api/inbound/:provider', async ({ params, req, body, rawBody }) => {
-    if (params.provider !== messaging.name) throw notFound(`No messaging provider called "${params.provider}"`);
-    if (!messaging.verify(req, rawBody)) throw unauthorized('Webhook signature check failed');
-    let msg;
+  on('POST', '/api/requests/:id/merge', ({ params, staff }) => requests.merge(reqId(params), staff), { write: true });
+  on('POST', '/api/requests/:id/not-duplicate', ({ params, staff }) => requests.notDuplicate(reqId(params), staff), { write: true });
+
+  on('POST', '/api/requests/:id/close', ({ params, body, staff }) => {
+    const edited = body.replies ?? {};
+    if (typeof edited !== 'object' || Array.isArray(edited)) throw badRequest('replies must be an object', 'replies');
+    const replies = Object.fromEntries(Object.entries(edited)
+      .map(([k, v]) => [k, text(v, 'replies', { max: 2000, label: 'The reply' })]));
+    return requests.close(reqId(params), {
+      note: text(body.note, 'note', { min: 3, max: 1000, label: 'A note on what was done' }), replies,
+    }, staff);
+  }, { write: true });
+
+  // Webhook: real channels cannot send X-Staff-Id, so this route does not require it.
+  on('POST', '/api/inbound/:channel', async ({ params, req, body, rawBody }) => {
+    const channel = Object.hasOwn(messaging, params.channel) ? messaging[params.channel] : null;
+    if (!channel) throw notFound(`No channel called "${params.channel}"`);
+    if (!channel.verify(req, rawBody)) throw unauthorized('Webhook signature check failed');
+    let messages;
     try {
-      msg = messaging.parseInbound(body);
+      messages = channel.parseInbound(body);
     } catch (err) {
       if (err.code !== 'invalid_payload') throw err;
-      console.warn('Invalid inbound payload:', rawBody);
       throw badRequest(err.message);
     }
-    return { status: 201, body: { requestId: await intake.createFromMessage(msg) } };
+    const results = [];
+    for (const msg of messages) results.push(await intake.createFromMessage(msg));
+    // Always 200, also for a repeat: an error would make the sender try again.
+    return { results };
   });
 
   if (config.demoMode) {
     on('GET', '/api/demo/messages', () => SAMPLE_MESSAGES);
-    on('POST', '/api/demo/reset', async () => { await seed(db, clock()); }, { write: true });
+    on('POST', '/api/demo/reset', async () => { await seed(db, now()); }, { write: true });
+    on('POST', '/api/demo/skip', ({ body }) => {
+      clock.skip(oneOf(body.hours, SKIP_HOURS, 'hours') * 3600_000);
+    }, { write: true });
   }
 
   // ---------- Request handling ----------
@@ -146,13 +208,30 @@ export function createApp({ db, llm, messaging, config, clock = () => new Date()
     res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body));
   };
 
-  return async function handle(req, res) {
+  /** The built React app. */
+  function servePage(req, res, pathname) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405).end(); return; }
+    let file;
+    try {
+      file = normalize(join(DIST, pathname === '/' ? 'index.html' : decodeURIComponent(pathname)));
+      if (!file.startsWith(DIST.endsWith(sep) ? DIST : DIST + sep) || !statSync(file).isFile()) throw new Error();
+    } catch {
+      const missing = pathname === '/' ? 'The page is not built yet. Run: npm start' : 'Not found';
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end(missing);
+      return;
+    }
+    res.writeHead(200, {
+      'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+      'cache-control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+    createReadStream(file).pipe(res);
+  }
+
+  async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     try {
       if (!url.pathname.startsWith('/api/')) {
-        // ponytail: placeholder until the page is built in M5a; then serve web/dist here.
-        res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
-          .end('Request desk API is running. Try GET /api/requests');
+        servePage(req, res, url.pathname);
         return;
       }
       let match;
@@ -162,6 +241,10 @@ export function createApp({ db, llm, messaging, config, clock = () => new Date()
       const staff = currentStaff(req, route.write);
       const { raw, body } = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : { raw: '', body: {} };
       const out = await route.handler({ params, query: url.searchParams, body, rawBody: raw, staff, req });
+      if (req.method !== 'GET') {
+        const sending = tick();
+        if (mail.name === 'simulated') await sending; // a real mail server may be slow: don't make people wait
+      }
       if (out && typeof out === 'object' && 'status' in out && 'body' in out) send(res, out.status, out.body);
       else send(res, 200, out);
     } catch (err) {
@@ -172,5 +255,8 @@ export function createApp({ db, llm, messaging, config, clock = () => new Date()
         send(res, 500, { error: { code: 'internal', message: "Couldn't save. Try again." } });
       }
     }
-  };
+  }
+
+  handle.tick = tick;
+  return handle;
 }

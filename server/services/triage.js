@@ -1,28 +1,31 @@
-// Gathers facts from the database, runs the pure rules, and asks the optional
-// model only to fill a gap: a category when the rules find none (T3).
+// Ranks a request. Who sets the level, in order:
+//   1. danger words: always Emergency, nothing automatic can lower it
+//   2. AI, when it is configured and answers properly in time
+//   3. the keyword score
+// The keyword score is always worked out, because it orders requests within a level.
 import { detectHazard } from '../domain/safety-rules.js';
 import { categorise, CATEGORY_KEYS, isCategory } from '../domain/categories.js';
 import { score } from '../domain/scoring.js';
 import { shortSummary } from '../domain/text.js';
-import { REPEAT_WINDOW_DAYS } from '../domain/weights.js';
+import { LEVELS, REPEAT_WINDOW_DAYS } from '../domain/weights.js';
 
 const DAY = 86400_000;
-export const RULES_ONLY_NOTE = 'Ranked by rules only (suggestion service unavailable)';
+export const RULES_ONLY_NOTE = 'Ranked by keyword rules (AI unavailable)';
 
 export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
-  /** @returns {Promise<{category: string, summary: string|null} | {failure: string} | null>} null = no model */
-  async function suggest(text) {
+  /** @returns {Promise<{level, category, summary, reason} | {failure: string} | null>} null = no AI configured */
+  async function analyse(input) {
     let timer;
     try {
       const out = await Promise.race([
-        llm.suggestCategory({ text, categories: CATEGORY_KEYS }),
+        llm.analyse({ ...input, categories: CATEGORY_KEYS, levels: LEVELS }),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(Object.assign(new Error('timed out'), { code: 'timeout' })), llmTimeoutMs);
         }),
       ]);
-      if (!out || !isCategory(out.category)) return { failure: 'invalid_response' };
-      const summary = typeof out.summary === 'string' && out.summary.trim() ? shortSummary(out.summary) : null;
-      return { category: out.category, summary };
+      if (!out || !LEVELS.includes(out.level) || !isCategory(out.category)
+        || typeof out.summary !== 'string' || typeof out.reason !== 'string') return { failure: 'invalid_response' };
+      return { ...out, summary: shortSummary(out.summary), reason: shortSummary(out.reason, 160) };
     } catch (err) {
       if (err?.code === 'not_configured') return null;
       return { failure: err?.code || 'error' };
@@ -31,27 +34,27 @@ export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
     }
   }
 
+  function repeatDaysAgo({ propertyId, category, receivedAt, excludeId = null }) {
+    if (!propertyId) return null;
+    const until = new Date(receivedAt);
+    const prev = repos.requests.findRepeat({
+      propertyId, category, excludeId,
+      since: new Date(until - REPEAT_WINDOW_DAYS * DAY).toISOString(),
+      until: until.toISOString(),
+    });
+    return prev ? Math.floor((until - new Date(prev)) / DAY) : null;
+  }
+
   /**
-   * Level, score and reasons for a request whose category is known. Synchronous,
-   * no model: used at intake and when a fact changes (re-ranking).
+   * Level, score and reasons from the rules alone. Synchronous: used at intake
+   * and when a fact changes (re-ranking).
    */
   function rank({ text, category, propertyId, tenantId, receivedAt, excludeId = null }) {
     const hazard = detectHazard(text);
     const tenant = tenantId ? repos.tenants.get(tenantId) : null;
-
-    let repeatDaysAgo = null;
-    if (propertyId) {
-      const until = new Date(receivedAt);
-      const prev = repos.requests.findRepeat({
-        propertyId, category, excludeId,
-        since: new Date(until - REPEAT_WINDOW_DAYS * DAY).toISOString(),
-        until: until.toISOString(),
-      });
-      if (prev) repeatDaysAgo = Math.floor((until - new Date(prev)) / DAY);
-    }
-
     const s = score({
-      category, text, repeatDaysAgo,
+      category, text,
+      repeatDaysAgo: repeatDaysAgo({ propertyId, category, receivedAt, excludeId }),
       tenantFlag: Boolean(tenant?.priorityFlag),
       tenantFlagReason: tenant?.priorityReason ?? null,
     });
@@ -67,30 +70,30 @@ export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
 
   /** Full triage for a new request. */
   async function triage({ text, propertyId, tenantId, receivedAt }) {
-    let category = categorise(text);
-    let categorySource = 'rules';
-    let summary = null;
-    let triageNote = null;
-    let modelFailure = null;
+    const keywordCategory = categorise(text);
+    const ai = await analyse({
+      text,
+      tenantFlagged: Boolean(tenantId && repos.tenants.get(tenantId)?.priorityFlag),
+      repeatIssue: repeatDaysAgo({ propertyId, category: keywordCategory, receivedAt }) !== null,
+    });
+    const useAi = Boolean(ai && !ai.failure);
 
-    if (category === 'general') {
-      const s = await suggest(text);
-      if (s?.failure) {
-        triageNote = RULES_ONLY_NOTE;
-        modelFailure = s.failure;
-      } else if (s) {
-        if (s.category !== 'general') {
-          category = s.category;
-          categorySource = 'model';
-        }
-        summary = s.summary;
-      }
+    // AI's "general" means it found nothing better, so a keyword match still wins.
+    const category = useAi && ai.category !== 'general' ? ai.category : keywordCategory;
+    const ranked = rank({ text, category, propertyId, tenantId, receivedAt });
+    if (useAi && ranked.levelSource !== 'safety_rule') {
+      ranked.level = ai.level;
+      ranked.levelSource = 'model';
     }
 
     return {
-      category, categorySource, triageNote, modelFailure,
-      summary: summary ?? shortSummary(text),
-      ...rank({ text, category, propertyId, tenantId, receivedAt }),
+      ...ranked,
+      category,
+      categorySource: useAi && ai.category !== 'general' ? 'model' : 'rules',
+      levelReason: ranked.levelSource === 'model' ? ai.reason : null,
+      summary: (useAi && ai.summary) || shortSummary(text),
+      triageNote: ai?.failure ? RULES_ONLY_NOTE : null,
+      modelFailure: ai?.failure ?? null,
     };
   }
 

@@ -3,11 +3,23 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
+// 2: alerts, outbox, message ids, duplicates, hold reasons.
+const SCHEMA_VERSION = 2;
+
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
 /** @param {string} file a path, or ':memory:' for tests */
 export function openDb(file) {
   const db = new DatabaseSync(file);
+  const version = db.prepare('PRAGMA user_version').get().user_version;
+  if (version !== SCHEMA_VERSION) {
+    // ponytail: the database only holds sample data, so an old one is rebuilt.
+    // Write real migrations before any firm's data goes in here.
+    db.exec('PRAGMA foreign_keys = OFF');
+    const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
+    for (const { name } of tables) db.exec(`DROP TABLE "${name}"`);
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+  }
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
   return db;

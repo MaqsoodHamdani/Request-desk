@@ -2,25 +2,27 @@
 import { tx } from '../db/connection.js';
 import { CATEGORIES } from '../domain/categories.js';
 import { badRequest } from './errors.js';
+import { findDuplicate } from './duplicates.js';
 
 export function classifiedReason(t) {
-  const parts = [CATEGORIES[t.category].label, ...t.reasons.slice(1).map((r) => r.text)];
-  if (t.level === 'emergency') parts.unshift(t.reasons[0].text);
-  let text = `${parts.join(' · ')}. Base score ${t.baseScore}.`;
-  if (t.categorySource === 'model') text += ' Category suggested by the model.';
-  if (t.modelFailure) text += ` Suggestion service unavailable (${t.modelFailure}); ranked by rules only.`;
-  return text;
+  if (t.levelSource === 'safety_rule') return `${t.reasons[0].text}. Danger words always mean Emergency.`;
+  if (t.levelSource === 'model') return `${t.levelReason}. Category: ${CATEGORIES[t.category].label}.`.replace('..', '.');
+  const text = `${t.reasons.map((r) => r.text).join(' · ')}. Base score ${t.baseScore}.`;
+  return t.modelFailure ? `${text} AI unavailable (${t.modelFailure}); ranked by keyword rules.` : text;
 }
 
 export function makeIntake({ db, repos, triage, clock }) {
   /**
    * @param {{text: string, channel: string, propertyId?: number|null, tenantId?: number|null,
-   *          sender?: string|null, receivedAt?: string}} input
+   *          sender?: string|null, receivedAt?: string, externalId?: string|null}} input
    * @param {{id: number}|null} actor staff member, or null for an incoming message
-   * @returns {Promise<number>} the new request id
+   * @returns {Promise<{requestId: number, repeated: boolean}>} repeated: this exact message was already handled
    */
   async function create(input, actor) {
-    const { text, channel, sender = null } = input;
+    const { text, channel, sender = null, externalId = null } = input;
+    const existing = () => externalId && repos.requests.findByExternalId(channel, externalId);
+    if (existing()) return { requestId: existing(), repeated: true };
+
     let { propertyId = null, tenantId = null } = input;
 
     const tenant = tenantId ? repos.tenants.get(tenantId) : null;
@@ -30,32 +32,39 @@ export function makeIntake({ db, repos, triage, clock }) {
       throw badRequest('That tenant does not live at this property', 'tenantId');
     }
     propertyId = propertyId ?? tenant?.propertyId ?? null;
-    const receivedAt = input.receivedAt ?? clock().toISOString();
+    const receivedAt = input.receivedAt ?? clock.now().toISOString();
 
     const t = await triage.triage({ text, propertyId, tenantId, receivedAt });
 
     return tx(db, () => {
+      // Look again: a second copy may have been saved while AI was answering.
+      if (existing()) return { requestId: existing(), repeated: true };
+      const duplicateOf = findDuplicate(repos, { propertyId, tenantId, sender, category: t.category });
       const id = repos.requests.insert({
         propertyId, tenantId, channel, sender, rawText: text,
         summary: t.summary, category: t.category, categorySource: t.categorySource,
-        level: t.level, levelSource: t.levelSource, safetyHazard: t.safetyHazard,
+        level: t.level, levelSource: t.levelSource, levelReason: t.levelReason, safetyHazard: t.safetyHazard,
         baseScore: t.baseScore, reasons: t.reasons, status: 'new', receivedAt, triageNote: t.triageNote,
+        externalId, duplicateOf,
       });
       repos.activity.insert({ requestId: id, actorId: actor?.id ?? null, type: 'created', toValue: channel, createdAt: receivedAt });
       repos.activity.insert({
         requestId: id, actorId: null, type: 'classified', toValue: t.level,
         reason: classifiedReason(t), createdAt: receivedAt,
       });
-      return id;
+      if (duplicateOf) {
+        repos.activity.insert({ requestId: id, actorId: null, type: 'duplicate_flagged', toValue: String(duplicateOf), createdAt: receivedAt });
+      }
+      return { requestId: id, repeated: false };
     });
   }
 
-  /** A standard message from a messaging provider: match the sender, then create. */
+  /** A message from a channel: match the sender, then create. */
   async function createFromMessage(msg) {
     const tenant = repos.tenants.findByContact(msg.from);
     return create({
       text: msg.text, channel: msg.channel, sender: msg.from,
-      tenantId: tenant?.id ?? null, receivedAt: msg.receivedAt ?? undefined,
+      tenantId: tenant?.id ?? null, externalId: msg.externalId,
     }, null);
   }
 

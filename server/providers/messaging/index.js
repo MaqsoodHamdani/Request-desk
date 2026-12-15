@@ -1,18 +1,19 @@
 /**
- * Messaging contract (incoming messages only; the PRD has no outgoing messages).
+ * Channel contract. One object per channel a tenant can write on:
  *
- *   name                     -> the :provider segment in POST /api/inbound/:provider
- *   verify(req, rawBody)     -> boolean: webhook signature check (the mock always passes)
- *   parseInbound(body)       -> { channel: 'whatsapp'|'email', from, text, receivedAt (ISO or null), externalId }
- *                               or throws an Error with code 'invalid_payload'
+ *   verify(req, rawBody) -> boolean: is this webhook call genuine?
+ *   parseInbound(body)   -> [{ channel, from, text, externalId: string|null }]
+ *                           Empty when there is nothing to handle (a photo, a delivery update).
+ *                           Throws an Error with code 'invalid_payload' when the body is not this channel's format.
+ *   send({ to, subject, text }) -> Promise<'simulated' | 'sent'>, throws when sending fails
  *
- * Later: whatsapp.js (Meta Cloud API, verifies X-Hub-Signature-256) and email.js
- * (parsed-email webhook). Each is one file plus one line below.
+ * The mocks parse the real formats; only verify and send are simulated. To go
+ * live, add whatsapp-cloud.js (checks X-Hub-Signature-256, sends through Meta's
+ * API, reuses whatsapp-format.js) and swap one line here.
  */
-import { mockMessaging } from './mock.js';
+import { whatsappMock } from './whatsapp-mock.js';
+import { emailMock } from './email-mock.js';
 
-export function createMessaging(config) {
-  switch (config.messagingProvider) {
-    default: return mockMessaging;
-  }
+export function createMessaging() {
+  return { whatsapp: whatsappMock, email: emailMock };
 }

@@ -3,19 +3,21 @@ import { openDb } from '../server/db/connection.js';
 import { seed } from '../server/db/seed.js';
 import { createApp } from '../server/app.js';
 import { noneLlm } from '../server/providers/llm/none.js';
-import { mockMessaging } from '../server/providers/messaging/mock.js';
+import { createMessaging } from '../server/providers/messaging/index.js';
+import { mockMail } from '../server/providers/mail/mock.js';
+import { buildPayload, newMessageId } from '../web/src/payloads.js';
 
 // A fixed Tuesday morning, so waiting times and due dates are the same on every run.
 export const NOW = new Date('2026-12-15T10:00:00.000Z');
 export const ANA = 1, JAVIER = 2, CARMEN = 3;
 
 /** A seeded in-memory app on a random port. */
-export async function startApp({ llm = noneLlm, config = {} } = {}) {
+export async function startApp({ llm = noneLlm, mail = mockMail, config = {} } = {}) {
   const db = openDb(':memory:');
   await seed(db, NOW);
   const handle = createApp({
-    db, llm, messaging: mockMessaging, clock: () => NOW,
-    config: { demoMode: true, llmTimeoutMs: 5000, ...config },
+    db, llm, mail, messaging: createMessaging(), now: () => NOW,
+    config: { demoMode: true, llmTimeoutMs: 5000, reviewerEmail: '', ...config },
   });
   const server = createServer(handle);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -29,9 +31,16 @@ export async function startApp({ llm = noneLlm, config = {} } = {}) {
     return { status: res.status, body: text ? JSON.parse(text) : null };
   }
 
+  /** Sends a message the way the simulator does. Returns { status, body: { requestId, repeated } }. */
+  async function inbound({ channel = 'whatsapp', from, text, id = newMessageId(channel) }) {
+    const r = await call('POST', `/api/inbound/${channel}`, { body: buildPayload({ channel, from, text, id }) });
+    return { status: r.status, body: r.body.results?.[0] ?? r.body };
+  }
+  const detail = async (id) => (await call('GET', `/api/requests/${id}`)).body;
+
   const queue = async (q = '') => (await call('GET', `/api/requests${q}`)).body;
   const find = async (ref, q = '') => (await queue(q)).items.find((i) => i.property?.ref === ref);
   const propertyId = (ref) => db.prepare('SELECT id FROM properties WHERE ref = ?').get(ref).id;
 
-  return { db, call, queue, find, propertyId, close: () => new Promise((r) => server.close(r)) };
+  return { db, call, inbound, detail, handle, queue, find, propertyId, close: () => new Promise((r) => server.close(r)) };
 }

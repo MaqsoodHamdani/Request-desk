@@ -1,16 +1,24 @@
 // The queue, request detail, and every change staff make to a request.
 import { tx } from '../db/connection.js';
+import { contactKey } from '../db/repos.js';
 import { sortQueue, waitingPoints, waitingReason } from '../domain/queue.js';
-import { dueAt, isOverdue } from '../domain/targets.js';
+import { limits, isPast } from '../domain/targets.js';
+import { LEVELS } from '../domain/weights.js';
+import { doneReply } from '../domain/replies.js';
 import { CATEGORIES } from '../domain/categories.js';
 import { badRequest, notFound, forbidden, conflict } from './errors.js';
 
 const LEVEL_LABEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 
-export function makeRequests({ db, repos, triage, clock }) {
+const CHANNEL_LABEL = { whatsapp: 'WhatsApp', email: 'email' };
+
+export function makeRequests({ db, repos, triage, outbox, clock }) {
   /** One queue row: everything the list needs, so the queue is one call. */
   function toItem(r, now) {
     const open = r.status !== 'closed';
+    // A limit that has passed, the same ones that raise alerts. Otherwise the next one that matters: starting, then finishing.
+    const all = limits({ ...r, country: r.propertyCountry });
+    const due = all.find((l) => isPast(l.dueAt, now)) ?? all.find((l) => l.type !== 'on_hold') ?? null;
     const wp = open ? waitingPoints(r.receivedAt, now) : 0;
     const wait = open ? waitingReason(r.receivedAt, now) : null;
     return {
@@ -18,6 +26,7 @@ export function makeRequests({ db, repos, triage, clock }) {
       summary: r.summary,
       level: r.level,
       levelSource: r.levelSource,
+      levelReason: r.levelReason,
       safetyHazard: r.safetyHazard,
       category: r.category,
       categoryLabel: CATEGORIES[r.category]?.label ?? r.category,
@@ -27,15 +36,22 @@ export function makeRequests({ db, repos, triage, clock }) {
       waitingPoints: wp,
       totalScore: r.baseScore + wp,
       status: r.status,
+      holdReason: r.holdReason,
+      heldAt: r.heldAt,
+      // A finished original is no longer a useful place to merge into.
+      duplicateOf: open && r.duplicateOf && r.duplicateOfStatus !== 'closed' ? r.duplicateOf : null,
+      mergedInto: r.mergedInto,
+      reportCount: 1 + r.mergedCount,
       channel: r.channel,
       sender: r.sender,
-      property: r.propertyId ? { id: r.propertyId, ref: r.propertyRef, city: r.propertyCity, country: r.propertyCountry } : null,
+      property: r.propertyId ? { id: r.propertyId, ref: r.propertyRef, address: r.propertyAddress, city: r.propertyCity, country: r.propertyCountry } : null,
       tenant: r.tenantId ? { id: r.tenantId, fullName: r.tenantName } : null,
       assignee: r.assigneeId ? { id: r.assigneeId, name: r.assigneeName } : null,
       receivedAt: r.receivedAt,
       respondedAt: r.respondedAt,
-      dueAt: dueAt(r.level, r.receivedAt, r.propertyCountry),
-      overdue: isOverdue({ ...r, country: r.propertyCountry }, now),
+      dueAt: due?.dueAt ?? null,
+      dueType: due?.type ?? null,
+      overdue: Boolean(due && isPast(due.dueAt, now)),
       closedAt: r.closedAt,
       triageNote: r.triageNote,
     };
@@ -49,7 +65,7 @@ export function makeRequests({ db, repos, triage, clock }) {
 
   /** @param {{status?: 'open'|'closed'|'all', assignee?: string, overdue?: boolean}} filters */
   function list({ status = 'open', assignee, overdue = false } = {}) {
-    const now = clock();
+    const now = clock.now();
     const openItems = sortQueue(repos.requests.list('open'), now).map((r) => toItem(r, now));
     const closedItems = status === 'open' ? [] : repos.requests.list('closed')
       .sort((a, b) => b.closedAt.localeCompare(a.closedAt))
@@ -66,16 +82,43 @@ export function makeRequests({ db, repos, triage, clock }) {
         open: openItems.length,
         overdue: openItems.filter((i) => i.overdue).length,
         emergency: openItems.filter((i) => i.level === 'emergency').length,
+        unassigned: openItems.filter((i) => !i.assignee).length,
       },
     };
   }
 
-  /** Request detail: the queue row plus full text and activity. Context arrives in M4. */
+  /** Where a reply to this reporter goes, or null when they cannot be written to (phone, in person). */
+  function replyTarget(r) {
+    if (!(r.channel in CHANNEL_LABEL)) return null;
+    const to = r.sender ?? (r.channel === 'email' ? r.tenantEmail : r.tenantPhone);
+    return to ? { requestId: r.id, channel: r.channel, to, name: r.tenantName ?? null, ...doneReply({ fullName: r.tenantName, language: r.tenantLanguage }) } : null;
+  }
+
+  /** One reply per person and channel, even if they reported the problem twice. */
+  function replyDrafts(r) {
+    const seen = new Set();
+    return [r, ...repos.requests.mergedInto(r.id)].map(replyTarget).filter((t) => {
+      const key = t && `${t.channel}:${contactKey(t.to)}`;
+      if (!t || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+
+  /** Request detail: the queue row plus full text, people, reports and activity. */
   function get(id) {
     const r = mustGet(id);
     return {
-      ...toItem(r, clock()),
+      ...toItem(r, clock.now()),
       rawText: r.rawText,
+      tenant: r.tenantId ? {
+        id: r.tenantId, fullName: r.tenantName, phone: r.tenantPhone, email: r.tenantEmail,
+        flag: r.tenantFlagged ? r.tenantFlagReason ?? 'Priority tenant' : null,
+      } : null,
+      reports: repos.requests.mergedInto(id).map((m) => ({
+        id: m.id, channel: m.channel, from: m.tenantName ?? m.sender, text: m.rawText, receivedAt: m.receivedAt,
+      })),
+      replies: r.status === 'closed' ? [] : replyDrafts(r),
       contractor: r.contractorId ? { id: r.contractorId, name: r.contractorName } : null,
       resolutionNote: r.resolutionNote,
       activity: repos.activity.listForRequest(id).map((a) => ({
@@ -96,11 +139,22 @@ export function makeRequests({ db, repos, triage, clock }) {
 
     const changes = {};
     const log = [];
+    const nowIso = clock.now().toISOString();
 
-    if ('status' in patch && patch.status !== r.status) {
-      if (patch.status === 'closed') throw badRequest('Use Close to close a request, so the resolution is recorded', 'status');
-      changes.status = patch.status;
-      log.push({ type: 'status_changed', fromValue: r.status, toValue: patch.status });
+    const status = patch.status ?? r.status;
+    if (status === 'closed') throw badRequest('Use Mark as done, so what was done is recorded', 'status');
+    if (status === 'new' && r.status !== 'new') throw badRequest("A request that was started can't go back to New", 'status');
+    if (patch.holdReason && status !== 'waiting') throw badRequest('Only a request on hold has a hold reason', 'holdReason');
+    const holdReason = status === 'waiting' ? patch.holdReason ?? r.holdReason : null;
+    if (status === 'waiting' && !holdReason) throw badRequest('Choose what this request is waiting for', 'holdReason');
+    if (status !== r.status || holdReason !== r.holdReason) {
+      changes.holdReason = holdReason;
+      if (status !== r.status) {
+        changes.status = status;
+        changes.heldAt = status === 'waiting' ? nowIso : null;
+        if (!r.respondedAt) changes.respondedAt = nowIso;
+      }
+      log.push({ type: 'status_changed', fromValue: r.status, toValue: status, reason: holdReason });
     }
 
     if ('assigneeId' in patch && patch.assigneeId !== r.assigneeId) {
@@ -166,12 +220,6 @@ export function makeRequests({ db, repos, triage, clock }) {
 
     if (!Object.keys(changes).length) return get(id);
 
-    // T1: the first assignment, or the first move out of New, stops the overdue clock.
-    const nowIso = clock().toISOString();
-    if (!r.respondedAt && (changes.assigneeId || (changes.status && changes.status !== 'new'))) {
-      changes.respondedAt = nowIso;
-    }
-
     if (rerank) {
       const t = triage.rank({
         text: r.rawText, category: changes.category ?? r.category,
@@ -197,9 +245,9 @@ export function makeRequests({ db, repos, triage, clock }) {
     const r = mustGet(id);
     if (r.status === 'closed') throw conflict('This request is closed and can no longer be changed');
     if (level === r.level) throw badRequest(`This request is already ${LEVEL_LABEL[level]}`, 'level');
-    const nowIso = clock().toISOString();
+    const nowIso = clock.now().toISOString();
     tx(db, () => {
-      repos.requests.update(id, { level, levelSource: 'staff' });
+      repos.requests.update(id, { level, levelSource: 'staff', levelReason: reason });
       repos.activity.insert({
         requestId: id, actorId: actor.id, type: 'level_changed',
         fromValue: r.level, toValue: level, reason, createdAt: nowIso,
@@ -208,5 +256,82 @@ export function makeRequests({ db, repos, triage, clock }) {
     return get(id);
   }
 
-  return { list, get, update, changeLevel };
+  /** Joins a duplicate into the open request it repeats. The original keeps the higher priority. */
+  function merge(id, actor) {
+    const dup = mustGet(id);
+    if (dup.status === 'closed') throw conflict('This request is closed and can no longer be changed');
+    if (!dup.duplicateOf) throw badRequest('This request is not marked as a possible duplicate');
+    const original = mustGet(dup.duplicateOf);
+    if (original.status === 'closed') throw conflict(`Request #${original.id} is already done, so this one stays open on its own`);
+
+    const nowIso = clock.now().toISOString();
+    const raise = LEVELS.indexOf(dup.level) < LEVELS.indexOf(original.level);
+    tx(db, () => {
+      repos.requests.repoint(dup.id, original.id);
+      repos.requests.update(dup.id, { status: 'closed', closedAt: nowIso, mergedInto: original.id, duplicateOf: null, holdReason: null, heldAt: null });
+      repos.activity.insert({ requestId: dup.id, actorId: actor.id, type: 'merged', toValue: String(original.id), createdAt: nowIso });
+      repos.activity.insert({ requestId: original.id, actorId: actor.id, type: 'merged', fromValue: String(dup.id), createdAt: nowIso });
+      if (raise) {
+        repos.requests.update(original.id, {
+          level: dup.level, levelSource: dup.levelSource, safetyHazard: dup.safetyHazard ?? original.safetyHazard,
+          levelReason: `Raised by a second report (#${dup.id}): ${dup.levelReason ?? dup.reasons[0].text}`,
+        });
+        repos.activity.insert({
+          requestId: original.id, actorId: actor.id, type: 'level_changed', fromValue: original.level, toValue: dup.level,
+          reason: `Raised by the merged request #${dup.id}`, createdAt: nowIso,
+        });
+      }
+    });
+    return get(original.id);
+  }
+
+  function notDuplicate(id, actor) {
+    const r = mustGet(id);
+    if (!r.duplicateOf) throw badRequest('This request is not marked as a possible duplicate');
+    tx(db, () => {
+      repos.requests.update(id, { duplicateOf: null });
+      repos.activity.insert({ requestId: id, actorId: actor.id, type: 'duplicate_dismissed', toValue: String(r.duplicateOf), createdAt: clock.now().toISOString() });
+    });
+    return get(id);
+  }
+
+  /**
+   * Done: records what was done, replies to everyone who reported it and emails the reviewer.
+   * @param {{note: string, replies?: Record<string, string>}} input replies: edited text by request id
+   */
+  function close(id, { note, replies = {} }, actor) {
+    const r = mustGet(id);
+    if (r.status === 'closed') throw conflict('This request is already closed');
+    const toSend = replyDrafts(r).map((d) => ({ ...d, text: replies[d.requestId] ?? d.text }));
+    const nowIso = clock.now().toISOString();
+
+    tx(db, () => {
+      repos.requests.update(id, {
+        status: 'closed', closedAt: nowIso, resolutionNote: note, respondedAt: r.respondedAt ?? nowIso, holdReason: null, heldAt: null,
+      });
+      repos.activity.insert({ requestId: id, actorId: actor.id, type: 'closed', fromValue: r.status, toValue: 'closed', reason: note, createdAt: nowIso });
+      for (const m of toSend) {
+        outbox.add({ requestId: id, kind: 'reply', channel: m.channel, recipient: m.to, subject: m.channel === 'email' ? m.subject : null, body: m.text });
+        repos.activity.insert({ requestId: id, actorId: null, type: 'replied', toValue: m.name ?? m.to, reason: CHANNEL_LABEL[m.channel], createdAt: nowIso });
+      }
+      outbox.toReviewer({
+        requestId: id, kind: 'done', subject: `Request #${id} is done`,
+        body: [
+          `Request #${id} is done.`,
+          '',
+          `Problem: ${r.summary}`,
+          `Property: ${r.propertyRef ? `${r.propertyRef}, ${r.propertyAddress}` : 'Not matched to a property'}`,
+          `Finished by: ${actor.name}`,
+          `What was done: ${note}`,
+          '',
+          ...(toSend.length
+            ? toSend.flatMap((m) => [`Reply to ${m.name ?? m.to} by ${CHANNEL_LABEL[m.channel]}:`, m.text, ''])
+            : ['No automatic reply: the request came in by phone or in person.']),
+        ].join('\n').trimEnd(),
+      });
+    });
+    return get(id);
+  }
+
+  return { list, get, update, changeLevel, merge, notDuplicate, close };
 }

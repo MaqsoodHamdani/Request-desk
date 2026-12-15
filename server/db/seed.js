@@ -10,6 +10,7 @@ import { openDb, tx } from './connection.js';
 import { makeRepos } from './repos.js';
 import { makeTriage } from '../services/triage.js';
 import { makeIntake } from '../services/intake.js';
+import { makeAlerts } from '../services/alerts.js';
 import { noneLlm } from '../providers/llm/none.js';
 import { categorise } from '../domain/categories.js';
 import { score } from '../domain/scoring.js';
@@ -269,21 +270,21 @@ function seedBase(db, repos, now) {
 }
 
 // ---------- The open queue (15) ----------
-// [ref or null, tenant name or sender, channel, text, age in ms, status, assignee]
+// [ref or null, tenant name or sender, channel, text, age in ms, status, assignee, hold reason]
 const OPEN = [
   ['LIS-014', 'Marta Silva', 'whatsapp', 'No heating since last night, and we have a baby at home. The living room radiator is completely cold and the boiler shows a flame error again.', 3 * HOUR, 'new', null],
   ['MAD-019', 'Lucía Fernández', 'email', 'Our toilet is blocked and it is the only one in the flat. Please send someone today.', 1 * HOUR, 'in_progress', JAVIER],
   ['OPO-031', 'Rui Teixeira', 'email', 'No hot water since yesterday evening. The boiler shows error F28.', 5 * HOUR, 'new', null],
-  ['VAL-004', 'Andrea Navarro', 'phone', 'Front door lock is stiff, key hard to turn. Tenant can still get in.', 4 * DAY, 'waiting', JAVIER],
+  ['VAL-004', 'Andrea Navarro', 'phone', 'Front door lock is stiff, key hard to turn. Tenant can still get in.', 4 * DAY, 'waiting', JAVIER, 'contractor'],
   ['OPO-012', 'Sofia Pinto', 'whatsapp', 'Bathroom extractor fan stopped working and makes a buzzing sound', 26 * HOUR, 'in_progress', ANA],
   ['LIS-007', 'Tiago Ramos', 'whatsapp', 'Water dripping under the kitchen sink, I put a bucket under it', 40 * MIN, 'new', null],
   ['MAD-007', 'Pablo Martín', 'email', 'El radiador del cuarto de invitados no calienta. No hay prisa, no usamos esa habitación.', 1 * HOUR, 'new', null],
-  ['LIS-030', 'Hugo Almeida', 'phone', 'Shower drains slowly, water stands for a few minutes', 30 * HOUR, 'waiting', ANA],
+  ['LIS-030', 'Hugo Almeida', 'phone', 'Shower drains slowly, water stands for a few minutes', 30 * HOUR, 'waiting', ANA, 'tenant'],
   ['MAD-002', 'Elena Gómez', 'email', 'Cold draught from the living-room window whenever it is windy', 10 * DAY, 'new', null],
   ['VAL-011', 'Marc Soler', 'whatsapp', "Washing machine won't spin and the door stays shut", 3 * HOUR, 'new', null],
   [null, '+34 611 204 877', 'whatsapp', 'The lift is stuck again', 25 * MIN, 'new', null],
   ['OPO-019', 'Beatriz Lopes', 'whatsapp', 'Os vizinhos fazem barulho todas as noites', 2 * HOUR, 'new', null],
-  ['MAD-024', 'Laura Sánchez', 'whatsapp', 'Hay cucarachas en la cocina otra vez', 2 * DAY, 'waiting', JAVIER],
+  ['MAD-024', 'Laura Sánchez', 'whatsapp', 'Hay cucarachas en la cocina otra vez', 2 * DAY, 'waiting', JAVIER, 'contractor'],
   ['LIS-033', 'João Ferreira', 'email', 'Preciso da segunda via do recibo da renda de novembro', 3 * DAY, 'in_progress', ANA],
   ['LIS-011', 'Joana Matos', 'whatsapp', 'A luz da casa de banho deixou de funcionar', 5 * HOUR, 'in_progress', ANA],
 ];
@@ -294,16 +295,17 @@ export async function seed(db, now = new Date()) {
   const at = (ms) => new Date(now - ms).toISOString();
 
   const ids = tx(db, () => {
-    for (const t of ['activity', 'notes', 'requests', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
+    db.exec('UPDATE requests SET duplicate_of = NULL, merged_into = NULL');
+    for (const t of ['settings', 'outbox', 'alerts', 'activity', 'notes', 'requests', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
     return seedBase(db, repos, now);
   });
 
   const triage = makeTriage({ repos, llm: noneLlm });
-  const intake = makeIntake({ db, repos, triage, clock: () => now });
+  const intake = makeIntake({ db, repos, triage, clock: { now: () => now } });
   const open = {};
-  for (const [ref, who, channel, text, age, status, assignee] of OPEN) {
+  for (const [ref, who, channel, text, age, status, assignee, holdReason = null] of OPEN) {
     const tenantId = ref ? ids.tenantIdByName[who] : null;
-    const id = await intake.create({
+    const { requestId: id } = await intake.create({
       text, channel, tenantId, propertyId: ref ? ids.propIdByRef[ref] : null,
       sender: ref ? null : who, receivedAt: at(age),
     }, channel === 'phone' || channel === 'in_person' ? { id: assignee ?? ANA } : null);
@@ -311,19 +313,22 @@ export async function seed(db, now = new Date()) {
 
     if (assignee) {
       const respondedAt = at(age - Math.min(age / 4, 20 * MIN));
-      repos.requests.update(id, { assigneeId: assignee, status, respondedAt });
+      repos.requests.update(id, { assigneeId: assignee, status, respondedAt, holdReason, heldAt: holdReason && respondedAt });
       repos.activity.insert({ requestId: id, actorId: assignee, type: 'assigned', toValue: STAFF[assignee - 1].name, createdAt: respondedAt });
-      repos.activity.insert({ requestId: id, actorId: assignee, type: 'status_changed', fromValue: 'new', toValue: status, createdAt: respondedAt });
+      repos.activity.insert({ requestId: id, actorId: assignee, type: 'status_changed', fromValue: 'new', toValue: status, reason: holdReason, createdAt: respondedAt });
     }
   }
 
   // A staff override already in the log: the shower lowered to Low by Ana.
   const shower = open['Shower drains slowly, water stands for a few minutes'];
-  repos.requests.update(shower, { level: 'low', levelSource: 'staff' });
+  repos.requests.update(shower, { level: 'low', levelSource: 'staff', levelReason: 'Tenant away until Friday' });
   repos.activity.insert({
     requestId: shower, actorId: ANA, type: 'level_changed', fromValue: 'normal', toValue: 'low',
     reason: 'Tenant away until Friday', createdAt: at(29 * HOUR),
   });
+
+  // Sample data arrives already late in places. Those alerts show in the app but are not emailed.
+  makeAlerts({ db, repos, clock: { now: () => now } }).check({ notify: false });
 }
 
 // npm run reset

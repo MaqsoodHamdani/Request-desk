@@ -1,0 +1,83 @@
+const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+
+export const LEVELS = ['emergency', 'urgent', 'normal', 'low'];
+export const LEVEL_LABEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
+export const CHANNEL_LABEL = { whatsapp: 'WhatsApp', email: 'Email', phone: 'Phone', in_person: 'In person' };
+export const HOLD_LABEL = { contractor: 'contractor', tenant: 'tenant', other: 'other reason' };
+/** For the middle of a sentence: "by WhatsApp", "by email". */
+export const channelWord = (c) => (c === 'whatsapp' ? 'WhatsApp' : (CHANNEL_LABEL[c] ?? c).toLowerCase());
+/** +351912345678 -> +351 912 345 678. Emails and anything unusual stay as they are. */
+export const contact = (s) => String(s ?? '').replace(/^\+(351|34)(\d{3})(\d{3})(\d{3})$/, '+$1 $2 $3 $4');
+export const SOURCE_LABEL = { safety_rule: 'Safety rule', model: 'AI', score: 'Keyword rules', staff: 'Staff' };
+
+export const statusLabel = ({ status, holdReason, mergedInto }) => (
+  mergedInto ? `Merged into #${mergedInto}`
+    : status === 'waiting' ? `On hold: ${HOLD_LABEL[holdReason] ?? 'waiting'}`
+      : { new: 'New', in_progress: 'In progress', closed: 'Done' }[status]);
+
+export const time = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const part = (d, options) => d.toLocaleDateString('en-GB', options);
+export const day = (iso) => {
+  const d = new Date(iso);
+  return `${part(d, { weekday: 'short' })} ${d.getDate()} ${part(d, { month: 'short' })}`;
+};
+export const longDay = (iso) => `${day(iso)} ${new Date(iso).getFullYear()}`;
+
+/** Whole calendar days from `now` to `iso`: 0 is today. */
+export function dayDiff(iso, now) {
+  const a = new Date(iso), b = new Date(now);
+  return Math.round((Date.UTC(a.getFullYear(), a.getMonth(), a.getDate()) - Date.UTC(b.getFullYear(), b.getMonth(), b.getDate())) / DAY);
+}
+export const when = (iso, now) => (dayDiff(iso, now) === 0 ? time(iso) : `${day(iso)}, ${time(iso)}`);
+
+export function duration(ms) {
+  const abs = Math.abs(ms);
+  if (abs < MIN) return 'less than a minute';
+  if (abs < HOUR) return `${Math.floor(abs / MIN)} min`;
+  if (abs < 48 * HOUR) {
+    const h = Math.floor(abs / HOUR), m = Math.floor((abs % HOUR) / MIN);
+    return m && h < 10 ? `${h} h ${m} min` : `${h} h`;
+  }
+  return `${Math.floor(abs / DAY)} days`;
+}
+export function ago(iso, now) {
+  const ms = new Date(now) - new Date(iso);
+  if (ms < MIN) return 'just now';
+  return ms < 48 * HOUR ? `${duration(ms)} ago` : day(iso);
+}
+export function dueText(item, now) {
+  if (!item.dueAt) return '';
+  if (item.overdue) return `Late by ${duration(new Date(now) - new Date(item.dueAt))}`;
+  return dayDiff(item.dueAt, now) === 0 ? `Today ${time(item.dueAt)}` : day(item.dueAt);
+}
+
+/** What has to happen before the limit: "Start by 14:00", "to start". */
+export const DUE_VERB = { not_started: 'Start', on_hold: 'Resume', not_finished: 'Finish' };
+
+export const initials = (name) => name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+export const senderName = (r) => r.tenant?.fullName ?? (contact(r.sender) || 'Unknown sender');
+
+/** "1 Emergency, 3 Urgent" */
+export const countByLevel = (items) => LEVELS.map((l) => [l, items.filter((i) => i.level === l).length]).filter(([, n]) => n);
+export const levelSentence = (items) => countByLevel(items).map(([l, n]) => `${n} ${LEVEL_LABEL[l]}`).join(', ') || 'None';
+
+export function activityText(a) {
+  const who = a.actor?.name ?? a.actorName ?? null;
+  const by = who ? ` by ${who}` : '';
+  const status = (s) => ({ new: 'New', in_progress: 'In progress', waiting: 'On hold', closed: 'Done' }[s] ?? s);
+  switch (a.type) {
+    case 'created': return `Received by ${channelWord(a.toValue)}${who ? `, logged by ${who}` : ''}`;
+    case 'classified': return a.actor || a.actorName ? `Category changed${by}` : `Ranked ${LEVEL_LABEL[a.toValue] ?? a.toValue}. ${a.reason}`;
+    case 'level_changed': return `Priority changed from ${LEVEL_LABEL[a.fromValue]} to ${LEVEL_LABEL[a.toValue]}${by}. ${a.reason ?? ''}`;
+    case 'status_changed': return `${status(a.toValue)}${a.reason ? `: ${HOLD_LABEL[a.reason] ?? a.reason}` : ''}${by}`;
+    case 'assigned': return a.toValue && a.toValue === who ? `${who} took this request` : a.toValue ? `Assigned to ${a.toValue}${by}` : `Unassigned${by}`;
+    case 'contractor_set': return a.toValue ? `Contractor set to ${a.toValue}${by}` : `Contractor removed${by}`;
+    case 'linked': return `${a.reason} ${a.toValue ? `set to ${a.toValue}` : 'removed'}${by}`;
+    case 'closed': return `Done${by}. ${a.reason ?? ''}`;
+    case 'duplicate_flagged': return `Possible duplicate of #${a.toValue}`;
+    case 'duplicate_dismissed': return `Marked as not a duplicate of #${a.toValue}${by}`;
+    case 'merged': return a.toValue ? `Merged into #${a.toValue}${by}` : `Request #${a.fromValue} merged into this one${by}`;
+    case 'replied': return `Reply to ${contact(a.toValue)} by ${a.reason}`;
+    default: return a.type;
+  }
+}

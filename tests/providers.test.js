@@ -3,107 +3,121 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATEGORY_KEYS } from '../server/domain/categories.js';
+import { LEVELS } from '../server/domain/weights.js';
 import { noneLlm } from '../server/providers/llm/none.js';
 import { makeMockLlm } from '../server/providers/llm/mock.js';
 import { makeAnthropicLlm } from '../server/providers/llm/anthropic.js';
-import { mockMessaging } from '../server/providers/messaging/mock.js';
+import { createMessaging } from '../server/providers/messaging/index.js';
 import { SAMPLE_MESSAGES } from '../server/providers/messaging/sample-messages.js';
+import { makeRepos } from '../server/db/repos.js';
+import { buildPayload } from '../web/src/payloads.js';
 import { startApp } from './helpers.js';
 
 const fakeFetch = (reply, { status = 200 } = {}) => async () => new Response(JSON.stringify(reply), { status });
-const reply = (obj, extra = {}) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(obj) }], ...extra });
+const reply = (obj, extra = {}) => ({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(obj) }], ...extra });
+const good = { level: 'normal', category: 'locks', summary: 'Door problem', reason: 'The flat still locks' };
+const ask = { categories: CATEGORY_KEYS, levels: LEVELS };
 
 const working = {
   mock: makeMockLlm({ mode: 'ok' }),
-  'anthropic (stubbed HTTP)': makeAnthropicLlm({ apiKey: 'test', fetchImpl: fakeFetch(reply({ category: 'locks', summary: 'Door problem' })) }),
+  'anthropic (stubbed HTTP)': makeAnthropicLlm({ apiKey: 'test', fetchImpl: fakeFetch(reply(good)) }),
 };
-if (process.env.ANTHROPIC_API_KEY) working['anthropic (live)'] = makeAnthropicLlm({ apiKey: process.env.ANTHROPIC_API_KEY });
+if (process.env.ANTHROPIC_API_KEY) working['anthropic (live)'] = makeAnthropicLlm({ apiKey: process.env.ANTHROPIC_API_KEY, timeoutMs: 20_000 });
 
-describe('language-model contract', () => {
+describe('AI contract', () => {
   for (const [name, llm] of Object.entries(working)) {
-    test(`${name}: returns { category, summary } with a known category`, async () => {
-      const out = await llm.suggestCategory({ text: 'Can someone look at the thing by the door?', categories: CATEGORY_KEYS });
-      assert.deepEqual(Object.keys(out).sort(), ['category', 'summary']);
-      assert.ok(CATEGORY_KEYS.includes(out.category));
-      assert.equal(typeof out.summary, 'string');
+    test(`${name}: returns a known level and category, with a summary and reason`, async () => {
+      const out = await llm.analyse({ text: 'Can someone look at the thing by the door?', ...ask });
+      assert.deepEqual(Object.keys(out).sort(), ['category', 'level', 'reason', 'summary']);
+      assert.ok(CATEGORY_KEYS.includes(out.category) && LEVELS.includes(out.level));
     });
   }
 
+  test('the mock knows every sample message', async () => {
+    for (const m of SAMPLE_MESSAGES) {
+      const out = await makeMockLlm().analyse({ text: m.text, ...ask });
+      assert.ok(CATEGORY_KEYS.includes(out.category) && LEVELS.includes(out.level), m.id);
+    }
+  });
+
+  const anthropic = (fetchImpl) => makeAnthropicLlm({ apiKey: 'x', fetchImpl });
   const failing = {
     'none → not_configured': [noneLlm, 'not_configured'],
     'mock error → provider_error': [makeMockLlm({ mode: 'error' }), 'provider_error'],
-    'anthropic HTTP 500 → provider_error': [makeAnthropicLlm({ apiKey: 'x', fetchImpl: fakeFetch({}, { status: 500 }) }), 'provider_error'],
-    'anthropic not JSON → invalid_response': [makeAnthropicLlm({ apiKey: 'x', fetchImpl: fakeFetch({ content: [{ type: 'text', text: 'Sure! Locks.' }] }) }), 'invalid_response'],
-    'anthropic unknown category → invalid_response': [makeAnthropicLlm({ apiKey: 'x', fetchImpl: fakeFetch(reply({ category: 'magic', summary: 's' })) }), 'invalid_response'],
-    'anthropic refusal → refused': [makeAnthropicLlm({ apiKey: 'x', fetchImpl: fakeFetch(reply({}, { stop_reason: 'refusal' })) }), 'refused'],
-    'anthropic timeout → timeout': [makeAnthropicLlm({ apiKey: 'x', fetchImpl: async () => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }); } }), 'timeout'],
-    'anthropic network down → provider_error': [makeAnthropicLlm({ apiKey: 'x', fetchImpl: async () => { throw new TypeError('fetch failed'); } }), 'provider_error'],
+    'mock, message it does not know → unknown_message': [makeMockLlm(), 'unknown_message'],
+    'anthropic HTTP 500 → provider_error': [anthropic(fakeFetch({}, { status: 500 })), 'provider_error'],
+    'anthropic HTTP 401 (bad key) → provider_error': [anthropic(fakeFetch({}, { status: 401 })), 'provider_error'],
+    'anthropic not JSON → invalid_response': [anthropic(fakeFetch({ content: [{ type: 'text', text: 'Sure! Locks.' }] })), 'invalid_response'],
+    'anthropic unknown category → invalid_response': [anthropic(fakeFetch(reply({ ...good, category: 'magic' }))), 'invalid_response'],
+    'anthropic unknown level → invalid_response': [anthropic(fakeFetch(reply({ ...good, level: 'panic' }))), 'invalid_response'],
+    'anthropic refusal → refused': [anthropic(fakeFetch(reply({}, { stop_reason: 'refusal' }))), 'refused'],
+    'anthropic timeout → timeout': [anthropic(async () => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }); }), 'timeout'],
+    'anthropic network down → provider_error': [anthropic(async () => { throw new TypeError('fetch failed'); }), 'provider_error'],
   };
   for (const [name, [llm, code]] of Object.entries(failing)) {
     test(`errors: ${name}`, async () => {
-      await assert.rejects(llm.suggestCategory({ text: 'x', categories: CATEGORY_KEYS }), (err) => err.code === code);
+      await assert.rejects(llm.analyse({ text: 'x', ...ask }), (err) => err.code === code);
     });
   }
 
-  test('the anthropic request sends only the text and categories, with JSON output', async () => {
+  test('no names, phones or addresses from our records reach the AI', async () => {
     let sent;
-    const llm = makeAnthropicLlm({ apiKey: 'k', fetchImpl: async (url, init) => { sent = JSON.parse(init.body); return fakeFetch(reply({ category: 'general', summary: 's' }))(); } });
-    await llm.suggestCategory({ text: 'Strange smell', categories: CATEGORY_KEYS });
-    assert.equal(sent.model, 'claude-haiku-5-5');
-    assert.equal(sent.output_config.format.type, 'json_schema');
-    assert.deepEqual(sent.output_config.format.schema.properties.category.enum, CATEGORY_KEYS);
-    assert.equal('temperature' in sent, false);
-    assert.match(sent.messages[0].content, /Strange smell/);
-  });
-
-  test('no names, phones or addresses reach the model', async () => {
-    const inputs = [];
-    const spy = { name: 'spy', async suggestCategory(input) { inputs.push(input); return { category: 'general', summary: 's' }; } };
-    const app = await startApp({ llm: spy });
+    const llm = makeAnthropicLlm({ apiKey: 'k', fetchImpl: async (url, init) => { sent = JSON.parse(init.body); return fakeFetch(reply(good))(); } });
+    const app = await startApp({ llm });
     try {
-      const m = SAMPLE_MESSAGES.find((s) => s.id === 'vague');
-      await app.call('POST', '/api/inbound/mock', { body: { channel: 'email', from: m.from, text: m.text } });
-      assert.equal(inputs.length, 1);
-      assert.deepEqual(Object.keys(inputs[0]).sort(), ['categories', 'text']);
-      assert.equal(inputs[0].text, m.text);
-      const tenant = app.db.prepare("SELECT t.full_name, t.phone, t.email, p.address FROM tenants t JOIN properties p ON p.id = t.property_id WHERE t.email = ?").get(m.from);
-      for (const value of Object.values(tenant)) assert.ok(!JSON.stringify(inputs[0]).includes(value));
+      const m = SAMPLE_MESSAGES.find((s) => s.id === 'toilet');
+      await app.inbound({ channel: m.channel, from: m.from, text: m.text });
+      assert.equal(sent.model, 'claude-haiku-5-5');
+      assert.deepEqual(sent.output_config.format.schema.properties.level.enum, LEVELS);
+      assert.match(sent.messages[0].content, /flagged as vulnerable in our records: yes/);
+      assert.match(sent.messages[0].content, /only one/);
+      const repos = makeRepos(app.db);
+      const tenant = repos.tenants.findByContact(m.from);
+      const property = repos.properties.get(tenant.propertyId);
+      for (const value of [tenant.fullName, tenant.phone, tenant.priorityReason, property.ref, property.address]) {
+        assert.ok(!JSON.stringify(sent).includes(value), value);
+      }
     } finally {
       await app.close();
     }
   });
 });
 
-describe('messaging contract', () => {
-  test('mock: parses a valid payload into a standard message', () => {
-    const msg = mockMessaging.parseInbound({ from: ' +351 912 345 678 ', text: ' Leak ' });
-    assert.deepEqual(Object.keys(msg).sort(), ['channel', 'externalId', 'from', 'receivedAt', 'text']);
-    assert.deepEqual([msg.channel, msg.from, msg.text], ['whatsapp', '+351 912 345 678', 'Leak']);
-    assert.equal(msg.receivedAt, null);
-    assert.equal(mockMessaging.parseInbound({ from: 'a', text: 'b', receivedAt: '2026-01-01T09:00:00+01:00' }).receivedAt, '2026-01-01T08:00:00.000Z');
-    assert.equal(mockMessaging.verify({}, ''), true);
+describe('channel contract', () => {
+  const channels = createMessaging();
+
+  for (const channel of ['whatsapp', 'email']) {
+    const from = channel === 'email' ? 'ana@example.com' : '+351 912 345 678';
+    test(`${channel}: parses the simulator's payload into a standard message`, async () => {
+      const [msg, ...rest] = channels[channel].parseInbound(buildPayload({ channel, from, text: ' Leak ', id: 'm1' }));
+      assert.equal(rest.length, 0);
+      assert.deepEqual(msg, { channel, from: channel === 'email' ? from : '+351912345678', text: 'Leak', externalId: 'm1' });
+      assert.equal(await channels[channel].send({ to: from, text: 'Hi' }), 'simulated');
+    });
+    for (const [name, body] of Object.entries({ 'an empty object': {}, null: null, 'the wrong shape': { entry: 'x' } })) {
+      test(`${channel}: ${name} → invalid_payload`, () => {
+        assert.throws(() => channels[channel].parseInbound(body), (err) => err.code === 'invalid_payload');
+      });
+    }
+  }
+
+  test('whatsapp: photos and delivery updates are ignored, several messages are all read', () => {
+    const wrap = (value) => ({ object: 'whatsapp_business_account', entry: [{ changes: [{ value }] }] });
+    assert.deepEqual(channels.whatsapp.parseInbound(wrap({ messages: [{ from: '1', id: 'p', type: 'image', image: {} }] })), []);
+    assert.deepEqual(channels.whatsapp.parseInbound(wrap({ statuses: [{ id: 'x', status: 'read' }] })), []);
+    const text = (id) => ({ from: '351', id, type: 'text', text: { body: id } });
+    assert.deepEqual(channels.whatsapp.parseInbound(wrap({ messages: [text('a'), text('b')] })).map((m) => m.externalId), ['a', 'b']);
   });
 
-  for (const [name, body] of Object.entries({
-    'missing text': { from: '+351 1' },
-    'missing sender': { text: 'hi' },
-    'unknown channel': { from: 'a', text: 'b', channel: 'sms' },
-    'future time': { from: 'a', text: 'b', receivedAt: '2999-01-01T00:00:00Z' },
-    'not an object': null,
-  })) {
-    test(`mock: ${name} → invalid_payload`, () => {
-      assert.throws(() => mockMessaging.parseInbound(body), (err) => err.code === 'invalid_payload');
-    });
-  }
+  test('email: the subject is part of the message', () => {
+    assert.equal(channels.email.parseInbound({ from: 'a@b.pt', subject: 'Gas leak', text: 'Please come' })[0].text, 'Gas leak\n\nPlease come');
+  });
 
   test('every sample sender is a seeded tenant, except the unknown number', async () => {
     const app = await startApp();
     try {
-      const { makeRepos } = await import('../server/db/repos.js');
       const repos = makeRepos(app.db);
-      for (const s of SAMPLE_MESSAGES) {
-        assert.equal(Boolean(repos.tenants.findByContact(s.from)), s.id !== 'unknown', s.id);
-      }
+      for (const s of SAMPLE_MESSAGES) assert.equal(Boolean(repos.tenants.findByContact(s.from)), s.id !== 'unknown', s.id);
     } finally {
       await app.close();
     }

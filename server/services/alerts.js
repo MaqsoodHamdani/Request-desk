@@ -1,0 +1,76 @@
+// Turns passed time limits into alerts, and clears them when the request moves on.
+// check() can run as often as you like: it only acts on what changed.
+import { tx } from '../db/connection.js';
+import { limits, isPast } from '../domain/targets.js';
+import { LEVELS } from '../domain/weights.js';
+
+export const ALERT_LABEL = {
+  not_started: 'Not started',
+  on_hold: 'On hold too long',
+  not_finished: 'Not finished',
+};
+const PROBLEM = {
+  not_started: 'has not been started',
+  on_hold: 'has been on hold for more than 24 hours',
+  not_finished: 'is not finished',
+};
+const LEVEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
+
+function alertEmail(r, type) {
+  return {
+    subject: `Late: request #${r.id} ${PROBLEM[type]}`,
+    body: [
+      `Request #${r.id} ${PROBLEM[type]}.`,
+      '',
+      `Problem: ${r.summary}`,
+      `Priority: ${LEVEL[r.level]}`,
+      `Property: ${r.propertyRef ? `${r.propertyRef}, ${r.propertyAddress}` : 'Not matched to a property'}`,
+      `Tenant: ${r.tenantName ?? r.sender ?? 'Unknown'}`,
+      `Assigned to: ${r.assigneeName ?? 'Nobody'}`,
+    ].join('\n'),
+  };
+}
+
+export function makeAlerts({ db, repos, outbox, clock }) {
+  /** @param {{notify?: boolean}} opts notify: false records alerts without emailing (sample data) */
+  function check({ notify = true } = {}) {
+    const now = clock.now();
+    const nowIso = now.toISOString();
+    const due = new Map();
+    for (const r of repos.requests.list('open')) {
+      for (const l of limits({ ...r, country: r.propertyCountry })) {
+        if (isPast(l.dueAt, now)) due.set(`${r.id}:${l.type}`, { request: r, ...l });
+      }
+    }
+
+    tx(db, () => {
+      for (const a of repos.alerts.open()) {
+        const key = `${a.requestId}:${a.type}`;
+        if (due.has(key)) due.delete(key); // already raised
+        else repos.alerts.clear(a.id, nowIso);
+      }
+      for (const { request, type, dueAt } of due.values()) {
+        repos.alerts.insert({ requestId: request.id, type, dueAt, createdAt: nowIso });
+        if (notify) outbox.toReviewer({ requestId: request.id, kind: 'alert', ...alertEmail(request, type) });
+      }
+    });
+  }
+
+  function list() {
+    const view = (a) => {
+      const r = repos.requests.get(a.requestId);
+      return {
+        id: a.id, type: a.type, label: ALERT_LABEL[a.type], dueAt: a.dueAt, createdAt: a.createdAt, clearedAt: a.clearedAt,
+        request: {
+          id: r.id, summary: r.summary, level: r.level, status: r.status, holdReason: r.holdReason,
+          property: r.propertyId ? { ref: r.propertyRef, address: r.propertyAddress } : null,
+          assignee: r.assigneeId ? { id: r.assigneeId, name: r.assigneeName } : null,
+        },
+      };
+    };
+    const byPriority = (a, b) => LEVELS.indexOf(a.request.level) - LEVELS.indexOf(b.request.level); // then longest late
+    return { open: repos.alerts.open().map(view).sort(byPriority), cleared: repos.alerts.cleared(20).map(view) };
+  }
+
+  return { check, list, openCount: () => repos.alerts.open().length };
+}

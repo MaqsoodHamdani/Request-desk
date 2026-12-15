@@ -11,18 +11,32 @@ function oneOf(name, allowed, fallback) {
   return v;
 }
 
+const apiKey = (env.ANTHROPIC_API_KEY || '').trim();
+const reviewerEmail = (env.REVIEWER_EMAIL || '').trim();
+const smtpUrl = (env.SMTP_URL || '').trim();
+
+// auto: AI is on when there is a key. A missing key never stops the app.
+let llmProvider = oneOf('LLM_PROVIDER', ['auto', 'none', 'mock', 'anthropic'], 'auto');
+if (llmProvider === 'auto') llmProvider = apiKey ? 'anthropic' : 'none';
+if (llmProvider === 'anthropic' && !apiKey) {
+  console.warn('LLM_PROVIDER=anthropic but ANTHROPIC_API_KEY is empty. Keyword rules will rank requests.');
+  llmProvider = 'none';
+}
+
+if (reviewerEmail && !/^[^\s@]+@[^\s@]+$/.test(reviewerEmail)) throw new Error(`REVIEWER_EMAIL is not an email address (got "${reviewerEmail}")`);
+if (smtpUrl && !/^smtps?:\/\//.test(smtpUrl)) throw new Error('SMTP_URL must start with smtp:// or smtps://');
+if (smtpUrl && !reviewerEmail) console.warn('SMTP_URL is set but REVIEWER_EMAIL is empty. Emails stay simulated.');
+
 export const config = {
   port: Number(env.PORT) || 3000,
   host: env.HOST || '127.0.0.1',
   dbFile: env.DB_FILE || 'data.sqlite',
-  llmProvider: oneOf('LLM_PROVIDER', ['none', 'mock', 'anthropic'], 'none'),
-  anthropicApiKey: env.ANTHROPIC_API_KEY || '',
+  llmProvider,
+  anthropicApiKey: apiKey,
   mockLlmMode: oneOf('MOCK_LLM_MODE', ['ok', 'slow', 'error', 'junk'], 'ok'),
-  messagingProvider: oneOf('MESSAGING_PROVIDER', ['mock'], 'mock'),
-  demoMode: (env.DEMO_MODE ?? '1') !== '0',
   llmTimeoutMs: 5000,
+  reviewerEmail,
+  smtpUrl,
+  mailFrom: (env.MAIL_FROM || '').trim(),
+  demoMode: (env.DEMO_MODE ?? '1') !== '0',
 };
-
-if (config.llmProvider === 'anthropic' && !config.anthropicApiKey) {
-  throw new Error('LLM_PROVIDER=anthropic needs ANTHROPIC_API_KEY. Use LLM_PROVIDER=none to run without a model.');
-}
