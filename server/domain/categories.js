@@ -17,7 +17,7 @@ export const CATEGORIES = {
   electrical: {
     label: 'Electrical', points: 25,
     words: ['power', 'electricity', 'socket', 'sockets', 'outlet', 'light', 'lights', 'fuse',
-      'fuses', 'breaker', 'trip switch', 'eletricidade', 'electricidade', 'luz', 'tomada',
+      'fuses', 'breaker', 'trip switch', 'extractor fan', 'eletricidade', 'electricidade', 'luz', 'tomada',
       'disjuntor', 'quadro eletrico', 'electricidad', 'enchufe', 'enchufes', 'fusible', 'luces'],
   },
   drains: {
@@ -35,7 +35,7 @@ export const CATEGORIES = {
   appliances: {
     label: 'Appliances', points: 15,
     words: ['fridge', 'freezer', 'oven', 'washing machine', 'washer', 'dishwasher', 'dryer',
-      'microwave', 'hob', 'cooker', 'stove', 'extractor', 'frigorifico', 'maquina de lavar',
+      'microwave', 'hob', 'cooker', 'stove', 'frigorifico', 'maquina de lavar',
       'forno', 'fogao', 'placa', 'nevera', 'lavadora', 'lavavajillas', 'horno',
       'vitroceramica', 'microondas'],
   },

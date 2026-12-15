@@ -5,7 +5,7 @@ import { FACTOR_POINTS, THRESHOLDS } from './weights.js';
 
 // Checked in this order; the first service that matches is the reason shown.
 const LOSS_OF_SERVICE = [
-  ['No working toilet reported', ['only toilet', 'only one toilet', 'only bathroom', 'it s the only one',
+  ['No working toilet reported', ['only toilet', 'only one toilet', 'only bathroom', 'it s the only one', 'it is the only one',
     'unica sanita', 'unica casa de banho', 'unico bano', 'es el unico']],
   ['No hot water reported', ['no hot water', 'without hot water', 'sem agua quente',
     'nao ha agua quente', 'nao temos agua quente', 'sin agua caliente', 'no hay agua caliente',
