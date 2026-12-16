@@ -43,7 +43,7 @@ Use **Simulate message** in the sidebar. It plays the part of WhatsApp or email 
 
 1. **See what is known.** Go back to Marta Silva's request. **Fixed here before** shows that Fixa Lda repaired the same boiler three weeks ago. **Good to know** shows how to reset it.
 2. **Add to it while working.** Choose **Fixa Lda** as the vendor and click **Mark as done**. Say what was done, and under **Anything the next person should know?** write "Valve must be replaced next time". The tenant's reply is in **Outbox**.
-3. **Find it later.** Click **Open property**. The note is under **Property quirks**, and the **Log** shows everything that happened there, including the decision.
+3. **Find it later.** Click **Open property**. The note is under **Property quirks**, and the **Log** shows everything that happened there, including the decision. Under **Tenant**, **3 past requests** lists what Marta reported before and how each was fixed.
 4. **Hand over.** Open **Properties** and set the person filter to **Ana Costa**. Switch to **Carmen López**, click **Hand over** and move Ana's open requests to Javier. For someone who is leaving, tick the properties too: the decisions waiting for her move with them.
 
 Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.

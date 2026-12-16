@@ -5,7 +5,7 @@ import { splitNotes, toNote } from './notes.js';
 
 export const tradeLabel = (trade) => CATEGORIES[trade]?.label ?? trade;
 
-/** A finished job, as the vendor page and "Fixed here before" show it. */
+/** A finished job, as the vendor page, a tenant's history and "Fixed here before" show it. */
 export const toJob = (j) => ({
   id: j.id, summary: j.summary, resolutionNote: j.resolutionNote, closedAt: j.closedAt,
   property: j.propertyId ? { id: j.propertyId, ref: j.propertyRef } : null,

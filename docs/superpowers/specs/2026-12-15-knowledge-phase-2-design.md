@@ -102,6 +102,7 @@ LOG      [Everyone v] [Everything v]  |
 - **People:** one main person and one backup, both staff. They must be different people. Either can be empty. Anyone can fill an empty place. Only that person or a team lead can replace or remove someone, the same rule as for handover. **(proposed)**
 - **Property quirks:** the three facts can be edited. An empty one says "Not recorded yet".
 - **Vendors:** attach from the vendor list, or detach. Detaching never removes past jobs.
+- **Tenant history:** "2 past requests" opens a list of what the tenant reported before and how each was fixed, with the vendor, who handled it and the date. Newest first. Open requests and merged duplicates are left out.
 - **Invoicing exceptions:** the property's own, plus those of its attached vendors, marked with the vendor's name. **(proposed)**
 - **Every note** shows who wrote it and when.
 

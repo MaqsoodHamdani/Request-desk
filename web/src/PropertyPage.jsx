@@ -102,7 +102,7 @@ export function PropertyPage({ id, me, staff, act }) {
                   <dt>Speaks</dt><dd>{LANGUAGE[t.language]}</dd>
                   {t.phone && <><dt>Phone</dt><dd className="n">{contact(t.phone)}</dd></>}
                   {t.email && <><dt>Email</dt><dd>{t.email}</dd></>}
-                  <dt>History</dt><dd>{t.pastRequests ? plural(t.pastRequests, 'past request') : 'No past requests'}</dd>
+                  <dt>History</dt><dd>{t.pastRequests.length ? <button type="button" className="link" onClick={() => setDialog({ tenant: t })}>{plural(t.pastRequests.length, 'past request')}</button> : 'No past requests'}</dd>
                 </dl>
                 <NoteList notes={t.notes} act={act} />
               </div>
@@ -116,10 +116,24 @@ export function PropertyPage({ id, me, staff, act }) {
       </div>
 
       {dialog === 'note' && <AddNote subtitle={`${p.ref}, ${p.address}`} choices={choices} onClose={() => setDialog(null)} act={act} />}
+      {dialog?.tenant && <TenantHistory tenant={dialog.tenant} onClose={() => setDialog(null)} />}
       {dialog === 'facts' && <EditFacts p={p} path={path} onClose={() => setDialog(null)} act={act} />}
     </>
   );
 }
+
+/** What this tenant reported before and how each was fixed, newest first. */
+const TenantHistory = ({ tenant, onClose }) => (
+  <Dialog title={`Past requests from ${tenant.fullName}`} onClose={onClose} footer={<button type="button" className="button" onClick={onClose}>Close</button>}>
+    <ul className="notes history">{tenant.pastRequests.map((j) => (
+      <li key={j.id}><span>
+        <a className="strong" href={`#/request/${j.id}`}>#{j.id} {j.summary}</a>
+        <span className="note-body block">{j.resolutionNote}</span>
+        <span className="muted small block">{j.vendor && <><a className="link inline" href={`#/vendor/${j.vendor.id}`}>{j.vendor.name}</a>, </>}{j.handledBy && `handled by ${j.handledBy.name}, `}{date(j.closedAt)}</span>
+      </span></li>
+    ))}</ul>
+  </Dialog>
+);
 
 const HINTS = { accessInfo: 'Keys, codes, and the best time to visit', shutoffInfo: 'Where to turn off water, gas and power', heatingInfo: 'What it is, where it is, and how to reset it' };
 

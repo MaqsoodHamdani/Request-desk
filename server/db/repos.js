@@ -140,9 +140,7 @@ export function makeRepos(db) {
           : one('SELECT * FROM tenants WHERE phone = ? ORDER BY id LIMIT 1', key);
       },
       list: () => all('SELECT id, property_id, full_name, phone, email FROM tenants ORDER BY full_name'),
-      atProperty: (propertyId) => all(`
-        SELECT t.*, (SELECT COUNT(*) FROM requests r WHERE r.tenant_id = t.id AND ${JOB}) AS past_requests
-        FROM tenants t WHERE t.property_id = ? ORDER BY t.id`, propertyId),
+      atProperty: (propertyId) => all('SELECT * FROM tenants WHERE property_id = ? ORDER BY id', propertyId),
       insert: (t) => insert(db, 'tenants', t),
     },
     knownSenders: {

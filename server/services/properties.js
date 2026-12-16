@@ -80,7 +80,7 @@ export function makeProperties({ db, repos, clock }) {
       tenants: repos.tenants.atProperty(id).map((t) => ({
         id: t.id, fullName: t.fullName, phone: t.phone, email: t.email, language: t.language,
         flag: t.priorityFlag ? t.priorityReason ?? 'Priority tenant' : null,
-        pastRequests: t.pastRequests, notes: repos.notes.forTenant(t.id).map(toNote),
+        pastRequests: repos.requests.pastJobs({ tenantId: t.id }).map(toJob), notes: repos.notes.forTenant(t.id).map(toNote),
       })),
       vendors: repos.propertyVendors.atProperty(id).map((v) => ({
         id: v.id, name: v.name, tradeLabel: tradeLabel(v.trade), phone: v.phone, jobs: v.jobs, lastJobAt: v.lastJobAt,

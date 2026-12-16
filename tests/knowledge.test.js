@@ -65,7 +65,7 @@ const vendorId = (name) => app.db.prepare('SELECT id FROM contractors WHERE name
 describe('the property page', () => {
   test('gathers everything about LIS-014', async () => {
     const p = await property('LIS-014');
-    assert.deepEqual([p.main.name, p.backup.name, p.tenants[0].fullName, p.tenants[0].pastRequests], ['Ana Costa', 'Javier Ruiz', 'Marta Silva', 2]);
+    assert.deepEqual([p.main.name, p.backup.name, p.tenants[0].fullName, p.tenants[0].pastRequests.length], ['Ana Costa', 'Javier Ruiz', 'Marta Silva', 2]);
     assert.match(p.heatingInfo, /Vaillant/);
     assert.ok(p.tenants[0].notes.some((n) => /earliest slot/.test(n.body)));
     const fixa = p.vendors.find((v) => v.name === 'Fixa Lda');
@@ -75,6 +75,14 @@ describe('the property page', () => {
     assert.ok(p.invoicing.some((n) => /over €200/.test(n.body) && n.vendor === null));
     assert.ok(p.invoicing.some((n) => /one invoice a month/.test(n.body) && n.vendor.name === 'Fixa Lda'));
     assert.equal(p.openRequests.length, 1);
+  });
+
+  test('a tenant\'s past requests say what happened and how each was fixed, newest first', async () => {
+    const past = (await property('LIS-014')).tenants[0].pastRequests;
+    assert.ok(past[0].closedAt > past[1].closedAt);
+    for (const j of past) assert.ok(j.summary && j.resolutionNote && j.handledBy.name, `#${j.id}`);
+    const open = (await property('LIS-014')).openRequests[0].id;
+    assert.ok(!past.some((j) => j.id === open));
   });
 
   test('the log is newest first, without automatic steps', async () => {
@@ -155,7 +163,7 @@ describe('vendors', () => {
     await app.call('PATCH', `/api/requests/${body.requestId}`, { body: { contractorId: vendorId('Fixa Lda') }, staff: ANA });
     assert.equal((await app.call('POST', `/api/requests/${body.requestId}/merge`, { body: {}, staff: ANA })).status, 200);
     const after = await property('LIS-014');
-    const jobs = (p) => [p.vendors.find((v) => v.name === 'Fixa Lda').jobs, p.tenants[0].pastRequests];
+    const jobs = (p) => [p.vendors.find((v) => v.name === 'Fixa Lda').jobs, p.tenants[0].pastRequests.length];
     assert.deepEqual(jobs(after), jobs(before));
     const isDup = (j) => j.id === body.requestId;
     assert.ok(!(await get(`/api/vendors/${vendorId('Fixa Lda')}`)).pastJobs.some(isDup));
