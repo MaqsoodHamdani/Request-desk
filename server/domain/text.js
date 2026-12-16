@@ -13,19 +13,23 @@ export function normalise(text) {
 export const tokens = (text) => (normalise(text) || '').split(' ').filter(Boolean);
 
 /**
- * Indexes where `phrase` (already normalised) starts in the token list,
- * matched as whole words.
+ * Where a pattern matches, as the index of its first group. A pattern is groups joined by " + "; all of them must
+ * appear close together, in any order. A group lists choices with "|"; "*" at the end of a word matches any ending.
+ * "rebent* + cano|tubo" matches "o cano rebentou" and "rebentou um cano".
  */
-export function findPhrase(toks, phrase) {
-  const p = phrase.split(' ');
-  const hits = [];
-  for (let i = 0; i + p.length <= toks.length; i++) {
-    if (p.every((w, j) => toks[i + j] === w)) hits.push(i);
-  }
-  return hits;
+export function findNear(toks, pattern, span = 8) {
+  const [first, ...rest] = pattern.split(' + ').map((group) => group.split('|').flatMap((choice) => {
+    const words = choice.split(' ');
+    const hits = [];
+    for (let i = 0; i + words.length <= toks.length; i++) {
+      if (words.every((w, j) => (w.endsWith('*') ? toks[i + j].startsWith(w.slice(0, -1)) : toks[i + j] === w))) hits.push(i);
+    }
+    return hits;
+  }));
+  return first.filter((i) => rest.every((group) => group.some((j) => Math.abs(i - j) <= span)));
 }
 
-export const hasPhrase = (toks, phrase) => findPhrase(toks, phrase).length > 0;
+export const hasNear = (toks, pattern) => findNear(toks, pattern).length > 0;
 
 /** First 90 characters, cut at a word boundary. */
 export function shortSummary(text, max = 90) {

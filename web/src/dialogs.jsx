@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api, useData } from './api.js';
-import { CHANNEL_LABEL, channelWord, contact as showContact, LEVELS, LEVEL_LABEL, SOURCE_LABEL } from './format.js';
+import { CHANNEL_LABEL, channelWord, contact as showContact, LEVELS, LEVEL_LABEL } from './format.js';
 import { buildPayload, newMessageId } from './payloads.js';
 import { ChoicesSkeleton } from './skeletons.jsx';
 import { Dialog, Field, Icon, Level, Problem } from './ui.jsx';
@@ -91,7 +91,7 @@ export function Simulate({ onClose, refresh, ai }) {
           <div>
             {sent.repeated
               ? <p><strong>Ignored.</strong> This message ID was already received as request #{sent.request.id}, so no second request was created.</p>
-              : <p><strong>Request #{sent.request.id} created.</strong> Ranked {LEVEL_LABEL[sent.request.level]} by {SOURCE_LABEL[sent.request.levelSource].replace('Safety', 'safety').replace('Keyword', 'keyword')}{sent.request.duplicateOf ? `, possible duplicate of #${sent.request.duplicateOf}` : ''}.</p>}
+              : <p><strong>Request #{sent.request.id} created.</strong> Priority: {LEVEL_LABEL[sent.request.level]}{sent.request.needsCheck && ', needs to be checked'}{sent.request.duplicateOf ? `. Possible duplicate of #${sent.request.duplicateOf}` : ''}.</p>}
             <a className="link" href={`#/request/${sent.request.id}`} onClick={onClose}>Open request #{sent.request.id}</a>
             <details><summary>What the webhook received</summary><pre>POST /api/inbound/{sent.channel}{'\n'}{JSON.stringify(sent.payload, null, 2)}</pre></details>
           </div>

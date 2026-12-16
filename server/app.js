@@ -11,6 +11,7 @@ import { makeRequests } from './services/requests.js';
 import { FACTS, makeProperties } from './services/properties.js';
 import { makeVendors } from './services/vendors.js';
 import { makeNotes } from './services/notes.js';
+import { makeDecisions } from './services/decisions.js';
 import { makeHandover } from './services/handover.js';
 import { makeAlerts } from './services/alerts.js';
 import { makeOutbox } from './services/outbox.js';
@@ -18,6 +19,7 @@ import { makeClock } from './services/clock.js';
 import { AppError, badRequest, unauthorized, notFound } from './services/errors.js';
 import { LEVELS } from './domain/weights.js';
 import { isCategory, CATEGORIES } from './domain/categories.js';
+import { ACTIONS, MAX_CENTS, TYPES as DECISION_TYPES } from './domain/decisions.js';
 import { SAMPLE_MESSAGES } from './providers/messaging/sample-messages.js';
 
 export const CHANNELS = ['phone', 'whatsapp', 'email', 'in_person'];
@@ -53,6 +55,21 @@ const noteInput = (n) => ({
   body: text(n.body, 'body', { min: 3, max: 1000, label: 'A note' }),
 });
 
+/** Whole cents, or null when left out. */
+function cents(v, field) {
+  if (v === undefined || v === null) return null;
+  if (!Number.isInteger(v) || v < 1 || v > MAX_CENTS) throw badRequest('Enter an amount between €0.01 and €1,000,000', field);
+  return v;
+}
+const ruleInput = (r) => {
+  if (r === null || typeof r !== 'object') throw badRequest('A rule must be an object', 'rule');
+  if (r.category != null && !isCategory(r.category)) throw badRequest('That category does not exist', 'category');
+  return {
+    type: oneOf(r.type, Object.keys(DECISION_TYPES), 'type', 'Type'), propertyId: id(r.propertyId, 'propertyId'), category: r.category ?? null,
+    overCents: cents(r.overCents, 'overCents'), upToCents: cents(r.upToCents, 'upToCents'), action: oneOf(r.action, Object.keys(ACTIONS), 'action', 'What to do'),
+  };
+};
+
 // ---------- Wiring ----------
 /**
  * @param {{db: import('node:sqlite').DatabaseSync, llm: object, messaging: Record<string, object>, mail: object,
@@ -71,7 +88,8 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const notes = makeNotes({ repos, clock });
   const handover = makeHandover({ db, repos, clock });
   const vendors = makeVendors({ repos });
-  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes });
+  const decisions = makeDecisions({ db, repos, clock, properties });
+  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions });
 
   /** Runs after every change and every 30 seconds. Never fails the request that caused it. */
   function tick() {
@@ -89,10 +107,11 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
 
   on('GET', '/api/health', () => ({ ok: true }));
 
-  on('GET', '/api/status', () => ({
+  on('GET', '/api/status', ({ staff }) => ({
     now: clock.now().toISOString(),
     skippedMs: clock.offset(),
     openAlerts: alerts.openCount(),
+    decisionsForMe: decisions.countFor(staff),
     ai: llm.name,
     mail: mail.name,
     reviewerEmail: config.reviewerEmail || null,
@@ -148,6 +167,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     reason: text(body.reason, 'reason', { min: 5, max: 500, label: 'A reason for changing the level' }),
   }, staff), { write: true });
 
+  on('POST', '/api/requests/:id/checked', ({ params, staff }) => requests.confirmLevel(reqId(params), staff), { write: true });
   on('POST', '/api/requests/:id/merge', ({ params, staff }) => requests.merge(reqId(params), staff), { write: true });
   on('POST', '/api/requests/:id/not-duplicate', ({ params, staff }) => requests.notDuplicate(reqId(params), staff), { write: true });
 
@@ -161,6 +181,27 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
       learned: body.learned ? noteInput(body.learned) : null,
     }, staff);
   }, { write: true });
+
+  // ---------- Decisions and the rules for them ----------
+  on('GET', '/api/decisions', () => decisions.list());
+  on('POST', '/api/requests/:id/decisions', ({ params, body, staff }) => ({
+    status: 201,
+    body: decisions.ask(reqId(params), {
+      type: oneOf(body.type, Object.keys(DECISION_TYPES), 'type', 'Type'),
+      question: text(body.question, 'question', { min: 3, max: 1000, label: 'What you need decided' }),
+      costCents: cents(body.costCents, 'costCents'),
+    }, staff),
+  }), { write: true });
+  on('POST', '/api/decisions/:id/answer', ({ params, body, staff }) => decisions.answer(reqId(params), {
+    answer: oneOf(body.answer, ['approved', 'declined'], 'answer', 'The answer'),
+    reason: text(body.reason, 'reason', { min: 3, max: 1000, label: 'A reason' }),
+    rule: body.rule ? ruleInput(body.rule) : null,
+  }, staff), { write: true });
+  on('POST', '/api/decisions/:id/withdraw', ({ params, staff }) => decisions.withdraw(reqId(params), staff), { write: true });
+  on('POST', '/api/decisions/:id/example', ({ params, body, staff }) => decisions.setExample(reqId(params), body.use === true, staff), { write: true });
+  on('GET', '/api/rules', () => decisions.rules());
+  on('POST', '/api/rules', ({ body, staff }) => ({ status: 201, body: decisions.addRule(ruleInput(body), staff) }), { write: true });
+  on('DELETE', '/api/rules/:id', ({ params, staff }) => decisions.removeRule(reqId(params), staff), { write: true });
 
   // ---------- What the firm knows ----------
   on('GET', '/api/properties', () => properties.list());

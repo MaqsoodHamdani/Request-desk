@@ -3,7 +3,7 @@ import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, activityText, ago, countByLevel, 
 import { filterLink } from './filters.js';
 import { whyText } from './Requests.jsx';
 import { DashboardSkeleton, RowsSkeleton } from './skeletons.jsx';
-import { Empty, Icon, Level, LevelBar, Status, Tile } from './ui.jsx';
+import { Empty, Icon, Level, LevelBar, NeedsCheck, Status, Tile } from './ui.jsx';
 
 const left = (r, now) => new Date(r.dueAt) - new Date(now);
 
@@ -17,9 +17,9 @@ export function Dashboard({ items, me, now, act, onSimulate }) {
       <Greeting items={open} me={me} now={now} />
       <Numbers items={open} now={now} />
       <div className="grid">
-        <StartHere items={open} me={me} now={now} act={act} onSimulate={onSimulate} />
+        <NewRequests items={open} now={now} />
         <ComingUp items={open} now={now} />
-        <Recent items={open} now={now} />
+        <StartHere items={open} me={me} now={now} act={act} onSimulate={onSimulate} />
         <section className="card flush span4" aria-labelledby="activity-title">
           <div className="card-head"><h2 id="activity-title">Recent activity</h2></div>
           {!activity ? <RowsSkeleton rows={5} /> : <Activity entries={activity} now={now} />}
@@ -35,12 +35,14 @@ function Greeting({ items, me, now }) {
   const emergencies = items.filter((i) => i.level === 'emergency' && i.status === 'new');
   const mine = items.filter((i) => i.assignee?.id === me.id);
   const late = mine.filter((i) => i.overdue).length;
+  const unsure = items.filter((i) => i.needsCheck).length;
   return (
     <div>
       <h1>{hello}, {me.name.split(' ')[0]}</h1>
       <p className="lead">
-        {emergencies.length > 0 && <strong className="late">{emergencies.length === 1 ? `An emergency${emergencies[0].property ? ` at ${emergencies[0].property.ref}` : ''} is` : `${emergencies.length} emergencies are`} waiting for someone. </strong>}
+        {emergencies.length > 0 && <a className="late" href={emergencies.length === 1 ? `#/request/${emergencies[0].id}` : filterLink({ show: 'new', priority: 'emergency', who: 'any' })}>{emergencies.length === 1 ? `An emergency${emergencies[0].property ? ` at ${emergencies[0].property.ref}` : ''} is` : `${emergencies.length} emergencies are`} waiting for someone.</a>}{' '}
         {mine.length ? <>You have <a className="link" href={filterLink()}>{plural(mine.length, 'open request')}</a>{late ? `, ${late} of them late` : ', none of them late'}.</> : 'Nothing is assigned to you right now.'}
+        {unsure > 0 && <> <a className="link" href={filterLink({ priority: 'check', who: 'any' })}>{plural(unsure, 'priority', 'priorities')} to check</a>.</>}
       </p>
     </div>
   );
@@ -87,7 +89,7 @@ function StartHere({ items, me, now, act, onSimulate }) {
   const used = (new Date(now) - new Date(r.receivedAt)) / (new Date(r.dueAt) - new Date(r.receivedAt));
   return (
     <section className="card flush span8 first" aria-labelledby="first-title">
-      <div className="card-head"><h2 id="first-title">{r.status === 'new' ? 'Start with this one' : 'Most urgent'}</h2><span className="push"><Level level={r.level} /></span></div>
+      <div className="card-head"><h2 id="first-title">{r.status === 'new' ? 'Most urgent: start with this one' : 'Most urgent'}</h2><span className="push"><NeedsCheck r={r} /> <Level level={r.level} /></span></div>
       <div className="first-body">
         <div className="first-text">
           <a className="first-summary" href={`#/request/${r.id}`}>{r.summary}</a>
@@ -157,17 +159,19 @@ function ComingUp({ items, now }) {
   );
 }
 
-function Recent({ items, now }) {
-  const recent = [...items].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id - a.id).slice(0, 5);
+/** What just came in, latest first. A request leaves this list when someone starts it. */
+function NewRequests({ items, now }) {
+  const fresh = items.filter((i) => i.status === 'new');
+  const recent = [...fresh].sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || b.id - a.id).slice(0, 5);
   return (
-    <section className="card flush span8" aria-labelledby="recent-title">
-      <div className="card-head"><h2 id="recent-title">Recent requests</h2><a className="link push" href={filterLink({ who: 'any' })}>View all requests</a></div>
+    <section className="card flush span8" aria-labelledby="new-title">
+      <div className="card-head"><h2 id="new-title">New requests <span className="n muted">{fresh.length}</span></h2><span className="muted small">Latest first</span><a className="link push" href={filterLink({ show: 'new', who: 'any' })}>View all new</a></div>
       {recent.length ? (
         <div className="table-wrap"><table className="requests recent">
           <thead><tr><th scope="col">Priority</th><th scope="col">Request</th><th scope="col">Received</th><th scope="col">Due</th><th scope="col">Status</th></tr></thead>
           <tbody>{recent.map((r) => (
             <tr key={r.id}>
-              <td><Level level={r.level} /></td>
+              <td><Level level={r.level} /><NeedsCheck r={r} /></td>
               <td>
                 <a href={`#/request/${r.id}`} className="el strong" title={r.summary}>{r.summary}</a>
                 <span className="el muted">{r.duplicateOf && <b className="tag warn">Possible duplicate of #{r.duplicateOf}</b>}{r.property ? `${r.property.ref}, ` : ''}{senderName(r)}</span>
@@ -178,7 +182,7 @@ function Recent({ items, now }) {
             </tr>
           ))}</tbody>
         </table></div>
-      ) : <Empty title="No open requests">New ones appear here first.</Empty>}
+      ) : <Empty title="Nothing new">New requests appear here first.</Empty>}
     </section>
   );
 }

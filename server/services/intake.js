@@ -6,7 +6,7 @@ import { findDuplicate } from './duplicates.js';
 
 export function classifiedReason(t) {
   if (t.levelSource === 'safety_rule') return `${t.reasons[0].text}. Danger words always mean Emergency.`;
-  if (t.levelSource === 'model') return `${t.levelReason}. Category: ${CATEGORIES[t.category].label}.`.replace('..', '.');
+  if (t.levelSource === 'model') return `AI is ${t.aiConfidence}% sure. Category: ${CATEGORIES[t.category].label}.`;
   const text = `${t.reasons.map((r) => r.text).join(' · ')}. Base score ${t.baseScore}.`;
   return t.modelFailure ? `${text} AI unavailable (${t.modelFailure}); ranked by keyword rules.` : text;
 }
@@ -43,7 +43,7 @@ export function makeIntake({ db, repos, triage, clock }) {
       const id = repos.requests.insert({
         propertyId, tenantId, channel, sender, rawText: text,
         summary: t.summary, category: t.category, categorySource: t.categorySource,
-        level: t.level, levelSource: t.levelSource, levelReason: t.levelReason, safetyHazard: t.safetyHazard,
+        level: t.level, levelSource: t.levelSource, aiConfidence: t.aiConfidence, safetyHazard: t.safetyHazard, needsCheck: t.needsCheck,
         baseScore: t.baseScore, reasons: t.reasons, status: 'new', receivedAt, triageNote: t.triageNote,
         externalId, duplicateOf,
       });

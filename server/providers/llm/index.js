@@ -2,10 +2,11 @@
  * AI contract. One function:
  *
  *   analyse({ text, categories, levels, tenantFlagged, repeatIssue })
- *     -> Promise<{ level: string, category: string, summary: string, reason: string }>
+ *     -> Promise<{ level: string, category: string, confidence: number }>
  *
  * `text` is the tenant's message. We add no names, phones or addresses to it.
  * `tenantFlagged` and `repeatIssue` are yes/no facts from our records.
+ * `confidence` is 0 to 100: how sure AI is of the priority. Below CONFIDENCE_LIMIT a person is asked to check it.
  * Throws an Error with `code`: 'not_configured' (no AI; keyword rules rank silently),
  * or anything else ('timeout', 'provider_error', 'invalid_response', 'refused',
  * 'unknown_message'), which triage records as "Ranked by keyword rules".

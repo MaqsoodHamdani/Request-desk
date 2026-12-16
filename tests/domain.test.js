@@ -90,6 +90,19 @@ describe('safety rules', () => {
     ['The fireplace damper is stuck', null],
     ['Os vizinhos fazem barulho todas as noites', null],
     ['The lift is stuck again', null],
+    ['No hace falta que venga nadie hoy, la caldera ya funciona', null],
+    ['A pressão da água na casa de banho é fraca', null],
+    ['Two tiles fell off the bathroom wall', null],
+    // Word order, and danger told without the usual word
+    ['Rebentou um cano e a casa está toda alagada', 'flooding'],
+    ['Water is coming through the light fitting in the ceiling', 'flooding'],
+    ['No electricity, smoke in the hallway', 'fire'],
+    ['Strong smell of rotten eggs near the cooker', 'gas'],
+    ['Ficamos com dor de cabeça quando o esquentador está ligado', 'carbon_monoxide'],
+    ['O meu pai ficou preso no elevador', 'trapped'],
+    ['Mi madre está atrapada en el ascensor', 'trapped'],
+    ['Perdi as chaves e não consigo entrar', 'lockout'],
+    ['La cerradura se ha bloqueado y no hay forma de entrar en casa', 'lockout'],
   ];
 
   for (const [message, expected] of table) {
@@ -149,11 +162,11 @@ describe('scoring', () => {
     assert.deepEqual(r.reasons, [{ text: 'Noise and neighbours', points: 5 }]);
   });
 
-  test('loss of service adds 20 with the matched service', () => {
+  test('loss of service adds 25 with the matched service', () => {
     const r = score({ category: 'heating', text: 'No heating since Monday' });
-    assert.equal(r.baseScore, 50);
+    assert.equal(r.baseScore, 55);
     assert.equal(r.level, 'urgent');
-    assert.deepEqual(r.reasons[1], { text: 'No heating reported', points: 20 });
+    assert.deepEqual(r.reasons[1], { text: 'No heating reported', points: 25 });
   });
 
   test('hot water is reported as hot water, not as water', () => {
@@ -185,16 +198,36 @@ describe('scoring', () => {
     assert.deepEqual(r.reasons.at(-1), { text: 'Same issue at this property 21 days ago', points: 15 });
   });
 
-  test('the demo heating request makes 80', () => {
+  test('the demo heating request makes 85', () => {
     const r = score({ category: 'heating', text: 'No heating again', tenantFlag: true, tenantFlagReason: 'Infant at home', repeatDaysAgo: 23 });
-    assert.equal(r.baseScore, 80);
+    assert.equal(r.baseScore, 85);
     assert.equal(r.level, 'urgent');
   });
 
   test('the only toilet counts as loss of service', () => {
     const r = score({ category: 'drains', text: "Our toilet is blocked and it's the only one" });
-    assert.equal(r.baseScore, 45);
+    assert.equal(r.baseScore, 50);
     assert.equal(r.reasons[1].text, 'No working toilet reported');
+  });
+
+  test('a lost service is Urgent in every language, however it is said', () => {
+    const level = (text) => score({ category: categorise(text), text }).level;
+    for (const text of [
+      'Radiators are stone cold since yesterday', 'Os radiadores estão gelados', 'Los radiadores están helados',
+      'Turned on every tap and nothing comes out, the neighbours have water', 'Não sai água das torneiras', 'No sale agua de los grifos',
+      "The toilet won't flush and we only have one", 'A sanita está entupida e só temos uma', 'El váter está atascado y no tenemos otro baño',
+      'The whole flat has gone dark', 'Estamos sem luz desde manhã', 'Nos hemos quedado sin luz',
+      'The front door does not close so anyone can walk in', 'A porta da rua não fecha', 'La puerta de entrada no cierra',
+    ]) assert.equal(level(text), 'urgent', text);
+    for (const text of ['The garage light is out', 'A luz do corredor está a piscar', 'The bathroom door does not close well', 'El grifo de la cocina está flojo']) {
+      assert.equal(level(text), 'normal', text);
+    }
+  });
+
+  test('an old age counts as a vulnerable person', () => {
+    const reasons = (text) => score({ category: 'heating', text }).reasons.map((r) => r.text);
+    assert.ok(reasons('La estufa se apaga y mi madre tiene 91 años').includes('Vulnerable person mentioned'));
+    assert.ok(!reasons('The boiler is 9 years old').includes('Vulnerable person mentioned'));
   });
 
   test('"no rush" is not loss of service', () => {

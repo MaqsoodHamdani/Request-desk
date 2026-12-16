@@ -1,86 +1,108 @@
 // Step 1 of triage. A match makes the request an Emergency, and nothing
 // automatic can lower it. The rules prefer a false alarm (staff can lower it
 // with a reason) over a missed emergency.
-import { tokens, findPhrase } from './text.js';
+import { tokens, findNear } from './text.js';
 
-// Phrases are written already normalised: lower case, no accents, no punctuation.
+// Already normalised: lower case, no accents, no punctuation. See findNear() for how patterns are written.
+// The first group is the one that "no" or "not" can cancel.
 const HAZARDS = [
   {
     hazard: 'gas',
     reason: 'Gas smell reported',
-    phrases: [
-      'gas smell', 'gas leak', 'leaking gas', 'smell gas', 'smell of gas', 'smells of gas',
-      'smells like gas', 'smelling gas', 'strong gas smell',
-      'cheiro a gas', 'cheiro forte a gas', 'cheira a gas', 'fuga de gas',
-      'olor a gas', 'olor fuerte a gas', 'huele a gas', 'escape de gas',
+    patterns: [
+      'smell*|stink*|reek*|leak*|hiss* + gas', 'cheir*|fuga|escape|escapar + gas', 'olor|olores|huel*|oler|fuga|escape + gas',
+      'rotten egg|rotten eggs', 'ovos podres|ovo podre', 'huevos podridos|huevo podrido',
     ],
   },
   {
     hazard: 'carbon_monoxide',
     reason: 'Carbon monoxide reported',
-    phrases: ['carbon monoxide', 'co alarm', 'co detector', 'monoxido de carbono'],
+    patterns: [
+      'carbon monoxide', 'co alarm', 'co detector', 'monoxido', 'yellow|orange + flame', 'chama + amarela|laranja', 'llama + amarilla|naranja',
+      // Feeling ill near something that burns
+      'headache|headaches|dizzy|nausea|nauseous|faint|fainted + boiler|heater|cooker|hob|stove',
+      'dor de cabeca|dores de cabeca|tonto|tonta|tonturas|enjoad*|desmai* + esquentador|caldeira|aquecedor|fogao',
+      'dolor de cabeza|dolores de cabeza|maread*|mareos|nauseas|desmay* + caldera|calentador|estufa|brasero|cocina de gas',
+    ],
   },
   {
     hazard: 'fire',
     reason: 'Fire or smoke reported',
-    phrases: [
-      'fire', 'smoke', 'burning smell', 'smell of burning', 'smells of burning',
-      'fogo', 'fumo', 'incendio', 'cheiro a queimado',
-      'fuego', 'humo', 'olor a quemado',
+    patterns: [
+      'fire', 'smoke', 'smoking + socket|outlet|plug|fuse|boiler|oven|wire|wires|cable', 'flames', 'burning', 'burnt|melting + smell*', 'scorch*', 'melt* + socket|plug|outlet|wire|cable',
+      'fogo', 'fumo', 'fumaca', 'incendio', 'chamas', 'queimad* + cheir*|tomada|ficha|fio|fios|quadro', 'arder', 'derret* + tomada|ficha|fio|fios|cabo',
+      'fuego', 'humo', 'llamas + cocina|casa|piso|salon|horno|caldera', 'quemad* + olor|huel*|enchufe|cable|cables|cuadro', 'ardiendo', 'derret* + enchufe|cable|cables',
     ],
   },
   {
     hazard: 'flooding',
     reason: 'Flooding reported',
-    phrases: [
-      'flood', 'flooding', 'flooded', 'burst pipe', 'pipe burst', 'pipe has burst',
-      'water pouring', 'water is pouring', 'pouring water',
-      'inundacao', 'inundada', 'cano rebentou', 'cano rebentado',
-      'inundacion', 'inundado', 'tuberia rota', 'se rompio una tuberia',
+    patterns: [
+      'flood*', 'burst* + pipe|pipes|water|tank|hose', 'under water', 'underwater', 'pouring|gushing|streaming|cascading|flowing + water|ceiling|wall',
+      'water + light|lights|lamp|socket|sockets|fuse box|electrics + coming|comes|running|dripping|leaking|through|inside|into',
+      'inundac*|inundad*|inundou|inundar|inunda', 'alagad*|alagou|alagar|alagamento', 'rebent* + cano|canos|tubo|canalizacao|agua|cilindro', 'jorra*|jorrar + agua|cano|teto|tecto|parede',
+      'agua + candeeiro|lampada|tomada|quadro + cai|cair|sai|sair|escorre|escorrer|entra|entrar|pinga|pingar|dentro',
+      'inundacion|inundando|encharcad*|anegad*', 'revent*|rompio|roto|rota|rompido|estall* + tuberia|tuberias|caneria|canerias|tubo', 'chorro*|chorrea*|brota* + agua|techo|pared',
+      'agua + lampara|enchufe|cuadro|bombilla + cae|caer|cayendo|sale|saliendo|entra|entrando|gotea|dentro',
     ],
   },
   {
     hazard: 'electrical',
     reason: 'Electrical danger reported',
-    phrases: [
-      'sparks', 'sparking', 'exposed wire', 'exposed wires', 'electric shock',
-      'faiscas', 'faisca', 'choque eletrico', 'choque electrico',
-      'chispas', 'cables pelados', 'descarga electrica',
+    patterns: [
+      'spark|sparks|sparking|sparked', 'crackling|fizzing|flash + socket|switch|plug|outlet|fuse*|wire|wires', 'exposed|bare|live|loose|hanging + wire|wires|wiring|cable|cables', 'electric shock|electrocuted|electrical shock', 'shock|shocks|zapped + socket|switch|tap|washing machine|oven|shower|touch*',
+      'faisca*', 'choque|choques + eletric*|electric*|tomada|interruptor|torneira|maquina|toco|tocar|toquei', 'fios|cabos + descarnad*|a mostra|expost*|soltos|pendurad*',
+      'chispa*|chispazo*', 'cables|cable + pelad*|suelt*|al aire|colgando|a la vista|descubiert*', 'descarga|calambre|calambres|calambrazo + electric*|enchufe|interruptor|grifo|toc*|lavadora|ducha|cada vez',
+    ],
+  },
+  {
+    hazard: 'trapped',
+    reason: 'Someone may be trapped',
+    patterns: [
+      'trapped', 'stuck in|stuck inside|locked in|locked inside + lift|elevator|bathroom|room|toilet|balcony',
+      'preso|presa|presos|presas|fechad*|encravad* + no elevador|dentro do elevador|no ascensor|na casa de banho|na varanda', 'atrapad*|encerrad* + ascensor|elevador|bano|balcon|terraza|habitacion|dentro',
     ],
   },
   {
     hazard: 'lockout',
     reason: 'Lock-out or break-in reported',
-    phrases: [
-      'locked out', 'break in', 'broken into', 'door forced', 'burglary',
-      'fiquei trancado', 'fiquei trancada', 'assalto', 'porta arrombada',
-      'no puedo entrar', 'robo', 'forzaron la puerta',
+    patterns: [
+      'locked out|locked myself out|locked ourselves out', 'break in|breaking in|broken in|broke in|broken into|broke into', 'forced|kicked|smashed|jemmied + door|lock|window', 'burgl*|robbed|robbery|intruder|thief|thieves',
+      'cannot|can t|cant|couldn t|unable to + get in|get into|get inside|enter|open the door|get back in',
+      'trancad* + fora|rua|porta|fiquei|ficamos', 'assalt*|arromb*|roub*|ladrao|ladroes', 'forcaram|forcad* + porta|fechadura|janela', 'entraram + casa|apartamento + noite|porta|janela|levaram|alguem',
+      'nao consigo|nao conseguimos|nao consegue|nao ha forma|nao ha maneira|sem conseguir|nao posso + entrar|abrir a porta',
+      'no puedo|no podemos|no puede|no consigo|no conseguimos|no hay forma|no hay manera|sin poder + entrar|abrir la puerta', 'robo|robos|robado|robaron|robar|ladron|ladrones|atraco', 'forzar*|forzad*|reventad* + puerta|cerradura|ventana',
+      'han entrado|entraron|entro alguien|ha entrado alguien + casa|piso|robar|noche', 'fuera de casa|en la calle|en el rellano + llave|llaves|encerrad*|puerta',
     ],
   },
   {
     hazard: 'structural',
     reason: 'Structural damage reported',
-    phrases: [
-      'ceiling collapsed', 'ceiling fell', 'ceiling has collapsed', 'ceiling came down',
-      'teto caiu', 'tecto caiu', 'techo se cayo', 'se cayo el techo',
+    patterns: [
+      'collaps*|caved in|caving in|coming down|came down|fell|fallen|falling|sagging + ceiling|roof|balcony', 'collaps*|caved in|crumbl* + wall|stairs|floor',
+      'caiu|cair|caindo|caido|caiam|desab*|cedeu|ceder|abateu + teto|tecto|varanda|telhado|estuque', 'desab*|cedeu|ceder|abateu + parede|escada|chao',
+      'cae|caer|caido|cayo|caen|cayendo|derrumb*|hundi*|hundiendo|desplom*|vencid* + techo|balcon|tejado|cornisa', 'derrumb*|hundi*|hundiendo|desplom* + pared|muro|escalera|suelo',
     ],
   },
 ];
 
-// A phrase is ignored only when one of these sits one or two words before it.
-const NEGATIONS = new Set(['no', 'not', 'nao', 'sem', 'sin']);
+// A match is ignored only when one of these sits one or two words before it, in the same part of the sentence:
+// "no gas smell" is fine, "no power, smoke in the hall" is not.
+const NEGATIONS = new Set(['no', 'not', 'nao', 'sem', 'sin', 'without', 'isn', 'doesn', 'never', 'nunca', 'ni', 'nem', 'nor']);
 
-const negated = (toks, i) => NEGATIONS.has(toks[i - 1]) || NEGATIONS.has(toks[i - 2]);
+/** The words, and the positions where a comma, full stop or similar starts a new part. */
+function parts(text) {
+  const toks = [], starts = new Set();
+  for (const part of String(text ?? '').split(/[.,;:!?()\n]+/)) { starts.add(toks.length); toks.push(...tokens(part)); }
+  return { toks, starts };
+}
 
 /** @returns {{hazard: string, reason: string} | null} */
 export function detectHazard(text) {
-  const toks = tokens(text);
+  const { toks, starts } = parts(text);
+  const negated = (i) => !starts.has(i) && (NEGATIONS.has(toks[i - 1]) || (!starts.has(i - 1) && NEGATIONS.has(toks[i - 2])));
   for (const h of HAZARDS) {
-    for (const phrase of h.phrases) {
-      if (findPhrase(toks, phrase).some((i) => !negated(toks, i))) {
-        return { hazard: h.hazard, reason: h.reason };
-      }
-    }
+    if (h.patterns.some((p) => findNear(toks, p).some((i) => !negated(i)))) return { hazard: h.hazard, reason: h.reason };
   }
   return null;
 }

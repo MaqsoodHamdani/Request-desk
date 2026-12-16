@@ -62,6 +62,9 @@ CREATE TABLE IF NOT EXISTS requests (
   level_source    TEXT NOT NULL CHECK (level_source IN ('safety_rule', 'model', 'score', 'staff')),
   level_reason    TEXT,
   safety_hazard   TEXT,
+  needs_check     TEXT, -- why a person should confirm the priority; empty once they did
+  ai_confidence   INTEGER CHECK (ai_confidence BETWEEN 0 AND 100), -- how sure AI was; empty when it did not answer
+  checked_by      INTEGER REFERENCES staff(id), -- who confirmed or set the priority
   base_score      INTEGER NOT NULL,
   reasons         TEXT NOT NULL DEFAULT '[]',
   status          TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'waiting', 'closed')),
@@ -76,7 +79,8 @@ CREATE TABLE IF NOT EXISTS requests (
   triage_note     TEXT,
   external_id     TEXT,
   duplicate_of    INTEGER REFERENCES requests(id),
-  merged_into     INTEGER REFERENCES requests(id)
+  merged_into     INTEGER REFERENCES requests(id),
+  merged_at       TEXT -- into the request that merged_into names now
 );
 
 CREATE TABLE IF NOT EXISTS notes (
@@ -95,16 +99,56 @@ CREATE TABLE IF NOT EXISTS notes (
   CHECK (invoicing = 0 OR tenant_id IS NULL)
 );
 
+-- What the app does with a decision without asking the team lead. An empty property, category or amount means any.
+CREATE TABLE IF NOT EXISTS rules (
+  id          INTEGER PRIMARY KEY,
+  type        TEXT NOT NULL CHECK (type IN ('spending', 'exception', 'vendor_conflict', 'tenant_dispute')),
+  property_id INTEGER REFERENCES properties(id),
+  category    TEXT,
+  over_cents  INTEGER,
+  up_to_cents INTEGER,
+  action      TEXT NOT NULL CHECK (action IN ('approve', 'main', 'owner', 'lead')),
+  created_by  INTEGER REFERENCES staff(id),
+  created_at  TEXT NOT NULL,
+  removed_at  TEXT,
+  removed_by  INTEGER REFERENCES staff(id),
+  CHECK (action <> 'approve' OR (type = 'spending' AND up_to_cents IS NOT NULL)),
+  CHECK (type = 'spending' OR (over_cents IS NULL AND up_to_cents IS NULL))
+);
+
+-- cost_cents is the total for the request. `facts` holds how things were when it was asked.
+-- answered_as: by a rule, as the property's main person or backup, or as the team lead.
+CREATE TABLE IF NOT EXISTS decisions (
+  id          INTEGER PRIMARY KEY,
+  request_id  INTEGER NOT NULL REFERENCES requests(id),
+  type        TEXT NOT NULL CHECK (type IN ('spending', 'exception', 'vendor_conflict', 'tenant_dispute')),
+  question    TEXT NOT NULL,
+  cost_cents  INTEGER CHECK (cost_cents > 0),
+  facts       TEXT NOT NULL,
+  rule_id     INTEGER REFERENCES rules(id),
+  asked_by    INTEGER NOT NULL REFERENCES staff(id),
+  asked_at    TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'approved', 'declined', 'withdrawn')),
+  answered_by INTEGER REFERENCES staff(id),
+  answered_as TEXT CHECK (answered_as IN ('rule', 'main', 'lead')),
+  answered_at TEXT,
+  reason      TEXT,
+  is_example  INTEGER NOT NULL DEFAULT 1 CHECK (is_example IN (0, 1)),
+  CHECK (type <> 'spending' OR cost_cents IS NOT NULL),
+  CHECK ((status = 'waiting') = (answered_at IS NULL))
+);
+
 -- What happened to a request, or to a property itself. For a property, `reason` says what changed.
 CREATE TABLE IF NOT EXISTS activity (
   id          INTEGER PRIMARY KEY,
   request_id  INTEGER REFERENCES requests(id),
   property_id INTEGER REFERENCES properties(id),
   actor_id   INTEGER REFERENCES staff(id),
-  type       TEXT NOT NULL CHECK (type IN ('created', 'classified', 'level_changed', 'status_changed',
+  type       TEXT NOT NULL CHECK (type IN ('created', 'classified', 'level_changed', 'level_checked', 'status_changed',
                                            'assigned', 'contractor_set', 'linked', 'closed',
                                            'duplicate_flagged', 'duplicate_dismissed', 'merged', 'replied',
-                                           'people_changed', 'fact_changed', 'vendor_attached', 'vendor_detached')),
+                                           'people_changed', 'fact_changed', 'vendor_attached', 'vendor_detached',
+                                           'decision_asked', 'decision_answered', 'decision_withdrawn')),
   from_value TEXT,
   to_value   TEXT,
   reason     TEXT,
@@ -116,7 +160,7 @@ CREATE TABLE IF NOT EXISTS activity (
 CREATE TABLE IF NOT EXISTS alerts (
   id         INTEGER PRIMARY KEY,
   request_id INTEGER NOT NULL REFERENCES requests(id),
-  type       TEXT NOT NULL CHECK (type IN ('not_started', 'on_hold', 'not_finished')),
+  type       TEXT NOT NULL CHECK (type IN ('check', 'not_started', 'on_hold', 'decision', 'not_finished')),
   due_at     TEXT NOT NULL,
   created_at TEXT NOT NULL,
   cleared_at TEXT
@@ -143,6 +187,9 @@ CREATE TABLE IF NOT EXISTS settings (
 
 -- The same message delivered twice can never create two requests.
 CREATE UNIQUE INDEX IF NOT EXISTS requests_external_id ON requests(channel, external_id) WHERE external_id IS NOT NULL;
+-- A request waits for one decision at a time.
+CREATE UNIQUE INDEX IF NOT EXISTS decisions_one_waiting ON decisions(request_id) WHERE status = 'waiting';
+CREATE INDEX IF NOT EXISTS decisions_request ON decisions(request_id);
 CREATE UNIQUE INDEX IF NOT EXISTS alerts_one_open ON alerts(request_id, type) WHERE cleared_at IS NULL;
 CREATE INDEX IF NOT EXISTS requests_merged_into ON requests(merged_into);
 CREATE INDEX IF NOT EXISTS requests_status_level ON requests(status, level);

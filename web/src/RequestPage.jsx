@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { useData } from './api.js';
-import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, SOURCE_LABEL, activityText, channelWord, contact, date, duration, senderName, when } from './format.js';
+import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, SOURCE_LABEL, activityText, anyOf, channelWord, contact, date, duration, senderName, when } from './format.js';
 import { filterLink } from './filters.js';
 import { RequestSkeleton } from './skeletons.jsx';
 import { Icon, Level, Status, Tile } from './ui.jsx';
 import { NoteList } from './notes.jsx';
 import { Facts } from './PropertyPage.jsx';
 import { ChangePriority, MarkDone } from './dialogs.jsx';
+import { AnswerDecision, AskDecision } from './decisionDialogs.jsx';
+import { RequestDecisions } from './Decisions.jsx';
+import { euros } from '../../server/domain/decisions.js';
 
 const statusValue = (r) => (r.status === 'waiting' ? `waiting:${r.holdReason}` : r.status);
 
@@ -19,6 +22,8 @@ export function RequestPage({ id, me, staff, now, act }) {
   if (!r) return error ? <div className="card"><p>{error.message}</p><a className="link" href={filterLink()}>Back to requests</a></div> : <RequestSkeleton />;
 
   const open = r.status !== 'closed';
+  const asked = r.decisions.find((d) => d.status === 'waiting');
+  const first = asked && 'Answer or withdraw the decision first';
   const patch = (body, done) => act('PATCH', `/requests/${r.id}`, body, done);
   const late = alerts?.open.filter((a) => a.request.id === r.id) ?? [];
   const start = () => patch({ status: 'in_progress', ...(r.assignee ? {} : { assigneeId: me.id }) }, 'Work started');
@@ -33,27 +38,37 @@ export function RequestPage({ id, me, staff, now, act }) {
         <div>
           <nav aria-label="Breadcrumb" className="crumbs"><a href={filterLink({ show: open ? 'open' : 'done', who: 'any' })}>{open ? 'Open requests' : 'Done'}</a> <span aria-hidden="true">/</span> <strong className="n">#{r.id}</strong></nav>
           <h1 className="request-title">{r.summary}</h1>
-          <div className="chips"><Level level={r.level} /><Status request={r} />{r.reportCount > 1 && <span className="tag">Reported {r.reportCount} times</span>}<span className="muted small">{CHANNEL_LABEL[r.channel]}, {when(r.receivedAt, now)}</span></div>
+          <div className="chips"><Level level={r.level} /><Status request={r} />{r.needsCheck && <span className="tag warn">Priority needs to be checked</span>}{asked && <span className="tag warn">Waiting for a decision</span>}{r.reportCount > 1 && <span className="tag">Reported {r.reportCount} times</span>}<span className="muted small">{CHANNEL_LABEL[r.channel]}, {when(r.receivedAt, now)}</span></div>
         </div>
         {open && (
           <div className="actions">
             <button type="button" className="button" onClick={() => setDialog('priority')}>Change priority</button>
-            <button type="button" className={`button${r.status === 'new' ? '' : ' primary'}`} onClick={() => setDialog('done')}><Icon name="check" size={15} />Mark as done</button>
+            <button type="button" className={`button${r.status === 'new' || asked ? '' : ' primary'}`} disabled={Boolean(asked)} title={first} onClick={() => setDialog('done')}><Icon name="check" size={15} />Mark as done</button>
           </div>
         )}
       </div>
 
+      {r.needsCheck && (
+        <div className="banner">
+          <Icon name="warning" size={18} />
+          <p><strong>Priority needs to be checked.</strong> The app chose {LEVEL_LABEL[r.level]} but is not sure. Read the message, then confirm it or change it.</p>
+          <button type="button" className="button primary" onClick={() => act('POST', `/requests/${r.id}/checked`, {}, 'Priority confirmed')}>{LEVEL_LABEL[r.level]} is right</button>
+          <button type="button" className="button" onClick={() => setDialog('priority')}>Change priority</button>
+        </div>
+      )}
       {r.duplicateOf && (
         <div className="banner">
           <Icon name="copy" size={18} />
           <p><strong>Possible duplicate of <a href={`#/request/${r.duplicateOf}`}>#{r.duplicateOf}</a>.</strong> {r.property ? 'That request is open for the same kind of problem at this property.' : 'The same person already reported this kind of problem.'}</p>
-          <button type="button" className="button primary" onClick={async () => {
+          <button type="button" className="button primary" disabled={Boolean(asked)} title={first} onClick={async () => {
             if (await act('POST', `/requests/${r.id}/merge`, {}, `Merged into #${r.duplicateOf}`)) location.hash = `#/request/${r.duplicateOf}`;
           }}>Merge into #{r.duplicateOf}</button>
           <button type="button" className="button" onClick={() => act('POST', `/requests/${r.id}/not-duplicate`, {}, 'Kept as a separate request')}>Not a duplicate</button>
         </div>
       )}
+      {asked && <div className="banner"><Icon name="fork" size={18} /><p><strong>{asked.ownerMustAgree ? 'The owner must agree.' : `Waiting for ${anyOf(asked.sentTo)}.`}</strong> {asked.ownerMustAgree && `${anyOf(asked.sentTo)} asks the owner and records the answer below. `}Until there is an answer, the request can't be marked as done, and its property and category can't change.</p></div>}
       {late.length > 0 && <div className="banner late-banner"><Icon name="bell" size={18} /><p><strong>Late:</strong> {late.map((a) => a.label.toLowerCase()).join(', ')}. The limit passed {when(late[0].dueAt, now)}.</p></div>}
+      {open && !asked && r.askAgain && <div className="banner"><Icon name="fork" size={18} /><p><strong>{euros(r.approvedCents)} was approved before the property or category changed.</strong> Other rules may apply now. Ask again for the same total to check.</p></div>}
       {r.mergedInto && <div className="banner"><Icon name="copy" size={18} /><p>This report was merged into <a href={`#/request/${r.mergedInto}`}>request #{r.mergedInto}</a>.</p></div>}
 
       <div className="grid start">
@@ -65,6 +80,7 @@ export function RequestPage({ id, me, staff, now, act }) {
               <div className="report" key={m.id}><span className="muted small">Also reported {when(m.receivedAt, now)} by {contact(m.from) || 'someone'}, {channelWord(m.channel)}, <a href={`#/request/${m.id}`}>#{m.id}</a></span><p>{m.text}</p></div>
             ))}
           </section>
+          <RequestDecisions decisions={r.decisions} me={me} now={now} act={act} onAnswer={(d, answer) => setDialog({ d, answer })} />
           {r.resolutionNote && <section className="card"><h2>What was done</h2><p className="message">{r.resolutionNote}</p></section>}
           <FixedBefore jobs={r.knowledge?.fixedBefore ?? []} />
           <Why r={r} now={now} />
@@ -80,6 +96,7 @@ export function RequestPage({ id, me, staff, now, act }) {
             <section className="card controls">
               <h2>Handle it</h2>
               {r.status === 'new' && <button type="button" className="button primary" onClick={start}>Start work</button>}
+              <button type="button" className="button" disabled={Boolean(asked)} title={first} onClick={() => setDialog('ask')}><Icon name="fork" size={15} />Ask for a decision</button>
               <Select label="Status" value={statusValue(r)} onChange={changeStatus}>
                 {r.status === 'new' && <option value="new">New</option>}
                 <option value="in_progress">In progress</option>
@@ -93,7 +110,7 @@ export function RequestPage({ id, me, staff, now, act }) {
               <Select label="Vendor" value={r.contractor?.id ?? ''} onChange={(v) => patch({ contractorId: v ? Number(v) : null }, 'Vendor changed')}>
                 <option value="">None yet</option><VendorOptions vendors={options?.contractors ?? []} here={r.knowledge?.vendorIds ?? []} />
               </Select>
-              <Select label="Category" value={r.category} onChange={(v) => patch({ category: v }, 'Category changed')}>
+              <Select label="Category" disabled={Boolean(asked)} title={first} value={r.category} onChange={(v) => patch({ category: v }, 'Category changed')}>
                 {(options?.categories ?? [{ key: r.category, label: r.categoryLabel }]).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
               </Select>
             </section>
@@ -108,7 +125,7 @@ export function RequestPage({ id, me, staff, now, act }) {
                   {r.tenant.flag && <><dt>Flag</dt><dd><span className="pill level-urgent"><i />{r.tenant.flag}</span></dd></>}</>}
               </dl>
             ) : open && (
-              <div className="controls"><Select label="Link a property" value="" onChange={(v) => v && patch({ propertyId: Number(v) }, 'Property linked')}>
+              <div className="controls"><Select label="Link a property" disabled={Boolean(asked)} title={first} value="" onChange={(v) => v && patch({ propertyId: Number(v) }, 'Property linked')}>
                 <option value="">Choose a property</option>{options?.properties.map((p) => <option key={p.id} value={p.id}>{p.ref}, {p.address}</option>)}
               </Select></div>
             )}
@@ -119,12 +136,14 @@ export function RequestPage({ id, me, staff, now, act }) {
 
       {dialog === 'priority' && <ChangePriority r={r} onClose={() => setDialog(null)} act={act} />}
       {dialog === 'done' && <MarkDone r={r} onClose={() => setDialog(null)} act={act} />}
+      {dialog === 'ask' && <AskDecision r={r} me={me} onClose={() => setDialog(null)} act={act} />}
+      {dialog?.d && <AnswerDecision {...dialog} me={me} onClose={() => setDialog(null)} act={act} />}
     </>
   );
 }
 
-const Select = ({ label, value, onChange, children }) => (
-  <label className="field"><span className="field-label">{label}</span><select value={value} onChange={(e) => onChange(e.target.value)}>{children}</select></label>
+const Select = ({ label, value, onChange, children, ...rest }) => (
+  <label className="field"><span className="field-label">{label}</span><select value={value} onChange={(e) => onChange(e.target.value)} {...rest}>{children}</select></label>
 );
 
 /** Vendors who already work at this property come first. */
@@ -165,14 +184,15 @@ function Why({ r, now }) {
   const points = r.reasons.filter((x) => x.points !== null);
   const sentence = {
     safety_rule: `${r.reasons[0]?.text}. Danger words always mean Emergency, whatever AI says.`,
-    model: r.levelReason,
+    model: r.levelReason ?? `AI read the message and is ${r.aiConfidence}% sure.`,
     score: 'The keyword score below decided it.',
     staff: r.levelReason,
   }[r.levelSource];
   return (
     <section className="card">
-      <div className="card-title-row"><h2>Why it is {LEVEL_LABEL[r.level]}</h2><span className={`tag source-${r.levelSource}`}>Priority set by {SOURCE_LABEL[r.levelSource]}</span></div>
+      <div className="card-title-row"><h2>Why it is {LEVEL_LABEL[r.level]}</h2><span className={`tag source-${r.levelSource}`}>{r.checkedBy ? `Checked by ${r.checkedBy.name}` : `Set by ${SOURCE_LABEL[r.levelSource]}`}</span></div>
       <p className="why">{sentence}</p>
+      {r.needsCheck && r.levelSource !== 'model' && <p className="muted small">{r.needsCheck}.</p>}
       {r.triageNote && <p className="muted small">{r.triageNote}.</p>}
       <table className="score">
         <caption>{r.levelSource === 'score' ? 'Keyword score' : 'Keyword score, used only to order requests with the same priority'}</caption>

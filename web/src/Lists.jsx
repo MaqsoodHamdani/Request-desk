@@ -9,7 +9,7 @@ import { Bubbles, Empty, Icon, Level, NotLoaded, Status, Tile } from './ui.jsx';
 
 export function Alerts({ now, filters, requests }) {
   const { data, error } = useData('/alerts');
-  if (!data) return error ? <NotLoaded error={error} /> : <ListSkeleton what="alerts" bubbles={4} />;
+  if (!data) return error ? <NotLoaded error={error} /> : <ListSkeleton what="alerts" bubbles={6} />;
   const { type, q } = filters;
   const ofType = (list, t) => (t === 'all' ? list : list.filter((a) => a.type === t));
   const found = narrowAlerts(data.open, requests, q);

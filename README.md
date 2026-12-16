@@ -1,9 +1,10 @@
 # Request desk
 
-A working prototype for property management firms in Portugal and Spain. It covers two problems from the brief, as one product:
+A working prototype for property management firms in Portugal and Spain. It covers three problems from the brief, as one product:
 
 - **Triage degradation under load (problem 4).** Tenant messages arrive through a webhook, get ranked by urgency, and are followed until they are done. Requests are handled by priority, not by who saw them first. Late ones raise alerts.
 - **Knowledge concentrated in individuals (problem 2).** Each property has a page with its quirks, tenants, vendors, invoicing exceptions, people and a full log. That knowledge appears on the request being handled, and finishing a request adds to it. When someone is away or leaves, their work is handed over in one step.
+- **Decision concentration at leadership (problem 1).** Staff ask for a decision from the request they are on. Rules set by the team lead answer the common ones or send them to the right person. The rest reach the team lead with the facts and similar past decisions, and an answer can become a rule.
 
 ## Start it
 
@@ -14,39 +15,50 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. Sample data is created on the first start: 50 properties, 12 vendors, 15 open requests and about 70 finished ones.
+Open http://localhost:3000. Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 4 rules and 25 decisions.
 
 ## Walkthrough (about 10 minutes)
 
-### Part 1: requests in the right order
+You start as **Ana Costa**, a coordinator. Switch person at the bottom left.
+
+### Part 1: requests in the right order (3 minutes)
 
 Use **Simulate message** in the sidebar. It plays the part of WhatsApp or email and posts to the app's real webhook.
 
-1. **An emergency arrives.** Send "Há um cheiro forte a gás na cozinha". It becomes the most urgent request on the **Dashboard**, as an Emergency, and the request explains why.
-2. **The same message arrives twice.** Click **Send again, same message ID**. The app ignores it: no second request.
-3. **The same problem is reported again.** Send "Still no heating!!". It is marked as a possible duplicate. Open it from **Recent requests** on the Dashboard and click **Merge**.
-4. **Work on it.** Click **Start work**, then set the status to **On hold: waiting for vendor**.
-5. **It gets late.** Click **Skip ahead 1 day** twice. New alerts appear in **Alerts**, and their emails in **Outbox**.
-6. **Finish one.** Send "No tenemos agua caliente desde ayer", open it and click **Mark as done**. The tenant gets a reply in Spanish, by email, the way they wrote. Both messages are in **Outbox**.
+1. **An emergency arrives.** Send "Há um cheiro forte a gás na cozinha". It appears first under **New requests** on the **Dashboard**, and also as the most urgent one to start with. Open it to see why.
+2. **The same message arrives twice.** Click **Send again, same message ID**. The app ignores it.
+3. **The same problem is reported again.** Send "Still no heating!!" and open it. It is marked as a possible duplicate. Click **Merge**.
 
-### Part 2: knowledge that stays when people leave
+### Part 2: decisions that don't wait for the leader (4 minutes)
 
-1. **See what is known.** Open **Requests**, set the assignee to **Anyone**, and open Marta Silva's request, "No heating since last night". **Fixed here before** shows that Fixa Lda repaired the same boiler three weeks ago. **Good to know** shows how to reset it and that the owner approves work over €200.
-2. **Add to it while working.** Choose **Fixa Lda** as the vendor and click **Mark as done**. Say what was done, and under **Anything the next person should know?** write "Valve must be replaced next time".
-3. **Find it later.** Click **Open property**. The note is under **Property quirks**, and the **Log** shows everything that happened there. Set its person filter to **Ana Costa** to see what Ana did.
-4. **Know your vendors.** Click **Fixa Lda** to see what it is like to work with them, how they invoice, and their past jobs.
-5. **Spot the risks.** Open **Properties**. **No backup**, **Known by one person** and **Nothing recorded** show where the firm depends on one person's memory.
-6. **Hand over.** Set the person filter to **Ana Costa**. At the bottom left, switch to **Carmen López**, the team lead. Click **Hand over** and move Ana's open requests to Javier. For someone who is leaving, tick the properties too.
+1. **A rule answers.** Open **Requests**, set the assignee to **Anyone**, and open "Water dripping under the kitchen sink". Click **Ask for a decision**, enter €120 and a question. It is approved at once, and the page names the rule.
+2. **No rule fits.** Open "No hot water since yesterday evening" and ask for €600. It goes to Carmen López, the team lead.
+3. **The leader answers once.** Switch to **Carmen López** and open **Decisions**. Each card shows the cost, the invoicing exceptions and similar past decisions. Approve the €600 one, tick **Use this as a rule next time**, and choose **Any property**.
+4. **The same question does not come back.** Switch to **Ana Costa**, open "El radiador del cuarto de invitados no calienta" and ask for €580. The new rule approves it.
+5. **Some decisions belong to the owner.** Open Marta Silva's request, "No heating since last night", and ask for €250. At this property the owner must agree, so Ana records the owner's answer with **Owner agreed**.
+6. **See the effect.** On **Decisions**, the line at the top shows what share the team lead still answers. **Rules** lists every rule and how often it was used.
+
+### Part 3: knowledge that stays when people leave (3 minutes)
+
+1. **See what is known.** Go back to Marta Silva's request. **Fixed here before** shows that Fixa Lda repaired the same boiler three weeks ago. **Good to know** shows how to reset it.
+2. **Add to it while working.** Choose **Fixa Lda** as the vendor and click **Mark as done**. Say what was done, and under **Anything the next person should know?** write "Valve must be replaced next time". The tenant's reply is in **Outbox**.
+3. **Find it later.** Click **Open property**. The note is under **Property quirks**, and the **Log** shows everything that happened there, including the decision.
+4. **Hand over.** Open **Properties** and set the person filter to **Ana Costa**. Switch to **Carmen López**, click **Hand over** and move Ana's open requests to Javier. For someone who is leaving, tick the properties too: the decisions waiting for her move with them.
+
+Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.
 
 ### Around the app
 
 The **Dashboard** shows the whole team's work. **Requests** lists every request and starts with the ones assigned to you. Filter it by status, assignee, priority and the date a request arrived.
 
-**Search** is at the right end of the filters on Requests, Properties, Vendors, Alerts and Outbox. Press `/` to jump to it.
+**Search** is at the right end of the filters on Requests, Decisions, Properties, Vendors, Alerts and Outbox. Press `/` to jump to it.
 
 - A tenant calls and gives only a number: search `912 345 678` on Requests. It is Marta Silva's, the open request is nobody's yet, and the blue line leads to it and to her two finished ones.
 - Which homes have a gas boiler? Search `boiler` on Properties. It also looks in facts and notes, and shows where it found the word.
-- Words can be in any order, without accents, and references can be typed as `lis014`. `#73` finds that request.
+- Words can be in any order, without accents, and references can be typed as `lis014`. `#95` finds that request.
+- Has this been decided before? Search `boiler` under **Decided** on Decisions.
+
+**Properties** also shows where the firm depends on one person's memory: **No backup**, **Known by one person** and **Nothing recorded**.
 
 You can also write your own message in the simulator. **Reset demo data** starts over.
 
@@ -56,7 +68,7 @@ Copy `.env.example` to `.env`, fill in what you want, and restart.
 
 | Setting | What it does | Without it |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | AI ranks every new message and explains why | Keyword rules rank them |
+| `ANTHROPIC_API_KEY` | AI ranks every new message and says how sure it is | Keyword rules rank them |
 | `LLM_PROVIDER=mock` | Shows the AI step without a key, for the sample messages only | |
 | `REVIEWER_EMAIL` and `SMTP_URL` | Sends you a real email when a request is late or done | Emails appear in Outbox, marked Simulated |
 
@@ -67,16 +79,46 @@ Replies to tenants are always simulated, so the demo can never message a strange
 ## How a request is ranked
 
 1. **Danger words** (gas, fire, flooding and others, in English, Portuguese and Spanish) always mean Emergency. AI cannot lower it.
-2. **AI** sets the priority, category and summary, and gives a reason.
+2. **AI** sets the priority and category, and says how sure it is, from 0 to 100%. It returns nothing else, to keep it fast and cheap.
 3. **Keyword rules** take over when there is no key, or when AI fails or takes longer than 5 seconds.
+
+**When the app is not sure**, the request is still ranked at once, with the higher of the possible priorities, and marked **Needs a check**. That happens when:
+
+- there is no AI answer and no keyword matched the message
+- AI is less than 70% sure (`CONFIDENCE_LIMIT` in `server/domain/weights.js`)
+- AI ranks it two or more levels below the keywords
+
+The dashboard and the request list only say **Needs a check**. The request itself also shows how sure AI is and who set the priority.
+
+Staff confirm the priority with one click or change it. Starting work or choosing a category also counts. If nobody checks it within 1 hour, an alert goes out.
 
 Staff can change any priority with a reason. Every change is logged.
 
 | Limit | Emergency | Urgent | Normal | Low |
 |---|---|---|---|---|
 | Start | 1 hour | 4 hours | 2 working days | 5 working days |
+| Check an unsure priority | Not needed, see Start | 1 hour | 1 hour | 1 hour |
 | On hold | 24 hours | 24 hours | 24 hours | 24 hours |
 | Finish | 24 hours | 3 days | 7 days | 14 days |
+| Answer a decision | 1 hour | 4 hours | 24 hours | 24 hours |
+
+## How a decision is made
+
+A decision is about **spending**, an **exception**, a **vendor conflict** or a **tenant dispute**. A rule says what happens with one type, at one or all properties, for one or all categories, and for a range of amounts:
+
+| The rule says | What happens |
+|---|---|
+| Approve automatically | Approved at once. Only for spending, and only up to an amount. |
+| Main person decides | The property's main person or backup answers, but never the one who asked. |
+| Owner must agree | They ask the owner and record the answer. No other rule can skip this. |
+| Team lead decides, or no rule fits | The team lead answers. |
+
+- The most specific rule wins. A new rule replaces an older one for the same case.
+- The cost is always the total for the request, so a job can't be split to stay under a limit. After a decline, no later spending on that request is approved automatically.
+- Rules never decline anything. Only the team lead changes rules.
+- The app does not stop anyone from going ahead without asking.
+
+Each decision keeps the facts as they were, the answer and the reason. **Similar decisions** uses them today. Later, AI could use the same records to suggest an answer. That is not built.
 
 ## How knowledge is kept
 
@@ -100,9 +142,9 @@ Properties, tenants and vendors are sample data in the app's own database. All a
 ## Code
 
 ```
-server/domain      ranking rules and time limits, no database
+server/domain      ranking rules, time limits and decision rules, no database
 server/services    what the app does: intake, triage, requests, alerts, outbox,
-                   properties, vendors, notes, handover
+                   properties, vendors, notes, handover, decisions
 server/providers   outside services, real and mock
 server/db          SQLite schema, queries, sample data
 web/src            React screens

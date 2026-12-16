@@ -2,18 +2,21 @@
 //   1. danger words: always Emergency, nothing automatic can lower it
 //   2. AI, when it is configured and answers properly in time
 //   3. the keyword score
+// When the ranking is unsure, the request still gets a priority (the higher of the two) and is marked "Needs a check".
 // The keyword score is always worked out, because it orders requests within a level.
 import { detectHazard } from '../domain/safety-rules.js';
-import { categorise, CATEGORY_KEYS, isCategory } from '../domain/categories.js';
+import { matchCategory, CATEGORY_KEYS, isCategory } from '../domain/categories.js';
 import { score } from '../domain/scoring.js';
 import { shortSummary } from '../domain/text.js';
-import { LEVELS, REPEAT_WINDOW_DAYS } from '../domain/weights.js';
+import { CONFIDENCE_LIMIT, LEVELS, REPEAT_WINDOW_DAYS } from '../domain/weights.js';
 
 const DAY = 86400_000;
+const rankOf = (level) => LEVELS.indexOf(level); // 0 is the highest
+const name = (level) => level[0].toUpperCase() + level.slice(1);
 export const RULES_ONLY_NOTE = 'Ranked by keyword rules (AI unavailable)';
 
 export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
-  /** @returns {Promise<{level, category, summary, reason} | {failure: string} | null>} null = no AI configured */
+  /** @returns {Promise<{level, category, confidence} | {failure: string} | null>} null = no AI configured */
   async function analyse(input) {
     let timer;
     try {
@@ -24,8 +27,8 @@ export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
         }),
       ]);
       if (!out || !LEVELS.includes(out.level) || !isCategory(out.category)
-        || typeof out.summary !== 'string' || typeof out.reason !== 'string') return { failure: 'invalid_response' };
-      return { ...out, summary: shortSummary(out.summary), reason: shortSummary(out.reason, 160) };
+        || !(out.confidence >= 0 && out.confidence <= 100)) return { failure: 'invalid_response' };
+      return { ...out, confidence: Math.round(out.confidence) };
     } catch (err) {
       if (err?.code === 'not_configured') return null;
       return { failure: err?.code || 'error' };
@@ -70,7 +73,8 @@ export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
 
   /** Full triage for a new request. */
   async function triage({ text, propertyId, tenantId, receivedAt }) {
-    const keywordCategory = categorise(text);
+    const matched = matchCategory(text);
+    const keywordCategory = matched ?? 'general';
     const ai = await analyse({
       text,
       tenantFlagged: Boolean(tenantId && repos.tenants.get(tenantId)?.priorityFlag),
@@ -78,20 +82,33 @@ export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
     });
     const useAi = Boolean(ai && !ai.failure);
 
+    // What the keywords say on their own, with their own category.
+    const words = rank({ text, category: keywordCategory, propertyId, tenantId, receivedAt });
+    const understood = Boolean(matched || words.safetyHazard);
+
+    // Two levels apart, with a real keyword behind it, means one of the two misread the message.
+    const tooLow = useAi && understood && rankOf(ai.level) - rankOf(words.level) >= 2;
+    // Danger words decide on their own, so it does not matter how sure AI is.
+    const unsure = useAi && !words.safetyHazard && ai.confidence < CONFIDENCE_LIMIT;
+    const needsCheck = tooLow ? `AI says ${name(ai.level)}, the keywords say ${name(words.level)}`
+      : unsure ? `AI is only ${ai.confidence}% sure`
+        : !useAi && !understood ? 'No keyword matched this message' : null;
+
+    // In doubt the higher priority wins, and danger words always do.
+    const aiRanks = useAi && !words.safetyHazard && !tooLow && !(unsure && rankOf(words.level) < rankOf(ai.level));
     // AI's "general" means it found nothing better, so a keyword match still wins.
-    const category = useAi && ai.category !== 'general' ? ai.category : keywordCategory;
-    const ranked = rank({ text, category, propertyId, tenantId, receivedAt });
-    if (useAi && ranked.levelSource !== 'safety_rule') {
-      ranked.level = ai.level;
-      ranked.levelSource = 'model';
-    }
+    const aiCategory = useAi && ai.category !== 'general' && (aiRanks || Boolean(words.safetyHazard));
+    const category = aiCategory ? ai.category : keywordCategory;
+    const ranked = category === keywordCategory ? words : rank({ text, category, propertyId, tenantId, receivedAt });
 
     return {
       ...ranked,
+      ...(aiRanks && { level: ai.level, levelSource: 'model' }),
       category,
-      categorySource: useAi && ai.category !== 'general' ? 'model' : 'rules',
-      levelReason: ranked.levelSource === 'model' ? ai.reason : null,
-      summary: (useAi && ai.summary) || shortSummary(text),
+      categorySource: aiCategory ? 'model' : 'rules',
+      aiConfidence: useAi ? ai.confidence : null,
+      needsCheck,
+      summary: shortSummary(text),
       triageNote: ai?.failure ? RULES_ONLY_NOTE : null,
       modelFailure: ai?.failure ?? null,
     };

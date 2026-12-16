@@ -21,6 +21,7 @@ const PATHS = {
   warning: <><path d="M12 4l9 15.5H3z" /><path d="M12 10v4M12 16.8v.2" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   copy: <path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4" />,
+  fork: <path d="M12 20.5v-8M12 12.5 5.5 6M12 12.5 18.5 6M5.5 10.5V6H10M14 6h4.5v4.5" />,
   wrench: <path d="M14.7 6.3a4.2 4.2 0 0 1 5.4-1.6L17.3 7.5l.4 2.1 2.1.4 2.8-2.8a4.2 4.2 0 0 1-5.7 5.2L9 20.3a2.1 2.1 0 0 1-3-3l7.9-7.9a4.2 4.2 0 0 1 .8-3.1z" transform="translate(-2 -.5)" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
 };
@@ -31,6 +32,8 @@ export const Icon = ({ name, size = 17 }) => (
 );
 
 export const Level = ({ level }) => <span className={`pill level-${level}`}><i />{LEVEL_LABEL[level]}</span>;
+/** Under a priority, when the app was not sure about it. */
+export const NeedsCheck = ({ r }) => r.needsCheck && <span className="needs-check">Needs a check</span>;
 export const Status = ({ request }) => <span className={`pill outline status-${request.status}`}><i /><span className="el">{statusLabel(request)}</span></span>;
 
 export const Tile = ({ property }) => (

@@ -7,11 +7,12 @@ import { Requests } from './Requests.jsx';
 import { RequestPage } from './RequestPage.jsx';
 import { Properties } from './Properties.jsx';
 import { PropertyPage } from './PropertyPage.jsx';
+import { Decisions } from './Decisions.jsx';
 import { VendorPage, Vendors } from './Vendors.jsx';
 import { Alerts, AlertsBell, Outbox } from './Lists.jsx';
 import { Bone, PageSkeleton } from './skeletons.jsx';
 import { NewRequest, Simulate } from './dialogs.jsx';
-import { readAlertFilters, readFilters, readPropertyFilters, readVendorFilters } from './filters.js';
+import { readAlertFilters, readDecisionFilters, readFilters, readPropertyFilters, readVendorFilters } from './filters.js';
 
 function useRoute() {
   const read = () => {
@@ -30,7 +31,7 @@ function useRoute() {
   return route;
 }
 
-const TITLES = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests', properties: 'Properties', property: 'Properties', vendors: 'Vendors', vendor: 'Vendors' };
+const TITLES = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests', decisions: 'Decisions', properties: 'Properties', property: 'Properties', vendors: 'Vendors', vendor: 'Vendors' };
 
 function NavLink({ to, icon, current, count, hot, children }) {
   return (
@@ -113,6 +114,7 @@ function Shell({ refresh }) {
         <p className="nav-head">Work</p>
         <NavLink to="" icon="grid" current={route.page === 'dashboard'}>Dashboard</NavLink>
         <NavLink to="requests" icon="inbox" current={inList || route.page === 'request'} count={mine}>Requests</NavLink>
+        <NavLink to="decisions" icon="fork" current={route.page === 'decisions'} count={status?.decisionsForMe} hot>Decisions</NavLink>
         <NavLink to="properties" icon="building" current={['properties', 'property'].includes(route.page)}>Properties</NavLink>
         <NavLink to="vendors" icon="wrench" current={['vendors', 'vendor'].includes(route.page)}>Vendors</NavLink>
         <NavLink to="alerts" icon="bell" current={route.page === 'alerts'} count={status?.openAlerts} hot>Alerts</NavLink>
@@ -156,6 +158,7 @@ function Shell({ refresh }) {
             route.page === 'dashboard' ? <Dashboard items={items} me={me} now={now} act={act} onSimulate={() => setDialog('simulate')} />
               : inList ? <Requests filters={readFilters(route.query)} items={items} me={me} staff={staff} now={now} />
               : route.page === 'request' ? <RequestPage key={route.id} id={route.id} me={me} staff={staff} now={now} act={act} />
+              : route.page === 'decisions' ? <Decisions filters={readDecisionFilters(route.query)} me={me} now={now} act={act} />
               : route.page === 'properties' ? <Properties filters={readPropertyFilters(route.query)} requests={items} me={me} staff={staff} act={act} />
               : route.page === 'property' ? <PropertyPage key={route.id} id={route.id} me={me} staff={staff} act={act} />
               : route.page === 'vendors' ? <Vendors filters={readVendorFilters(route.query)} />

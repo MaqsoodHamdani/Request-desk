@@ -92,10 +92,10 @@ describe('the property page', () => {
   });
 
   test('a request moved to another property takes its log entries along', async () => {
-    const r = await app.find('VAL-004');
-    await app.call('PATCH', `/api/requests/${r.id}`, { body: { propertyId: app.propertyId('LIS-003') }, staff: JAVIER });
+    const r = await app.find('LIS-030');
+    await app.call('PATCH', `/api/requests/${r.id}`, { body: { propertyId: app.propertyId('LIS-003') }, staff: ANA });
     const about = (p) => p.log.filter((e) => e.request?.id === r.id).length;
-    assert.equal(about(await property('VAL-004')), 0);
+    assert.equal(about(await property('LIS-030')), 0);
     assert.ok(about(await property('LIS-003')) >= 3);
   });
 
@@ -142,7 +142,7 @@ describe('vendors', () => {
 
   test('the page lists past jobs, newest first, with who handled them', async () => {
     const v = await get(`/api/vendors/${vendorId('Fixa Lda')}`);
-    const job = v.pastJobs[0];
+    const job = v.pastJobs.find((j) => j.property.ref === 'LIS-014');
     assert.deepEqual([job.property.ref, job.handledBy.name, job.resolutionNote], ['LIS-014', 'Ana Costa', 'Replaced thermocouple; valve is stiff']);
     assert.deepEqual(v.pastJobs.map((j) => j.closedAt), v.pastJobs.map((j) => j.closedAt).toSorted().reverse());
     assert.ok(v.notes.some((n) => /same-day/.test(n.body)) && v.invoicing.some((n) => /one invoice a month/.test(n.body)));

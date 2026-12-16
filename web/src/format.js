@@ -55,7 +55,7 @@ export function dueText(item, now) {
 }
 
 /** What has to happen before the limit: "Start by 14:00", "to start". */
-export const DUE_VERB = { not_started: 'Start', on_hold: 'Resume', not_finished: 'Finish' };
+export const DUE_VERB = { check: 'Check', not_started: 'Start', on_hold: 'Resume', decision: 'Decide', not_finished: 'Finish' };
 
 export const LANGUAGE = { en: 'English', pt: 'Portuguese', es: 'Spanish' };
 /** "1 job", "2 jobs" */
@@ -74,8 +74,9 @@ export function activityText(a) {
   const status = (s) => ({ new: 'New', in_progress: 'In progress', waiting: 'On hold', closed: 'Done' }[s] ?? s);
   switch (a.type) {
     case 'created': return `Received by ${channelWord(a.toValue)}${who ? `, logged by ${who}` : ''}`;
-    case 'classified': return a.actor || a.actorName ? `Category changed${by}` : `Ranked ${LEVEL_LABEL[a.toValue] ?? a.toValue}. ${a.reason}`;
+    case 'classified': return a.actor || a.actorName ? `Category changed${by}` : `Priority set to ${LEVEL_LABEL[a.toValue] ?? a.toValue}`;
     case 'level_changed': return `Priority changed from ${LEVEL_LABEL[a.fromValue]} to ${LEVEL_LABEL[a.toValue]}${by}. ${a.reason ?? ''}`;
+    case 'level_checked': return `Priority ${LEVEL_LABEL[a.toValue]} checked${by}`;
     case 'status_changed': return `${status(a.toValue)}${a.reason ? `: ${HOLD_LABEL[a.reason] ?? a.reason}` : ''}${by}`;
     case 'assigned': return a.toValue && a.toValue === who ? `${who} took this request` : a.toValue ? `Assigned to ${a.toValue}${by}` : `Unassigned${by}`;
     case 'contractor_set': return a.toValue ? `Vendor set to ${a.toValue}${by}` : `Vendor removed${by}`;
@@ -85,9 +86,22 @@ export function activityText(a) {
     case 'duplicate_dismissed': return `Marked as not a duplicate of #${a.toValue}${by}`;
     case 'merged': return a.toValue ? `Merged into #${a.toValue}${by}` : `Request #${a.fromValue} merged into this one${by}`;
     case 'replied': return `Reply to ${contact(a.toValue)} by ${a.reason}`;
+    case 'decision_asked': return `Decision asked${by}: ${a.toValue}. ${a.reason}`;
+    case 'decision_answered': {
+      const owner = a.toValue.startsWith('owner_') && OWNER_SAID[a.toValue.slice(6)];
+      return `${owner ? `${owner}${by && `, recorded${by}`}` : `${ANSWER_LABEL[a.toValue]}${by}`}: ${a.fromValue}. ${a.reason}`;
+    }
+    case 'decision_withdrawn': return `Decision withdrawn${by}: ${a.toValue}`;
     default: return a.type;
   }
 }
+
+export const ANSWER_LABEL = { waiting: 'Waiting', approved: 'Approved', declined: 'Declined', withdrawn: 'Withdrawn' };
+const OWNER_SAID = { approved: 'Owner agreed', declined: 'Owner said no' };
+/** Who answered a decision. For the owner's answer: what they said, and who wrote it down. */
+export const answeredBy = (d) => (d.byOwner ? `${OWNER_SAID[d.status]}, recorded by ${d.answeredBy.name}` : d.answeredBy?.name ?? 'Rule');
+/** "Ana Costa or Javier Ruiz" */
+export const anyOf = (people) => people.map((p) => p.name).join(' or ');
 
 /** The same rule as on the server: an empty place, your own, or you lead the team. */
 export const mayMove = (me, person) => !person || person.id === me.id || me.role === 'lead';

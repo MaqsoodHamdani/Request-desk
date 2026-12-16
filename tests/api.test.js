@@ -17,15 +17,15 @@ describe('seed check', () => {
     const { items, counts } = await app.queue();
     assert.deepEqual(items.map((i) => i.property?.ref ?? 'unknown'), [
       'LIS-014', 'MAD-019', 'OPO-031', // Urgent
-      'VAL-004', 'OPO-012', 'LIS-007', 'LIS-011', 'MAD-007', // Normal
+      'OPO-022', 'VAL-004', 'OPO-012', 'LIS-007', 'LIS-011', 'MAD-007', // Normal
       'LIS-030', 'MAD-002', 'MAD-024', 'LIS-033', 'VAL-011', 'unknown', 'OPO-019', // Low
     ]);
-    assert.deepEqual(counts, { open: 15, overdue: 5, emergency: 0, unassigned: 8 });
+    assert.deepEqual(counts, { open: 16, overdue: 5, emergency: 0, unassigned: 8 });
   });
 
-  test('the repeat heating request at LIS-014 scores 80 with its reasons', async () => {
+  test('the repeat heating request at LIS-014 scores 85 with its reasons', async () => {
     const r = await app.find('LIS-014');
-    assert.equal(r.baseScore, 80);
+    assert.equal(r.baseScore, 85);
     assert.equal(r.level, 'urgent');
     assert.deepEqual(r.reasons.map((x) => x.text).slice(0, 4), [
       'Heating or hot water', 'No heating reported', 'Tenant flagged: infant at home', 'Same issue at this property 23 days ago',
@@ -60,7 +60,7 @@ describe('seed check', () => {
     assert.ok((await app.queue(`?assignee=${JAVIER}`)).items.every((i) => i.assignee.id === JAVIER));
     assert.equal((await app.queue('?overdue=1')).items.length, 5);
     const closed = (await app.queue('?status=closed')).items;
-    assert.equal(closed.length, 72);
+    assert.equal(closed.length, 94);
     assert.ok(closed.every((i) => i.status === 'closed' && !i.overdue));
     assert.equal((await app.call('GET', '/api/requests?status=bogus')).status, 400);
   });
@@ -136,14 +136,14 @@ describe('intake', () => {
     const m = sample('hot-water');
     const r = await app.inbound({ channel: 'email', from: m.from, text: m.text });
     const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
-    assert.deepEqual([d.tenant.fullName, d.property.ref, d.level, d.baseScore], ['Diego Herrera', 'MAD-011', 'urgent', 50]);
+    assert.deepEqual([d.tenant.fullName, d.property.ref, d.level, d.baseScore], ['Diego Herrera', 'MAD-011', 'urgent', 55]);
   });
 
-  test('the only-toilet message from a flagged tenant scores 60', async () => {
+  test('the only-toilet message from a flagged tenant scores 65', async () => {
     const m = sample('toilet');
     const r = await app.inbound({ from: m.from, text: m.text });
     const d = (await app.call('GET', `/api/requests/${r.body.requestId}`)).body;
-    assert.deepEqual([d.property.ref, d.level, d.baseScore], ['OPO-005', 'urgent', 60]);
+    assert.deepEqual([d.property.ref, d.level, d.baseScore], ['OPO-005', 'urgent', 65]);
   });
 });
 
@@ -319,14 +319,13 @@ describe('model fallback', () => {
     });
   }
 
-  test('mock AI sets the level, category, summary and reason', async () => {
+  test('mock AI sets the level and category, and says how sure it is', async () => {
     const app = await startApp({ llm: makeMockLlm({ mode: 'ok' }) });
     try {
       const r = await app.inbound({ channel: 'email', from: vague.from, text: vague.text });
       const d = await app.detail(r.body.requestId);
       assert.deepEqual([d.level, d.levelSource, d.category, d.categorySource, d.baseScore, d.triageNote], ['normal', 'model', 'locks', 'model', 25, null]);
-      assert.equal(d.summary, 'Something by the front door needs looking at');
-      assert.match(d.levelReason, /Unclear/);
+      assert.deepEqual([d.summary, d.aiConfidence, d.needsCheck], [vague.text, 35, 'AI is only 35% sure']);
     } finally {
       await app.close();
     }
@@ -350,10 +349,10 @@ describe('demo routes', () => {
     try {
       assert.equal((await app.call('GET', '/api/demo/messages')).body.length, 9);
       await app.inbound({ from: sample('gas').from, text: sample('gas').text });
-      assert.equal((await app.queue()).counts.open, 16);
+      assert.equal((await app.queue()).counts.open, 17);
       assert.equal((await app.call('POST', '/api/demo/reset')).status, 401);
       assert.equal((await app.call('POST', '/api/demo/reset', { staff: CARMEN })).status, 204);
-      assert.deepEqual((await app.queue()).counts, { open: 15, overdue: 5, emergency: 0, unassigned: 8 });
+      assert.deepEqual((await app.queue()).counts, { open: 16, overdue: 5, emergency: 0, unassigned: 8 });
     } finally {
       await app.close();
     }

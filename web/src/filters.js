@@ -1,7 +1,7 @@
 // The filters on the Requests page. They live in the address, e.g. #/requests?show=late&who=any,
 // so Back, refresh and a shared link all keep them. `q` is the search text.
 import { matches, readQuery } from './search.js';
-import { channelWord, contact, senderName } from './format.js';
+import { answeredBy, channelWord, contact, senderName } from './format.js';
 
 const isOpen = (r) => r.status !== 'closed';
 
@@ -16,7 +16,7 @@ export const SHOW = {
 /** Besides these, `who` can be a staff ID. */
 export const WHO = { me: 'Assigned to me', any: 'Anyone', none: 'Unassigned' };
 export const DATES = { any: 'Any date', today: 'Received today', week: 'Received in last 7 days', month: 'Received in last 30 days', custom: 'Received between' };
-const PRIORITIES = ['any', 'emergency', 'urgent', 'normal', 'low'];
+const PRIORITIES = ['any', 'emergency', 'urgent', 'normal', 'low', 'check']; // check: the app was not sure
 const DEFAULTS = { show: 'open', who: 'me', priority: 'any', date: 'any', from: '', to: '', q: '' };
 
 /** Anything unknown in the address falls back to the default. */
@@ -72,7 +72,7 @@ export function narrow(items, filters, meId, now) {
   return items.filter((r) => {
     const day = dayOf(new Date(r.receivedAt));
     return (who === 'any' || (who === 'none' ? !r.assignee : r.assignee?.id === (who === 'me' ? meId : Number(who))))
-      && (priority === 'any' || r.level === priority)
+      && (priority === 'any' || (priority === 'check' ? r.needsCheck : r.level === priority))
       && (!first || day >= first) && (!last || day <= last)
       && matches(requestRow(r), query);
   });
@@ -115,8 +115,32 @@ export const narrowVendors = (items, { trade = 'any', q }) => {
   return items.filter((v) => (trade === 'any' || v.trade === trade) && matches(vendorRow(v), query));
 };
 
+// ---------- Decisions ----------
+export const DECISION_SHOW = { me: 'For me', waiting: 'All waiting', decided: 'Decided', rules: 'Rules' };
+
+export function readDecisionFilters(query) {
+  const p = new URLSearchParams(query);
+  return { show: Object.hasOwn(DECISION_SHOW, p.get('show')) ? p.get('show') : 'me', q: p.get('q') ?? '' };
+}
+export function decisionLink({ show = 'me', q = '' } = {}) {
+  const p = new URLSearchParams([...(show === 'me' ? [] : [['show', show]]), ...(q ? [['q', q]] : [])]);
+  return p.size ? `#/decisions?${p}` : '#/decisions';
+}
+export const decisionRow = (d) => ({
+  id: d.request.id, seen: [d.question, d.typeLabel, d.reason, d.request.property?.ref, d.answeredBy && answeredBy(d)],
+  more: [
+    { label: 'Request', text: d.request.summary }, { label: 'Asked by', text: d.askedBy.name }, { label: 'Category', text: d.request.categoryLabel },
+    ...(d.request.vendor ? [{ label: 'Vendor', text: d.request.vendor.name }] : []), ...(d.request.tenant ? [{ label: 'Tenant', text: d.request.tenant }] : []),
+    ...(d.request.property ? [{ label: 'Address', text: `${d.request.property.address}, ${d.request.property.city}` }] : []),
+  ],
+});
+export const narrowDecisions = (items, q) => {
+  const query = readQuery(q);
+  return items.filter((d) => matches(decisionRow(d), query));
+};
+
 // ---------- Alerts and outbox ----------
-export const ALERTS = { all: 'All', not_started: 'Not started', on_hold: 'On hold too long', not_finished: 'Not finished' };
+export const ALERTS = { all: 'All', check: 'Priority not checked', not_started: 'Not started', on_hold: 'On hold too long', decision: 'Waiting for a decision', not_finished: 'Not finished' };
 export const KIND = { alert: ['bell', 'Late alert'], done: ['check', 'Request done'], reply: ['send', 'Reply to tenant'] };
 
 export function readAlertFilters(query) {

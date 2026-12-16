@@ -26,11 +26,13 @@ const REQUEST_SELECT = `
          t.priority_flag AS tenant_flagged, t.priority_reason AS tenant_flag_reason,
          d.status AS duplicate_of_status,
          (SELECT COUNT(*) FROM requests m WHERE m.merged_into = r.id) AS merged_count,
-         s.name AS assignee_name, c.name AS contractor_name
+         (SELECT w.asked_at FROM decisions w WHERE w.request_id = r.id AND w.status = 'waiting') AS decision_asked_at,
+         s.name AS assignee_name, c.name AS contractor_name, k.name AS checked_by_name
   FROM requests r
   LEFT JOIN properties p ON p.id = r.property_id
   LEFT JOIN tenants t ON t.id = r.tenant_id
   LEFT JOIN staff s ON s.id = r.assignee_id
+  LEFT JOIN staff k ON k.id = r.checked_by
   LEFT JOIN requests d ON d.id = r.duplicate_of
   LEFT JOIN contractors c ON c.id = r.contractor_id`;
 
@@ -52,6 +54,27 @@ const NOTE_SELECT = `
   LEFT JOIN contractors c ON c.id = n.contractor_id
   LEFT JOIN tenants t ON t.id = n.tenant_id
   LEFT JOIN requests r ON r.id = n.source_request_id`;
+const DECISION_SELECT = `
+  SELECT d.*, q.name AS asker_name, a.name AS answerer_name, u.action AS rule_action,
+         r.summary, r.level, r.status AS request_status, r.category, r.property_id, r.contractor_id,
+         p.ref AS property_ref, p.address AS property_address, p.city AS property_city, p.main_staff_id, p.backup_staff_id,
+         c.name AS contractor_name, t.full_name AS tenant_name
+  FROM decisions d
+  JOIN requests r ON r.id = d.request_id
+  JOIN staff q ON q.id = d.asked_by
+  LEFT JOIN staff a ON a.id = d.answered_by
+  LEFT JOIN rules u ON u.id = d.rule_id
+  LEFT JOIN properties p ON p.id = r.property_id
+  LEFT JOIN contractors c ON c.id = r.contractor_id
+  LEFT JOIN tenants t ON t.id = r.tenant_id`;
+
+const RULE_SELECT = `
+  SELECT u.*, p.ref AS property_ref, a.name AS creator_name, x.name AS remover_name,
+         (SELECT COUNT(*) FROM decisions d WHERE d.rule_id = u.id) AS handled
+  FROM rules u
+  LEFT JOIN properties p ON p.id = u.property_id
+  LEFT JOIN staff a ON a.id = u.created_by
+  LEFT JOIN staff x ON x.id = u.removed_by`;
 const NEWEST = 'ORDER BY n.created_at DESC, n.id DESC';
 
 const toRequest = (row) => {
@@ -59,6 +82,8 @@ const toRequest = (row) => {
   if (r) r.reasons = JSON.parse(r.reasons);
   return r;
 };
+
+const toDecision = (d) => d && { ...d, facts: JSON.parse(d.facts) };
 
 /** Digits-only phone in E.164 form, or a lower-cased email. */
 export function contactKey(value) {
@@ -175,9 +200,9 @@ export function makeRepos(db) {
       openInCategory: (category) =>
         all("SELECT id, property_id, tenant_id, sender FROM requests WHERE category = ? AND status <> 'closed' ORDER BY received_at, id", category),
       mergedInto: (id) => db.prepare(`${REQUEST_SELECT} WHERE r.merged_into = ? ORDER BY r.received_at, r.id`).all(id).map(toRequest),
-      /** Whatever pointed at `fromId` now points at `toId`. */
-      repoint(fromId, toId) {
-        db.prepare('UPDATE requests SET merged_into = ? WHERE merged_into = ?').run(toId, fromId);
+      /** Whatever pointed at `fromId` now points at `toId`, from `at` on. */
+      repoint(fromId, toId, at) {
+        db.prepare('UPDATE requests SET merged_into = ?, merged_at = ? WHERE merged_into = ?').run(toId, at, fromId);
         db.prepare('UPDATE requests SET duplicate_of = ? WHERE duplicate_of = ? AND id <> ?').run(toId, fromId, toId);
       },
     },
@@ -218,6 +243,26 @@ export function makeRepos(db) {
         LEFT JOIN properties p ON p.id = r.property_id
         LEFT JOIN tenants t ON t.id = r.tenant_id
         ORDER BY a.created_at DESC, a.id DESC LIMIT ?`, limit),
+    },
+    decisions: {
+      insert: (d) => insert(db, 'decisions', d),
+      update: (id, patch) => update(db, 'decisions', id, patch),
+      get: (id) => toDecision(one(`${DECISION_SELECT} WHERE d.id = ?`, id)),
+      waiting: () => all(`${DECISION_SELECT} WHERE d.status = 'waiting'`).map(toDecision),
+      decided: () => all(`${DECISION_SELECT} WHERE d.status <> 'waiting' ORDER BY d.answered_at DESC, d.id DESC`).map(toDecision),
+      ofRequest: (requestId) => all(`${DECISION_SELECT} WHERE d.request_id = ? ORDER BY d.asked_at DESC, d.id DESC`, requestId).map(toDecision),
+      /** Answered by a person and still a good example. */
+      precedents: (type, exceptId) => all(`${DECISION_SELECT} WHERE d.type = ? AND d.id <> ? AND d.answered_as IN ('main', 'lead') AND d.is_example = 1`, type, exceptId).map(toDecision),
+      lastApproved: (requestId) => toDecision(one("SELECT cost_cents, answered_at, facts FROM decisions WHERE request_id = ? AND type = 'spending' AND status = 'approved' ORDER BY answered_at DESC, id DESC LIMIT 1", requestId)),
+      hasDeclinedSpending: (requestId) => Boolean(one("SELECT 1 AS found FROM decisions WHERE request_id = ? AND type = 'spending' AND status = 'declined'", requestId)),
+      countBy: (from, to) => all('SELECT answered_as, COUNT(*) AS n FROM decisions WHERE answered_as IS NOT NULL AND answered_at > ? AND answered_at <= ? GROUP BY answered_as', from, to),
+    },
+    rules: {
+      insert: (r) => insert(db, 'rules', r),
+      update: (id, patch) => update(db, 'rules', id, patch),
+      get: (id) => one(`${RULE_SELECT} WHERE u.id = ?`, id),
+      live: () => all(`${RULE_SELECT} WHERE u.removed_at IS NULL ORDER BY u.type = 'spending' DESC, u.type, p.ref, u.category, u.over_cents, u.id`),
+      removed: () => all(`${RULE_SELECT} WHERE u.removed_at IS NOT NULL ORDER BY u.removed_at DESC, u.id DESC`),
     },
     alerts: {
       insert: (a) => insert(db, 'alerts', a),

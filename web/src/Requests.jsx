@@ -3,7 +3,7 @@ import { DATES, SHOW, WHO, filterLink, narrow, readFilters, requestRow } from '.
 import { readQuery } from './search.js';
 import { Elsewhere, FoundIn, Marked, SearchBox } from './SearchBox.jsx';
 import { RequestsSkeleton } from './skeletons.jsx';
-import { Avatar, Bubbles, Empty, FilterSelect, Icon, Level, Status, Tile } from './ui.jsx';
+import { Avatar, Bubbles, Empty, FilterSelect, Icon, Level, NeedsCheck, Status, Tile } from './ui.jsx';
 
 // Waiting time and the catch-all category explain nothing, so they are left out.
 export const whyText = (r) => (r.levelSource === 'safety_rule' ? r.reasons[0].text : r.levelReason)
@@ -38,7 +38,7 @@ export function Requests({ filters, items, me, staff, now }) {
           <Bubbles current={show} options={Object.entries(SHOW).map(([key, s]) => ({ key, label: s.label, count: narrowed.filter(s.test).length, href: filterLink({ ...filters, show: key }) }))} />
           <div className="filter-end">
             <FilterSelect label="Assignee" value={who} off="any" options={[...Object.entries(WHO), ...staff.map((s) => [String(s.id), s.name])]} onChange={(v) => go({ who: v })} />
-            <FilterSelect label="Priority" value={priority} off="any" options={{ any: 'Any priority', ...LEVEL_LABEL }} onChange={(v) => go({ priority: v })} />
+            <FilterSelect label="Priority" value={priority} off="any" options={{ any: 'Any priority', ...LEVEL_LABEL, check: 'Needs a check' }} onChange={(v) => go({ priority: v })} />
             <FilterSelect label="Date received" value={date} off="any" options={DATES} onChange={(v) => go({ date: v })} />
             {date === 'custom' && <span className="dates">
               <label><span className="sr">From</span><input type="date" value={from} max={to || undefined} onChange={(e) => retype({ from: e.target.value })} /></label>
@@ -65,11 +65,12 @@ function Table({ rows, now, closed, query }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td><Level level={r.level} /></td>
+              <td><Level level={r.level} /><NeedsCheck r={r} /></td>
               <td>
                 <a href={`#/request/${r.id}`} className="el strong" title={r.summary}>{mark(r.summary)}</a>
                 <span className="el muted">
                   {r.duplicateOf ? <b className="tag warn">Possible duplicate of #{r.duplicateOf}</b> : r.reportCount > 1 ? <b className="tag">Reported {r.reportCount} times</b> : null}
+                  {r.waitingDecision && <b className="tag warn">Waiting for a decision</b>}
                   <span className="n">{query.number || query.words.includes(String(r.id)) ? <mark>#{r.id}</mark> : `#${r.id}`}</span> <FoundIn row={requestRow(r)} query={query}>{whyText(r)}</FoundIn>
                 </span>
               </td>

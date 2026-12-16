@@ -92,17 +92,23 @@ export function makeProperties({ db, repos, clock }) {
     };
   }
 
+  /** Invoicing exceptions of the request's property and vendor. A vendor has them without a property too. */
+  function invoicingFor(r) {
+    const own = r.propertyId ? splitNotes(repos.notes.forProperty(r.propertyId)).invoicing : [];
+    const vendor = r.contractorId ? repos.notes.forVendor(r.contractorId).filter((n) => n.invoicing && !n.removedAt) : [];
+    return [...own, ...vendor.map(toNote)];
+  }
+
   /** What someone handling this request should know. Null until a property is linked. */
   function forRequest(r) {
     if (!r.propertyId) return null;
     const p = mustGet(r.propertyId);
     const own = splitNotes(repos.notes.forProperty(p.id));
-    const vendorNotes = r.contractorId ? repos.notes.forVendor(r.contractorId).filter((n) => n.invoicing && !n.removedAt) : [];
     return {
       ...people(p), accessInfo: p.accessInfo, shutoffInfo: p.shutoffInfo, heatingInfo: p.heatingInfo,
       notes: own.notes,
       tenantNotes: r.tenantId ? repos.notes.forTenant(r.tenantId).map(toNote) : [],
-      invoicing: [...own.invoicing, ...vendorNotes.map(toNote)],
+      invoicing: invoicingFor(r),
       vendorIds: repos.propertyVendors.atProperty(p.id).map((v) => v.id),
       fixedBefore: repos.requests.pastJobs({ propertyId: p.id, category: r.category }, { before: r.closedAt ?? undefined, limit: 3 }).map(toJob),
     };
@@ -165,5 +171,5 @@ export function makeProperties({ db, repos, clock }) {
     return get(id);
   }
 
-  return { list, get, forRequest, update, attach, detach, attachVendor };
+  return { list, get, forRequest, invoicingFor, update, attach, detach, attachVendor };
 }

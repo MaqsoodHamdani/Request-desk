@@ -26,7 +26,7 @@ describe('the same message delivered twice', () => {
     const second = await app.inbound(gas);
     assert.deepEqual([first.body.repeated, second.status, second.body.repeated], [false, 200, true]);
     assert.equal(second.body.requestId, first.body.requestId);
-    assert.equal((await app.queue()).counts.open, 16);
+    assert.equal((await app.queue()).counts.open, 17);
   });
 
   test('the same ID on another channel is another message', async () => {
@@ -36,13 +36,13 @@ describe('the same message delivered twice', () => {
 });
 
 test('two copies arriving while AI is still thinking create one request', async () => {
-  const llm = { name: 'slow', analyse: () => new Promise((r) => setTimeout(() => r({ level: 'low', category: 'noise', summary: 's', reason: 'r' }), 30)) };
+  const llm = { name: 'slow', analyse: () => new Promise((r) => setTimeout(() => r({ level: 'low', category: 'noise', confidence: 95 }), 30)) };
   app = await startApp({ llm });
   const m = { ...sample('noise'), id: 'wamid.race' };
   const both = await Promise.all([app.inbound(m), app.inbound(m)]);
   assert.equal(both[0].body.requestId, both[1].body.requestId);
   assert.deepEqual(both.map((r) => r.body.repeated).sort(), [false, true]);
-  assert.equal((await app.queue()).counts.open, 16);
+  assert.equal((await app.queue()).counts.open, 17);
 });
 
 describe('what a webhook can receive', () => {
@@ -53,7 +53,7 @@ describe('what a webhook can receive', () => {
     assert.equal((await app.call('POST', '/api/inbound/email', { body: { from: 'x' } })).status, 400);
     assert.equal((await app.call('POST', '/api/inbound/fax', { body: {} })).status, 404);
     assert.equal((await app.call('POST', '/api/inbound/constructor', { body: {} })).status, 404);
-    assert.equal((await app.queue()).counts.open, 15);
+    assert.equal((await app.queue()).counts.open, 16);
   });
 
   test('a very long message is kept, shortened', async () => {
@@ -65,22 +65,97 @@ describe('what a webhook can receive', () => {
 });
 
 describe('AI and danger words', () => {
-  const low = { name: 'low', analyse: async () => ({ level: 'low', category: 'billing', summary: 'Nothing much', reason: 'Not urgent' }) };
+  const low = { name: 'low', analyse: async () => ({ level: 'low', category: 'billing', confidence: 90 }) };
   beforeEach(async () => { app = await startApp({ llm: low }); });
 
   test('AI cannot lower a gas smell', async () => {
     const d = await app.detail((await app.inbound(sample('gas'))).body.requestId);
     assert.deepEqual([d.level, d.levelSource, d.levelReason], ['emergency', 'safety_rule', null]);
+    assert.equal(d.needsCheck, 'AI says Low, the keywords say Emergency');
+    assert.ok(!(await alerts(app)).open.some((a) => a.request.id === d.id)); // it already has to start within the hour
+  });
+
+  test('AI two levels below the keywords: the higher priority stays, and someone must check', async () => {
+    const d = await app.detail((await app.inbound(sample('hot-water'))).body.requestId);
+    assert.deepEqual([d.level, d.levelSource, d.needsCheck], ['urgent', 'score', 'AI says Low, the keywords say Urgent']);
   });
 
   test('AI decides everything else, and staff can still change it', async () => {
-    const { requestId } = (await app.inbound(sample('hot-water'))).body;
+    const { requestId } = (await app.inbound({ channel: 'email', from: 'diego.herrera@example.com', text: 'El radiador hace ruido' })).body;
     let d = await app.detail(requestId);
-    assert.deepEqual([d.level, d.levelSource, d.levelReason, d.summary], ['low', 'model', 'Not urgent', 'Nothing much']);
+    assert.deepEqual([d.level, d.levelSource, d.aiConfidence, d.checkedBy, d.summary], ['low', 'model', 90, null, 'El radiador hace ruido']);
+    assert.equal(d.needsCheck, null);
     d = (await patch(app, requestId, { category: 'heating' })).body;
     assert.deepEqual([d.level, d.levelSource], ['low', 'model']); // a re-rank does not undo AI
     d = (await post(app, `/api/requests/${requestId}/level`, { level: 'urgent', reason: 'No hot water in winter' })).body;
     assert.deepEqual([d.level, d.levelSource, d.levelReason], ['urgent', 'staff', 'No hot water in winter']);
+    assert.equal(d.checkedBy.name, 'Ana Costa');
+  });
+});
+
+describe('a priority that needs a check', () => {
+  const vague = sample('vague');
+  const unclear = async () => (await app.inbound(vague)).body.requestId;
+
+  test('no keyword matched: ranked anyway, flagged, and one click confirms it', async () => {
+    app = await startApp();
+    const id = await unclear();
+    let d = await app.detail(id);
+    assert.deepEqual([d.level, d.needsCheck, d.dueType], ['normal', 'No keyword matched this message', 'check']);
+    assert.equal((await app.call('POST', `/api/requests/${id}/checked`)).status, 401);
+    d = (await post(app, `/api/requests/${id}/checked`)).body;
+    assert.deepEqual([d.level, d.needsCheck, d.checkedBy.name, d.dueType], ['normal', null, 'Ana Costa', 'not_started']);
+    assert.deepEqual([d.activity.at(-1).type, d.activity.at(-1).actor.name].sort(), ['Ana Costa', 'level_checked']);
+    assert.equal((await post(app, `/api/requests/${id}/checked`)).status, 409);
+  });
+
+  test('not checked within the hour: an alert, which a new priority clears', async () => {
+    app = await startApp({ config: { reviewerEmail: 'lead@example.com' } });
+    const id = await unclear();
+    const mine = async () => (await alerts(app)).open.filter((a) => a.request.id === id).map((a) => a.type);
+    assert.deepEqual(await mine(), []);
+    await post(app, '/api/demo/skip', { hours: 1 });
+    assert.deepEqual(await mine(), []); // exactly on the limit is not late
+    await post(app, '/api/demo/skip', { hours: 1 });
+    assert.deepEqual(await mine(), ['check']);
+    const mail = (await outbox(app)).find((m) => m.requestId === id);
+    assert.match(mail.subject, /needs someone to check its priority/);
+    assert.match(mail.body, /Priority: Normal\. No keyword matched this message\./);
+    await post(app, `/api/requests/${id}/level`, { level: 'urgent', reason: 'The door does not lock' });
+    assert.deepEqual([await mine(), (await app.detail(id)).needsCheck], [[], null]);
+  });
+
+  test('starting work or choosing a category counts as a check, assigning does not', async () => {
+    app = await startApp();
+    const a = await unclear(), b = await unclear();
+    assert.ok((await patch(app, a, { assigneeId: ANA })).body.needsCheck);
+    assert.equal((await patch(app, a, { status: 'in_progress' })).body.needsCheck, null);
+    assert.equal((await patch(app, b, { category: 'locks' })).body.needsCheck, null);
+  });
+
+  test('AI that is not sure never ranks below the keywords', async () => {
+    const llm = { name: 'x', analyse: async () => ({ level: 'normal', category: 'heating', confidence: 55 }) };
+    app = await startApp({ llm });
+    const d = await app.detail((await app.inbound(sample('hot-water'))).body.requestId);
+    assert.deepEqual([d.level, d.levelSource, d.needsCheck], ['urgent', 'score', 'AI is only 55% sure']);
+  });
+
+  test('a danger word needs no check, however unsure AI is', async () => {
+    app = await startApp({ llm: { name: 'x', analyse: async () => ({ level: 'emergency', category: 'general', confidence: 10 }) } });
+    const d = await app.detail((await app.inbound(sample('gas'))).body.requestId);
+    assert.deepEqual([d.level, d.levelSource, d.needsCheck], ['emergency', 'safety_rule', null]);
+  });
+
+  test('AI that is not sure about a message no keyword matched stays at Normal or higher', async () => {
+    const llm = { name: 'x', analyse: async () => ({ level: 'low', category: 'noise', confidence: 55 }) };
+    app = await startApp({ llm });
+    const d = await app.detail(await unclear());
+    assert.deepEqual([d.level, d.category, d.needsCheck], ['normal', 'general', 'AI is only 55% sure']);
+  });
+
+  test('the sample data has nothing to check', async () => {
+    app = await startApp();
+    assert.ok((await app.queue('?status=all')).items.every((i) => !i.needsCheck));
   });
 });
 
@@ -94,13 +169,13 @@ describe('possible duplicates', () => {
 
   test('a second report is flagged, not hidden', async () => {
     assert.equal((await app.detail(dup)).duplicateOf, original.id);
-    assert.equal((await app.queue()).counts.open, 16);
+    assert.equal((await app.queue()).counts.open, 17);
   });
 
   test('merge closes it, keeps both messages and counts the reports', async () => {
     const r = await post(app, `/api/requests/${dup}/merge`);
     assert.deepEqual([r.body.id, r.body.reportCount, r.body.reports[0].text], [original.id, 2, sample('again').text]);
-    assert.equal((await app.queue()).counts.open, 15);
+    assert.equal((await app.queue()).counts.open, 16);
     const merged = await app.detail(dup);
     assert.deepEqual([merged.status, merged.mergedInto], ['closed', original.id]);
     assert.equal((await post(app, `/api/requests/${dup}/merge`)).status, 409);
@@ -170,7 +245,7 @@ describe('alerts', () => {
   test('the sample data starts with alerts but sends no email for them', async () => {
     const { open } = await alerts(app);
     assert.deepEqual(open.map((a) => `${a.request.property.ref} ${a.type}`).sort(),
-      ['LIS-030 on_hold', 'MAD-002 not_started', 'MAD-024 on_hold', 'OPO-031 not_started', 'VAL-004 on_hold']);
+      ['LIS-030 on_hold', 'MAD-002 not_started', 'MAD-024 on_hold', 'OPO-031 not_started', 'VAL-004 decision', 'VAL-004 on_hold']);
     assert.deepEqual(await outbox(app), []);
   });
 
@@ -208,7 +283,7 @@ describe('alerts', () => {
     assert.equal((await app.call('GET', '/api/status')).body.skippedMs, 86400_000);
     await post(app, '/api/demo/reset', {});
     assert.equal((await app.call('GET', '/api/status')).body.skippedMs, 0);
-    assert.equal((await alerts(app)).open.length, 5);
+    assert.equal((await alerts(app)).open.length, 6);
     assert.deepEqual(await outbox(app), []);
     assert.equal((await post(app, '/api/demo/skip', { hours: 500 })).status, 400);
   });
@@ -263,9 +338,9 @@ describe('done', () => {
 
   test('a phone request gets no automatic reply', async () => {
     app = await startApp();
-    const { id } = await app.find('VAL-004');
+    const { id } = await app.find('LIS-030');
     assert.deepEqual((await app.detail(id)).replies, []);
-    await post(app, `/api/requests/${id}/close`, { note: 'Lock oiled' });
+    await post(app, `/api/requests/${id}/close`, { note: 'Drain cleaned' });
     assert.deepEqual((await outbox(app)).map((m) => m.kind), ['done']);
   });
 });

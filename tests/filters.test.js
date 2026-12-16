@@ -6,7 +6,7 @@ import {
 import { activityText, logText, mayMove, statusLabel } from '../web/src/format.js';
 
 const items = [
-  { id: 1, receivedAt: '2026-12-15T09:00:00', status: 'new', level: 'urgent', overdue: true, assignee: null, summary: 'Água no chão' },
+  { id: 1, receivedAt: '2026-12-15T09:00:00', status: 'new', level: 'urgent', overdue: true, needsCheck: 'No keyword matched this message', assignee: null, summary: 'Água no chão' },
   { id: 2, receivedAt: '2026-12-09T09:00:00', status: 'in_progress', level: 'low', overdue: false, assignee: { id: 7, name: 'Ana Costa' }, summary: 'Broken lift' },
   { id: 3, receivedAt: '2026-12-08T23:00:00', status: 'waiting', level: 'urgent', overdue: true, assignee: { id: 8, name: 'Javier Ruiz' }, summary: 'No heating' },
   { id: 4, receivedAt: '2026-11-01T09:00:00', status: 'closed', level: 'urgent', overdue: true, assignee: { id: 7, name: 'Ana Costa' }, summary: 'Lost key' },
@@ -25,6 +25,7 @@ const found = (patch, q = '') => ids(narrow(items, { ...any, ...patch, q }, 7, N
 test('assignee, priority and search narrow the list together', () => {
   assert.deepEqual(found({ who: 'me' }), [2, 4]);
   assert.deepEqual(found({ who: 'none', priority: 'urgent' }), [1]);
+  assert.deepEqual(found({ priority: 'check' }), [1]);
   assert.deepEqual(found({}, 'agua'), [1]);
   assert.deepEqual(found({ who: 'me' }, 'agua'), []);
 });
@@ -154,4 +155,30 @@ test('alert and outbox searches survive the address', () => {
   assert.deepEqual(read(alertLink({ type: 'on_hold', q: 'marta' })), { type: 'on_hold', q: 'marta' });
   assert.deepEqual(readAlertFilters('type=constructor'), { type: 'all', q: '' });
   assert.deepEqual([alertLink(), outboxLink(), outboxLink({ q: '+351 9' })], ['#/alerts', '#/outbox', '#/outbox?q=%2B351+9']);
+});
+
+test('decision filters live in the address, and search looks at the whole decision', async () => {
+  const { decisionLink, narrowDecisions, readDecisionFilters } = await import('../web/src/filters.js');
+  assert.deepEqual(readDecisionFilters('show=nonsense'), { show: 'me', q: '' });
+  assert.equal(decisionLink(readDecisionFilters('show=decided&q=boiler')), '#/decisions?show=decided&q=boiler');
+  assert.equal(decisionLink(), '#/decisions');
+  const person = (name) => ({ id: 1, name });
+  const d = {
+    question: 'Replace the pump?', typeLabel: 'Spending', reason: 'Third repair', askedBy: person('Ana Costa'), answeredBy: person('Carmen López'),
+    request: { id: 77, summary: 'Cold radiators', categoryLabel: 'Heating', vendor: person('Fixa Lda'), tenant: 'Lukas Weber', property: { ref: 'OPO-022', address: 'Rua do Almada 5', city: 'Porto' } },
+  };
+  const hits = (q) => narrowDecisions([d], q).length;
+  assert.deepEqual(['', 'pump', 'third', 'carmen lopez', 'opo022', 'fixa', 'weber', 'almada', '#77', 'locks'].map(hits), [1, 1, 1, 1, 1, 1, 1, 1, 1, 0]);
+});
+
+test('asking, answering and withdrawing read as sentences in the log', async () => {
+  const { activityText, logText } = await import('../web/src/format.js');
+  const actor = { id: 3, name: 'Carmen López' };
+  assert.equal(activityText({ type: 'decision_asked', toValue: 'Spending, €600', reason: 'Replace it?', actor }), 'Decision asked by Carmen López: Spending, €600. Replace it?');
+  assert.equal(activityText({ type: 'decision_answered', fromValue: 'Spending, €600', toValue: 'declined', reason: 'Too much', actor }), 'Declined by Carmen López: Spending, €600. Too much');
+  assert.equal(logText({ type: 'decision_answered', fromValue: 'Spending, €90', toValue: 'approved', reason: 'Rule: small', actor: null }), 'Approved: Spending, €90. Rule: small');
+  const owner = { type: 'decision_answered', fromValue: 'Spending, €250', toValue: 'owner_approved', reason: 'By phone', actor };
+  assert.equal(activityText(owner), 'Owner agreed, recorded by Carmen López: Spending, €250. By phone');
+  assert.equal(logText({ ...owner, toValue: 'owner_declined' }), 'Owner said no: Spending, €250. By phone');
+  assert.equal(logText({ type: 'decision_withdrawn', toValue: 'Exception', actor }), 'Decision withdrawn: Exception');
 });

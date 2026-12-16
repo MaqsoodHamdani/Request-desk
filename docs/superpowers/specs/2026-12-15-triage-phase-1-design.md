@@ -59,7 +59,7 @@ New -> In progress <-> On hold -> Done -> reply to the tenant
 
 ### 3. AI ranking with a fallback
 
-- AI runs on every new message and returns four things: priority, category, one-line summary and a short reason.
+- AI runs on every new message and returns three things: priority, category and how sure it is, from 0 to 100%. **(changed 2026-12-16)** It used to write a summary and a reason too. The user dropped them to save tokens. The title is now the start of the tenant's message. Accuracy stayed the same on 144 test messages.
 - It receives the message text, the allowed categories, and two yes/no facts: "tenant flagged as vulnerable" and "same issue here in the last 30 days". We never add names, phone numbers or addresses, though a tenant may type them in the message. **(proposed)**
 - Who sets the priority, in order:
   1. Danger words (gas, fire, flooding and so on) always mean Emergency.
@@ -67,6 +67,7 @@ New -> In progress <-> On hold -> Done -> reply to the tenant
   3. If there is no key, or AI fails or takes over 5 seconds, the existing keyword score.
 - Staff can change any priority with a reason.
 - The request shows who set it: Safety rule, AI, Keyword rules, or a staff name.
+- **Needs a check (added 2026-12-16).** A request is never held back. If no keyword matched and there is no AI answer, if AI is less than 70% sure, or if AI ranks it two or more levels below the keywords, it gets the higher priority and is marked "Needs a check". Staff confirm in one click or change it. Not checked within 1 hour raises an alert, except for emergencies, which already have to start within the hour.
 - The keyword score is always calculated. It orders requests within the same priority.
 - AI turns on when `ANTHROPIC_API_KEY` is set. The app always starts without one.
 - The mock AI only knows the sample messages. It is for tests and for showing the AI step without a key.

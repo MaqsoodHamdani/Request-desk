@@ -15,7 +15,7 @@ import { startApp } from './helpers.js';
 
 const fakeFetch = (reply, { status = 200 } = {}) => async () => new Response(JSON.stringify(reply), { status });
 const reply = (obj, extra = {}) => ({ stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(obj) }], ...extra });
-const good = { level: 'normal', category: 'locks', summary: 'Door problem', reason: 'The flat still locks' };
+const good = { level: 'normal', category: 'locks', confidence: '90%' };
 const ask = { categories: CATEGORY_KEYS, levels: LEVELS };
 
 const working = {
@@ -26,9 +26,9 @@ if (process.env.ANTHROPIC_API_KEY) working['anthropic (live)'] = makeAnthropicLl
 
 describe('AI contract', () => {
   for (const [name, llm] of Object.entries(working)) {
-    test(`${name}: returns a known level and category, with a summary and reason`, async () => {
+    test(`${name}: returns a known level and category, and how sure it is`, async () => {
       const out = await llm.analyse({ text: 'Can someone look at the thing by the door?', ...ask });
-      assert.deepEqual(Object.keys(out).sort(), ['category', 'level', 'reason', 'summary']);
+      assert.deepEqual(Object.keys(out).sort(), ['category', 'confidence', 'level']);
       assert.ok(CATEGORY_KEYS.includes(out.category) && LEVELS.includes(out.level));
     });
   }
@@ -50,6 +50,7 @@ describe('AI contract', () => {
     'anthropic not JSON → invalid_response': [anthropic(fakeFetch({ content: [{ type: 'text', text: 'Sure! Locks.' }] })), 'invalid_response'],
     'anthropic unknown category → invalid_response': [anthropic(fakeFetch(reply({ ...good, category: 'magic' }))), 'invalid_response'],
     'anthropic unknown level → invalid_response': [anthropic(fakeFetch(reply({ ...good, level: 'panic' }))), 'invalid_response'],
+    'anthropic confidence above 100 → invalid_response': [anthropic(fakeFetch(reply({ ...good, confidence: '950%' }))), 'invalid_response'],
     'anthropic refusal → refused': [anthropic(fakeFetch(reply({}, { stop_reason: 'refusal' }))), 'refused'],
     'anthropic timeout → timeout': [anthropic(async () => { throw Object.assign(new Error('t'), { name: 'TimeoutError' }); }), 'timeout'],
     'anthropic network down → provider_error': [anthropic(async () => { throw new TypeError('fetch failed'); }), 'provider_error'],

@@ -5,25 +5,30 @@ import { limits, isPast } from '../domain/targets.js';
 import { LEVELS } from '../domain/weights.js';
 
 export const ALERT_LABEL = {
+  check: 'Priority not checked',
   not_started: 'Not started',
   on_hold: 'On hold too long',
+  decision: 'Waiting for a decision',
   not_finished: 'Not finished',
 };
 const PROBLEM = {
+  check: 'needs someone to check its priority',
   not_started: 'has not been started',
   on_hold: 'has been on hold for more than 24 hours',
+  decision: 'is waiting for a decision',
   not_finished: 'is not finished',
 };
 const LEVEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 
-function alertEmail(r, type) {
+function alertEmail(r, type, decision) {
   return {
     subject: `Late: request #${r.id} ${PROBLEM[type]}`,
     body: [
       `Request #${r.id} ${PROBLEM[type]}.`,
       '',
       `Problem: ${r.summary}`,
-      `Priority: ${LEVEL[r.level]}`,
+      ...(type === 'decision' ? [`To decide: ${decision.question}`] : []),
+      `Priority: ${LEVEL[r.level]}${type === 'check' ? `. ${r.needsCheck}.` : ''}`,
       `Property: ${r.propertyRef ? `${r.propertyRef}, ${r.propertyAddress}` : 'Not matched to a property'}`,
       `Tenant: ${r.tenantName ?? r.sender ?? 'Unknown'}`,
       `Assigned to: ${r.assigneeName ?? 'Nobody'}`,
@@ -37,6 +42,7 @@ export function makeAlerts({ db, repos, outbox, clock }) {
     const now = clock.now();
     const nowIso = now.toISOString();
     const due = new Map();
+    const waiting = new Map(repos.decisions.waiting().map((d) => [d.requestId, d]));
     for (const r of repos.requests.list('open')) {
       for (const l of limits({ ...r, country: r.propertyCountry })) {
         if (isPast(l.dueAt, now)) due.set(`${r.id}:${l.type}`, { request: r, ...l });
@@ -51,7 +57,7 @@ export function makeAlerts({ db, repos, outbox, clock }) {
       }
       for (const { request, type, dueAt } of due.values()) {
         repos.alerts.insert({ requestId: request.id, type, dueAt, createdAt: nowIso });
-        if (notify) outbox.toReviewer({ requestId: request.id, kind: 'alert', ...alertEmail(request, type) });
+        if (notify) outbox.toReviewer({ requestId: request.id, kind: 'alert', ...alertEmail(request, type, waiting.get(request.id)) });
       }
     });
   }

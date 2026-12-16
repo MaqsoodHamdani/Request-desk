@@ -1,0 +1,231 @@
+// Decisions that someone other than the person handling a request has to make.
+// Rules answer or direct the common ones. The rest go to the team lead, with similar past decisions.
+import { tx } from '../db/connection.js';
+import { CATEGORIES } from '../domain/categories.js';
+import { TYPES, answerers, euros, pickRule, replacedBy, ruleProblem, ruleText } from '../domain/decisions.js';
+import { isPast, limits } from '../domain/targets.js';
+import { LEVELS } from '../domain/weights.js';
+import { badRequest, conflict, forbidden, notFound } from './errors.js';
+
+const DAY = 24 * 3600_000;
+const person = (id, name) => (id ? { id, name } : null);
+const isLead = (staff) => staff.role === 'lead';
+/** The owner answered, and `answeredBy` only wrote it down. */
+const byOwner = (d) => d.ruleAction === 'owner' && ['approved', 'declined'].includes(d.status);
+/** "Spending, €600" */
+const title = (d) => `${TYPES[d.type].label}${d.costCents ? `, ${euros(d.costCents)}` : ''}`;
+
+/** What two decisions have in common, as "Same property, same category". */
+function inCommon(a, b) {
+  const same = [['propertyId', 'property'], ['category', 'category'], ['contractorId', 'vendor']]
+    .filter(([key]) => a[key] && a[key] === b[key]).map(([, word]) => `same ${word}`);
+  return { count: same.length, text: same.join(', ').replace(/^s/, 'S') };
+}
+
+export function makeDecisions({ db, repos, clock, properties }) {
+  const toRule = (r) => ({
+    id: r.id, type: r.type, propertyId: r.propertyId, category: r.category, overCents: r.overCents, upToCents: r.upToCents, action: r.action,
+    text: ruleText(r, { propertyRef: r.propertyRef, categoryLabel: CATEGORIES[r.category]?.label }),
+    addedBy: person(r.createdBy, r.creatorName), addedAt: r.createdAt, handled: r.handled,
+    ...(r.removedAt && { removedBy: person(r.removedBy, r.removerName), removedAt: r.removedAt }),
+  });
+
+  function mustGet(id) {
+    const d = repos.decisions.get(id);
+    if (!d) throw notFound('That decision does not exist');
+    return d;
+  }
+  function mustWait(d) {
+    if (d.status === 'waiting') return;
+    const what = { approved: 'already approved', declined: 'already declined', withdrawn: 'withdrawn' }[d.status];
+    throw conflict(`This decision was ${what} by ${d.answererName ?? 'a rule'}`);
+  }
+
+  const leads = () => repos.staff.list().filter(isLead);
+  /** The property's people it was sent to. Empty when it is the team lead's. Read from today's people, so a handover moves it too. */
+  const sentToIds = (d) => answerers(d.ruleAction ?? 'lead', d.propertyId ? d : null, d.askedBy);
+
+  /**
+   * Spending approved on this request, plus that of reports merged in after it was approved.
+   * askAgain: some of it was approved for another property or category, so other rules may apply to the same total now.
+   */
+  function approved(request) {
+    const own = repos.decisions.lastApproved(request.id);
+    // ponytail: a report merged into a report that was then merged here may count twice. That only makes the check stricter.
+    const merged = repos.requests.mergedInto(request.id).filter((m) => !own || m.mergedAt >= own.answeredAt).map((m) => repos.decisions.lastApproved(m.id));
+    const counted = [own, ...merged].filter(Boolean);
+    return {
+      approvedCents: counted.reduce((sum, d) => sum + d.costCents, 0),
+      askAgain: counted.some((d) => d.facts.property !== request.propertyRef || d.facts.category !== request.category),
+    };
+  }
+  const declinedBefore = (request) => [request, ...repos.requests.mergedInto(request.id)].some((r) => repos.decisions.hasDeclinedSpending(r.id));
+
+  function view(d) {
+    const ids = d.status === 'waiting' ? sentToIds(d) : [];
+    return {
+      id: d.id, type: d.type, typeLabel: TYPES[d.type].label, question: d.question, costCents: d.costCents, status: d.status,
+      askedBy: person(d.askedBy, d.askerName), askedAt: d.askedAt,
+      answeredBy: person(d.answeredBy, d.answererName), byOwner: byOwner(d), answeredAs: d.answeredAs, answeredAt: d.answeredAt, reason: d.reason,
+      isExample: Boolean(d.isExample), declinedBefore: d.facts.declinedBefore,
+      rule: d.ruleId ? { id: d.ruleId, action: d.ruleAction, text: toRule(repos.rules.get(d.ruleId)).text } : null,
+      sentTo: d.status !== 'waiting' ? [] : ids.length ? ids.map((id) => person(id, repos.staff.get(id).name)) : leads().map((s) => person(s.id, s.name)),
+      request: {
+        id: d.requestId, summary: d.summary, level: d.level, status: d.requestStatus, category: d.category, categoryLabel: CATEGORIES[d.category]?.label ?? d.category,
+        property: d.propertyId ? { id: d.propertyId, ref: d.propertyRef, address: d.propertyAddress, city: d.propertyCity } : null,
+        vendor: person(d.contractorId, d.contractorName), tenant: d.tenantName,
+      },
+    };
+  }
+
+  /** Everything needed to answer without opening anything else. */
+  function waitingView(d, now) {
+    const request = repos.requests.get(d.requestId);
+    const { dueAt } = limits({ ...request, country: request.propertyCountry }).find((l) => l.type === 'decision');
+    const similar = repos.decisions.precedents(d.type, d.id)
+      .map((p) => ({ p, common: inCommon(d, p), gap: d.costCents && p.costCents ? Math.abs(d.costCents - p.costCents) : Infinity }))
+      .filter(({ common }) => common.count)
+      .sort((a, b) => b.common.count - a.common.count || (a.gap === b.gap ? 0 : a.gap - b.gap) || b.p.answeredAt.localeCompare(a.p.answeredAt))
+      .slice(0, 3);
+    return {
+      ...view(d), dueAt, overdue: isPast(dueAt, now), ownerMustAgree: d.ruleAction === 'owner',
+      approvedCents: approved(request).approvedCents,
+      invoicing: properties.invoicingFor(request),
+      similar: similar.map(({ p, common }) => ({
+        id: p.id, requestId: p.requestId, question: p.question, costCents: p.costCents, status: p.status, reason: p.reason,
+        answeredBy: person(p.answeredBy, p.answererName), byOwner: byOwner(p), answeredAt: p.answeredAt, why: common.text,
+      })),
+    };
+  }
+  const one = (d) => (d.status === 'waiting' ? waitingView(d, clock.now()) : view(d));
+
+  function list() {
+    const now = clock.now();
+    const back = (days) => new Date(now - days * DAY).toISOString();
+    const numbers = (from, to) => {
+      const n = { rule: 0, main: 0, lead: 0, ...Object.fromEntries(repos.decisions.countBy(from, to).map((r) => [r.answeredAs, r.n])) };
+      return { ...n, total: n.rule + n.main + n.lead };
+    };
+    return {
+      waiting: repos.decisions.waiting().map((d) => waitingView(d, now)).sort((a, b) => b.overdue - a.overdue
+        || LEVELS.indexOf(a.request.level) - LEVELS.indexOf(b.request.level) || a.askedAt.localeCompare(b.askedAt)),
+      // ponytail: sends every decided one, like Requests does. Page them once there are thousands.
+      decided: repos.decisions.decided().map(view),
+      numbers: { now: numbers(back(30), now.toISOString()), before: numbers(back(60), back(30)) },
+    };
+  }
+
+  const isFor = (d, staff) => { const ids = sentToIds(d); return ids.length ? ids.includes(staff.id) : isLead(staff); };
+  const countFor = (staff) => (staff ? repos.decisions.waiting().filter((d) => isFor(d, staff)).length : 0);
+
+  /** For the request page. */
+  const forRequest = (request) => ({
+    decisions: repos.decisions.ofRequest(request.id).map(one),
+    ...approved(request),
+  });
+
+  const log = (requestId, actorId, entry) => repos.activity.insert({ requestId, actorId, createdAt: clock.now().toISOString(), ...entry });
+
+  /** @param {{type: string, question: string, costCents: number|null}} input costCents is the total for the request */
+  function ask(requestId, { type, question, costCents }, actor) {
+    const r = repos.requests.get(requestId);
+    if (!r) throw notFound('That request does not exist');
+    if (r.status === 'closed') throw conflict('This request is closed and can no longer be changed');
+    if (r.decisionAskedAt) throw conflict('This request already waits for a decision. Answer or withdraw that one first');
+    const { approvedCents, askAgain } = approved(r);
+    if (type === 'spending') {
+      if (!costCents) throw badRequest('Enter the total cost', 'costCents');
+      if (costCents < approvedCents || (costCents === approvedCents && !askAgain)) {
+        throw badRequest(`${euros(approvedCents)} is already approved for this request. ${askAgain ? 'Ask for at least that total' : 'Ask only if the total is higher'}`, 'costCents');
+      }
+    }
+    const declined = type === 'spending' && declinedBefore(r);
+    const rule = pickRule(repos.rules.live(), { type, propertyId: r.propertyId, category: r.category, costCents, declinedBefore: declined });
+    const byRule = rule?.action === 'approve';
+    const nowIso = clock.now().toISOString();
+    // As things are now: these can't be worked out later, and an AI would learn from them.
+    const facts = {
+      property: r.propertyRef, city: r.propertyCity, country: r.propertyCountry, category: r.category, priority: r.level, request: r.summary,
+      tenantPriority: r.tenantFlagged ? r.tenantFlagReason ?? 'Priority tenant' : null, vendor: r.contractorName,
+      approvedCents, declinedBefore: declined, invoicing: properties.invoicingFor(r).map((n) => n.body),
+    };
+
+    const id = tx(db, () => {
+      const newId = repos.decisions.insert({
+        requestId, type, question, costCents, facts, ruleId: rule?.id ?? null, askedBy: actor.id, askedAt: nowIso,
+        ...(byRule ? { status: 'approved', answeredAs: 'rule', answeredAt: nowIso } : { status: 'waiting' }),
+      });
+      // Asking is starting work on it.
+      if (r.status === 'new') {
+        repos.requests.update(requestId, { status: 'in_progress', respondedAt: r.respondedAt ?? nowIso, assigneeId: r.assigneeId ?? actor.id });
+        log(requestId, actor.id, { type: 'status_changed', fromValue: 'new', toValue: 'in_progress' });
+      } else if (!r.assigneeId) repos.requests.update(requestId, { assigneeId: actor.id });
+      if (!r.assigneeId) log(requestId, actor.id, { type: 'assigned', toValue: actor.name });
+      log(requestId, actor.id, { type: 'decision_asked', toValue: title({ type, costCents }), reason: question });
+      if (byRule) log(requestId, null, { type: 'decision_answered', fromValue: title({ type, costCents }), toValue: 'approved', reason: `Rule: ${toRule(repos.rules.get(rule.id)).text}` });
+      return newId;
+    });
+    return one(mustGet(id));
+  }
+
+  /** @param {{answer: 'approved'|'declined', reason: string, rule?: object|null}} input rule: save this one for next time */
+  function answer(id, { answer: status, reason, rule = null }, actor) {
+    const d = mustGet(id);
+    mustWait(d);
+    const ids = sentToIds(d);
+    if (!isLead(actor) && !ids.includes(actor.id)) {
+      throw forbidden(`Only ${[...ids.map((x) => repos.staff.get(x).name), 'a team lead'].join(', ').replace(/, ([^,]*)$/, ' or $1')} can answer this`);
+    }
+    if (rule && d.ruleAction === 'owner') throw badRequest('The owner is asked every time, so this can\'t become a rule', 'rule');
+    if (rule && rule.type !== d.type) throw badRequest('The rule must be about the same type of decision', 'rule');
+    tx(db, () => {
+      repos.decisions.update(id, { status, reason, answeredBy: actor.id, answeredAs: ids.includes(actor.id) ? 'main' : 'lead', answeredAt: clock.now().toISOString() });
+      log(d.requestId, actor.id, { type: 'decision_answered', fromValue: title(d), toValue: d.ruleAction === 'owner' ? `owner_${status}` : status, reason });
+      if (rule) saveRule(rule, actor);
+    });
+    return view(mustGet(id));
+  }
+
+  function withdraw(id, actor) {
+    const d = mustGet(id);
+    mustWait(d);
+    if (d.askedBy !== actor.id && !isLead(actor)) throw forbidden(`Only ${d.askerName} or a team lead can withdraw this`);
+    tx(db, () => {
+      repos.decisions.update(id, { status: 'withdrawn', answeredBy: actor.id, answeredAt: clock.now().toISOString() });
+      log(d.requestId, actor.id, { type: 'decision_withdrawn', toValue: title(d) });
+    });
+    return view(mustGet(id));
+  }
+
+  /** Policy changes: an old decision can stop being shown as similar, without losing it. */
+  function setExample(id, use, actor) {
+    const d = mustGet(id);
+    if (!isLead(actor)) throw forbidden('Only a team lead can change this');
+    if (!['main', 'lead'].includes(d.answeredAs)) throw badRequest('Only decisions that a person made are used as examples');
+    repos.decisions.update(id, { isExample: use });
+    return view(mustGet(id));
+  }
+
+  // ---------- Rules ----------
+  /** Runs inside the caller's transaction. Rules with the same scope and some of the same amounts make way. */
+  function saveRule(rule, actor) {
+    if (!isLead(actor)) throw forbidden('Only a team lead can change rules');
+    const problem = ruleProblem(rule);
+    if (problem) throw badRequest(problem, 'rule');
+    if (rule.propertyId && !repos.properties.get(rule.propertyId)) throw badRequest('That property does not exist', 'propertyId');
+    const nowIso = clock.now().toISOString();
+    for (const old of replacedBy(repos.rules.live(), rule)) repos.rules.update(old.id, { removedAt: nowIso, removedBy: actor.id });
+    return repos.rules.insert({ ...rule, createdBy: actor.id, createdAt: nowIso });
+  }
+  const addRule = (rule, actor) => toRule(repos.rules.get(tx(db, () => saveRule(rule, actor))));
+
+  function removeRule(id, actor) {
+    if (!isLead(actor)) throw forbidden('Only a team lead can change rules');
+    const r = repos.rules.get(id);
+    if (!r || r.removedAt) throw notFound('That rule was already removed');
+    repos.rules.update(id, { removedAt: clock.now().toISOString(), removedBy: actor.id });
+  }
+  const rules = () => ({ rules: repos.rules.live().map(toRule), removed: repos.rules.removed().map(toRule) });
+
+  return { list, countFor, forRequest, ask, answer, withdraw, setExample, rules, addRule, removeRule };
+}

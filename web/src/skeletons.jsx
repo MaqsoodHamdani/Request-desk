@@ -22,9 +22,10 @@ export const DashboardSkeleton = () => (
     <Heading />
     <div className="card flush numbers">{times(4, (i) => <div key={i}><Bone w={70} /><Bone w={44} h={30} /><Bone w="80%" /></div>)}</div>
     <div className="grid">
-      <div className="card span8 bones tall"><Bone w={150} h={16} /><Bone w="80%" h={22} /><Bone w="55%" /><Bone w="60%" /><Bone w="40%" /><Bone w={220} h={38} r={10} /></div>
+      <Panel className="span8" rows={5} />
       <div className="card span4 bones tall"><Bone w={100} h={16} /><Bone w={150} h={24} /><span className="fill"><Bone h="100%" r={10} /></span></div>
-      <Panel className="span8" rows={5} /><Panel className="span4" rows={5} />
+      <div className="card span8 bones tall"><Bone w={150} h={16} /><Bone w="80%" h={22} /><Bone w="55%" /><Bone w="60%" /><Bone w="40%" /><Bone w={220} h={38} r={10} /></div>
+      <Panel className="span4" rows={5} />
     </div>
   </Loading>
 );
@@ -48,6 +49,6 @@ export const RequestSkeleton = ({ what = 'request' }) => (
 export const ChoicesSkeleton = ({ n }) => <div className="samples skeleton">{times(n, (i) => <Bone key={i} h={58} r={10} />)}</div>;
 /** The page that is about to appear, before the app knows the time or who is using it. */
 export const PageSkeleton = ({ page }) => (
-  page === 'dashboard' ? <DashboardSkeleton /> : ['requests', 'properties', 'vendors'].includes(page) ? <RequestsSkeleton what={page} />
+  page === 'dashboard' ? <DashboardSkeleton /> : ['requests', 'decisions', 'properties', 'vendors'].includes(page) ? <RequestsSkeleton what={page} />
     : ['request', 'property', 'vendor'].includes(page) ? <RequestSkeleton what={page} />
-    : <ListSkeleton what="page" bubbles={page === 'alerts' ? 4 : 0} />);
+    : <ListSkeleton what="page" bubbles={page === 'alerts' ? 6 : 0} />);

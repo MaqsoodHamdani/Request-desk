@@ -18,7 +18,7 @@ export function toItem(r, now) {
   const open = r.status !== 'closed';
   // A limit that has passed, the same ones that raise alerts. Otherwise the next one that matters: starting, then finishing.
   const all = limits({ ...r, country: r.propertyCountry });
-  const due = all.find((l) => isPast(l.dueAt, now)) ?? all.find((l) => l.type !== 'on_hold') ?? null;
+  const due = all.find((l) => isPast(l.dueAt, now)) ?? all.find((l) => !['on_hold', 'decision'].includes(l.type)) ?? null;
   const wp = open ? waitingPoints(r.receivedAt, now) : 0;
   const wait = open ? waitingReason(r.receivedAt, now) : null;
   return {
@@ -28,6 +28,9 @@ export function toItem(r, now) {
     levelSource: r.levelSource,
     levelReason: r.levelReason,
     safetyHazard: r.safetyHazard,
+    needsCheck: open ? r.needsCheck : null,
+    aiConfidence: r.aiConfidence,
+    checkedBy: r.checkedBy ? { id: r.checkedBy, name: r.checkedByName } : null,
     category: r.category,
     categoryLabel: CATEGORIES[r.category]?.label ?? r.category,
     categorySource: r.categorySource,
@@ -38,6 +41,7 @@ export function toItem(r, now) {
     status: r.status,
     holdReason: r.holdReason,
     heldAt: r.heldAt,
+    waitingDecision: Boolean(r.decisionAskedAt),
     // A finished original is no longer a useful place to merge into.
     duplicateOf: open && r.duplicateOf && r.duplicateOfStatus !== 'closed' ? r.duplicateOf : null,
     mergedInto: r.mergedInto,
@@ -64,11 +68,16 @@ const moreOf = (r) => searchable([
   ['Category', CATEGORIES[r.category]?.label], ['Message', r.rawText], ['How it was fixed', r.resolutionNote],
 ]);
 
-export function makeRequests({ db, repos, triage, outbox, clock, properties, notes }) {
+export function makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions }) {
   function mustGet(id) {
     const r = repos.requests.get(id);
     if (!r) throw notFound('That request does not exist');
     return r;
+  }
+
+  /** Finishing, merging, or changing what the rules look at would leave the question behind. */
+  function notWhileDeciding(r, what) {
+    if (r.decisionAskedAt) throw conflict(`This request waits for a decision. Answer or withdraw it before ${what}`);
   }
 
   /** @param {{status?: 'open'|'closed'|'all', assignee?: string, overdue?: boolean}} filters */
@@ -130,6 +139,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       contractor: r.contractorId ? { id: r.contractorId, name: r.contractorName } : null,
       resolutionNote: r.resolutionNote,
       knowledge: properties.forRequest(r),
+      ...decisions.forRequest(r),
       activity: repos.activity.listForRequest(id).map((a) => ({
         id: a.id, type: a.type, fromValue: a.fromValue, toValue: a.toValue, reason: a.reason, createdAt: a.createdAt,
         actor: a.actorId ? { id: a.actorId, name: a.actorName } : null,
@@ -228,6 +238,10 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     }
 
     if (!Object.keys(changes).length) return get(id);
+    // Someone who starts the work or sets the category has read the message.
+    if (changes.status === 'in_progress' || changes.category) changes.needsCheck = null;
+    if ('propertyId' in changes) notWhileDeciding(r, 'changing the property');
+    if ('category' in changes) notWhileDeciding(r, 'changing the category');
 
     if (rerank) {
       const t = triage.rank({
@@ -238,6 +252,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       changes.reasons = t.reasons;
       if (r.levelSource === 'score' && t.level !== r.level) {
         changes.level = t.level;
+        changes.checkedBy = null;
         log.push({ type: 'level_changed', fromValue: r.level, toValue: t.level, reason: `Re-ranked: base score ${t.baseScore}` });
       }
     }
@@ -259,11 +274,23 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     if (level === r.level) throw badRequest(`This request is already ${LEVEL_LABEL[level]}`, 'level');
     const nowIso = clock.now().toISOString();
     tx(db, () => {
-      repos.requests.update(id, { level, levelSource: 'staff', levelReason: reason });
+      repos.requests.update(id, { level, levelSource: 'staff', levelReason: reason, needsCheck: null, checkedBy: actor.id });
       repos.activity.insert({
         requestId: id, actorId: actor.id, type: 'level_changed',
         fromValue: r.level, toValue: level, reason, createdAt: nowIso,
       });
+    });
+    return get(id);
+  }
+
+  /** Staff read an unsure message and agree with its priority. */
+  function confirmLevel(id, actor) {
+    const r = mustGet(id);
+    if (r.status === 'closed') throw conflict('This request is closed and can no longer be changed');
+    if (!r.needsCheck) throw conflict('This priority was already checked');
+    tx(db, () => {
+      repos.requests.update(id, { needsCheck: null, checkedBy: actor.id });
+      repos.activity.insert({ requestId: id, actorId: actor.id, type: 'level_checked', toValue: r.level, createdAt: clock.now().toISOString() });
     });
     return get(id);
   }
@@ -273,19 +300,20 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     const dup = mustGet(id);
     if (dup.status === 'closed') throw conflict('This request is closed and can no longer be changed');
     if (!dup.duplicateOf) throw badRequest('This request is not marked as a possible duplicate');
+    notWhileDeciding(dup, 'merging');
     const original = mustGet(dup.duplicateOf);
     if (original.status === 'closed') throw conflict(`Request #${original.id} is already done, so this one stays open on its own`);
 
     const nowIso = clock.now().toISOString();
     const raise = LEVELS.indexOf(dup.level) < LEVELS.indexOf(original.level);
     tx(db, () => {
-      repos.requests.repoint(dup.id, original.id);
-      repos.requests.update(dup.id, { status: 'closed', closedAt: nowIso, mergedInto: original.id, duplicateOf: null, holdReason: null, heldAt: null });
+      repos.requests.repoint(dup.id, original.id, nowIso);
+      repos.requests.update(dup.id, { status: 'closed', closedAt: nowIso, mergedInto: original.id, mergedAt: nowIso, duplicateOf: null, holdReason: null, heldAt: null });
       repos.activity.insert({ requestId: dup.id, actorId: actor.id, type: 'merged', toValue: String(original.id), createdAt: nowIso });
       repos.activity.insert({ requestId: original.id, actorId: actor.id, type: 'merged', fromValue: String(dup.id), createdAt: nowIso });
       if (raise) {
         repos.requests.update(original.id, {
-          level: dup.level, levelSource: dup.levelSource, safetyHazard: dup.safetyHazard ?? original.safetyHazard,
+          level: dup.level, levelSource: dup.levelSource, aiConfidence: dup.aiConfidence, checkedBy: dup.checkedBy, safetyHazard: dup.safetyHazard ?? original.safetyHazard,
           levelReason: `Raised by a second report (#${dup.id}): ${dup.levelReason ?? dup.reasons[0].text}`,
         });
         repos.activity.insert({
@@ -323,6 +351,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
   function close(id, { note, replies = {}, learned = null }, actor) {
     const r = mustGet(id);
     if (r.status === 'closed') throw conflict('This request is already closed');
+    notWhileDeciding(r, 'marking it as done');
     const subject = learned && learnedAbout(r, learned.type);
     const toSend = replyDrafts(r).map((d) => ({ ...d, text: replies[d.requestId] ?? d.text }));
     const nowIso = clock.now().toISOString();
@@ -356,5 +385,5 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     return get(id);
   }
 
-  return { list, get, update, changeLevel, merge, notDuplicate, close };
+  return { list, get, update, changeLevel, confirmLevel, merge, notDuplicate, close };
 }
