@@ -55,6 +55,8 @@ export function makeAlerts({ db, repos, outbox, clock }) {
         if (due.has(key)) due.delete(key); // already raised
         else repos.alerts.clear(a.id, nowIso);
       }
+      // Cleared by hand: stays away, until another limit passes (a new priority, a new hold).
+      for (const a of repos.alerts.clearedByHand()) if (due.get(`${a.requestId}:${a.type}`)?.dueAt === a.dueAt) due.delete(`${a.requestId}:${a.type}`);
       for (const { request, type, dueAt } of due.values()) {
         repos.alerts.insert({ requestId: request.id, type, dueAt, createdAt: nowIso });
         if (notify) outbox.toReviewer({ requestId: request.id, kind: 'alert', ...alertEmail(request, type, waiting.get(request.id)) });
@@ -66,7 +68,7 @@ export function makeAlerts({ db, repos, outbox, clock }) {
     const view = (a) => {
       const r = repos.requests.get(a.requestId);
       return {
-        id: a.id, type: a.type, label: ALERT_LABEL[a.type], dueAt: a.dueAt, createdAt: a.createdAt, clearedAt: a.clearedAt,
+        id: a.id, type: a.type, label: ALERT_LABEL[a.type], dueAt: a.dueAt, createdAt: a.createdAt, clearedAt: a.clearedAt, clearedBy: a.clearedByName ?? null,
         request: {
           id: r.id, summary: r.summary, level: r.level, status: r.status, holdReason: r.holdReason,
           property: r.propertyId ? { ref: r.propertyRef, address: r.propertyAddress } : null,
@@ -78,5 +80,13 @@ export function makeAlerts({ db, repos, outbox, clock }) {
     return { open: repos.alerts.open().map(view).sort(byPriority), cleared: repos.alerts.cleared(20).map(view) };
   }
 
-  return { check, list, openCount: () => repos.alerts.open().length };
+  /** Staff have seen these. The requests themselves stay as late as they were. */
+  function clear(ids, actor) {
+    const now = clock.now().toISOString();
+    const wanted = repos.alerts.open().filter((a) => ids.includes(a.id));
+    tx(db, () => wanted.forEach((a) => repos.alerts.clear(a.id, now, actor.id)));
+    return { cleared: wanted.length };
+  }
+
+  return { check, clear, list, openCount: () => repos.alerts.open().length };
 }

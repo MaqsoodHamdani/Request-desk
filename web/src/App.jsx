@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Refresh, api, getStaffId, setStaffId, useData } from './api.js';
 import { duration, longDay, time } from './format.js';
-import { Avatar, Icon } from './ui.jsx';
+import { AskFirst, Avatar, Icon, askFirst } from './ui.jsx';
 import { Dashboard } from './Dashboard.jsx';
 import { Requests } from './Requests.jsx';
 import { RequestPage } from './RequestPage.jsx';
@@ -47,8 +47,25 @@ export function App() {
   const refresh = useCallback(() => setTick((t) => t + 1), []);
   const value = useMemo(() => ({ tick, refresh }), [tick, refresh]);
   useEffect(() => {
-    const timer = setInterval(() => { if (!document.hidden) refresh(); }, 4000);
-    return () => clearInterval(timer);
+    // Every second: did anything change, in this tab, another one or from outside? Then read everything again.
+    let seen = null, asking = false;
+    const look = async () => {
+      if (asking) return;
+      asking = true;
+      const now = await api('GET', '/changes').catch(() => null);
+      asking = false;
+      if (!now) return;
+      // The app was restarted with a new version: this page is the old one. Wait while someone is writing.
+      if (seen && now.build !== seen.build && !document.querySelector('dialog[open], textarea')) { location.reload(); return; }
+      if (seen && now.rev !== seen.rev) refresh();
+      seen = { rev: now.rev, build: seen?.build ?? now.build };
+    };
+    const onShow = () => { if (!document.hidden) refresh(); };
+    const changes = setInterval(look, 1000);
+    const clock = setInterval(onShow, 10_000); // times and limits move on even when nothing changes
+    document.addEventListener('visibilitychange', onShow);
+    look();
+    return () => { clearInterval(changes); clearInterval(clock); document.removeEventListener('visibilitychange', onShow); };
   }, [refresh]);
   return <Refresh.Provider value={value}><Shell refresh={refresh} /></Refresh.Provider>;
 }
@@ -92,8 +109,8 @@ function Shell({ refresh }) {
   }, [refresh]);
 
   const skip = (hours) => act('POST', '/demo/skip', { hours }, `Skipped ahead ${hours === 1 ? '1 hour' : '1 day'}. New alerts are in Alerts, their emails in Outbox.`);
-  const reset = () => {
-    if (confirm('Reset the demo? Everything you changed is replaced by the sample data.')) {
+  const reset = async () => {
+    if (await askFirst({ title: 'Reset the demo?', text: 'Everything you changed is replaced by the sample data.', button: 'Reset' })) {
       act('POST', '/demo/reset', {}, 'Sample data restored').then((ok) => { if (ok) location.hash = '#/'; });
     }
   };
@@ -149,8 +166,8 @@ function Shell({ refresh }) {
               {status.skippedMs > 0 && <b>{duration(status.skippedMs)} ahead</b>}
             </span>
           )}
-          <AlertsBell count={status?.openAlerts ?? 0} now={now} />
-          <button type="button" className="button primary" onClick={() => setDialog('new')}><Icon name="plus" size={15} />New request</button>
+          <AlertsBell count={status?.openAlerts ?? 0} now={now} act={act} />
+          <button type="button" className="button primary" onClick={() => setDialog('new')}><Icon name="plus" size={15} />Log a call or visit</button>
         </header>
         {error && <p className="offline" role="alert">{error.message}</p>}
         <main>
@@ -163,7 +180,7 @@ function Shell({ refresh }) {
               : route.page === 'property' ? <PropertyPage key={route.id} id={route.id} me={me} staff={staff} act={act} />
               : route.page === 'vendors' ? <Vendors filters={readVendorFilters(route.query)} />
               : route.page === 'vendor' ? <VendorPage key={route.id} id={route.id} act={act} />
-                : route.page === 'alerts' ? <Alerts now={now} filters={readAlertFilters(route.query)} requests={items} />
+                : route.page === 'alerts' ? <Alerts now={now} filters={readAlertFilters(route.query)} requests={items} act={act} />
                   : route.page === 'outbox' ? <Outbox now={now} status={status} q={new URLSearchParams(route.query).get('q') ?? ''} />
                     : <p>That page does not exist. <a href="#/">Go to the dashboard</a></p>
           )}
@@ -172,6 +189,7 @@ function Shell({ refresh }) {
 
       {dialog === 'new' && <NewRequest onClose={() => setDialog(null)} onSaved={(id) => { setDialog(null); refresh(); location.hash = `#/request/${id}`; }} />}
       {dialog === 'simulate' && <Simulate onClose={() => setDialog(null)} refresh={refresh} ai={status?.ai} />}
+      <AskFirst />
       <div className="toasts" role="status" aria-live="polite">{toast && <Toast toast={toast} />}</div>
     </div>
   );

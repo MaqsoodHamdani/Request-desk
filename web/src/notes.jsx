@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { date } from './format.js';
-import { Dialog, Field, Icon } from './ui.jsx';
+import { Dialog, Field, Icon, askFirst } from './ui.jsx';
 
 /** Who wrote a note and when is always visible: it tells the reader whom to ask. */
 export function NoteList({ notes, act, empty }) {
   if (!notes.length) return empty ? <p className="muted small none">{empty}</p> : null;
-  const remove = (n) => {
+  const remove = async (n) => {
     const everywhere = n.vendor ? ` It is about ${n.vendor.name}, so it goes for every property.` : '';
-    if (confirm(`Remove this note?\n\n${n.body}\n\nIt leaves the page but stays on record.${everywhere}`)) act('DELETE', `/notes/${n.id}`, undefined, 'Note removed');
+    if (await askFirst({ title: 'Remove this note?', quote: n.body, text: `It leaves the page but stays on record.${everywhere}`, button: 'Remove' })) act('DELETE', `/notes/${n.id}`, undefined, 'Note removed');
   };
   return (
     <ul className="notes">

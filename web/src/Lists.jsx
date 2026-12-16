@@ -7,7 +7,17 @@ import { FoundIn, Marked, SearchBox } from './SearchBox.jsx';
 import { ListSkeleton, RowsSkeleton } from './skeletons.jsx';
 import { Bubbles, Empty, Icon, Level, NotLoaded, Status, Tile } from './ui.jsx';
 
-export function Alerts({ now, filters, requests }) {
+/** Clears the alerts that are on the screen, not one that came in a moment ago. */
+function clearAlerts(list, act) {
+  const n = `${list.length} ${list.length === 1 ? 'alert' : 'alerts'}`;
+  act('POST', '/alerts/clear', { ids: list.map((a) => a.id) }, `${n} cleared`);
+}
+
+const Dismiss = ({ alert, act }) => (
+  <button type="button" className="button dismiss" aria-label={`Dismiss alert #${alert.request.id}, ${alert.label}`} onClick={() => act('POST', '/alerts/clear', { ids: [alert.id] }, 'Alert dismissed')}>Dismiss</button>
+);
+
+export function Alerts({ now, filters, requests, act }) {
   const { data, error } = useData('/alerts');
   if (!data) return error ? <NotLoaded error={error} /> : <ListSkeleton what="alerts" bubbles={6} />;
   const { type, q } = filters;
@@ -18,19 +28,20 @@ export function Alerts({ now, filters, requests }) {
   const why = (a) => <FoundIn row={alertRow(a, requests?.find((r) => r.id === a.request.id))} query={query} />;
   return (
     <>
-      <div><h1>Alerts</h1><p className="lead">Requests that passed a time limit. An alert clears itself when the request moves on.</p></div>
+      <div><h1>Alerts</h1><p className="lead">Requests that passed a time limit. An alert clears itself when the request moves on, or you can clear it here.</p></div>
       <div className="filters" role="group" aria-label="Filter alerts">
         <Bubbles current={type} options={Object.entries(ALERTS).map(([key, label]) => ({ key, label, count: ofType(found, key).length, href: alertLink({ type: key, q }) }))} />
         <div className="filter-end"><SearchBox label="Search alerts" placeholder="Name, phone, address or #12" hint="Tenant, phone number, address, vendor, assignee or request number" value={q} count={open.length + cleared.length} onChange={(v) => location.replace(alertLink({ type, q: v }))} /></div>
       </div>
       <section className="card flush">
-        <div className="card-head"><h2>Open alerts <span className="n muted">{open.length}</span></h2></div>
+        <div className="card-head"><h2>Open alerts <span className="n muted">{open.length}</span></h2>
+          {open.length > 0 && <button type="button" className="button push" onClick={() => clearAlerts(open, act)}><Icon name="check" size={15} />{open.length === data.open.length ? 'Clear all' : `Clear these ${open.length}`}</button>}</div>
         {open.length ? (
           <ul className="rows">{open.map((a) => (
             <li key={a.id}>
               <span className="row-icon late"><Icon name="bell" size={18} /></span>
               <span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {mark(a.request.summary)}</a><span className="muted small">{mark(a.label)}, {duration(new Date(now) - new Date(a.dueAt))} past the limit. {a.request.assignee ? <>Assigned to {mark(a.request.assignee.name)}.</> : 'Nobody is assigned.'} {why(a)}</span></span>
-              <span className="row-side"><Level level={a.request.level} /><Status request={a.request} /><span className="row-ref"><Tile property={a.request.property} />{a.request.property ? mark(a.request.property.ref) : 'No property'}</span></span>
+              <span className="row-side"><Level level={a.request.level} /><Status request={a.request} /><span className="row-ref"><Tile property={a.request.property} />{a.request.property ? mark(a.request.property.ref) : 'No property'}</span><Dismiss alert={a} act={act} /></span>
             </li>
           ))}</ul>
         ) : found.length ? <Empty title="No matches">No open alerts of this kind{q.trim() && ' match'}. <a className="link" href={alertLink({ q })}>Look in all alerts</a></Empty>
@@ -40,7 +51,7 @@ export function Alerts({ now, filters, requests }) {
         <section className="card flush">
           <div className="card-head"><h2>Cleared</h2><span className="muted small">Latest 20</span></div>
           <ul className="rows">{cleared.map((a) => (
-            <li key={a.id}><span className="row-icon"><Icon name="check" size={18} /></span><span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {mark(a.request.summary)}</a><span className="muted small">{mark(a.label)}, cleared {when(a.clearedAt, now)}. {why(a)}</span></span></li>
+            <li key={a.id}><span className="row-icon"><Icon name="check" size={18} /></span><span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {mark(a.request.summary)}</a><span className="muted small">{mark(a.label)}, cleared {a.clearedBy && `by ${a.clearedBy}, `}{when(a.clearedAt, now)}. {why(a)}</span></span></li>
           ))}</ul>
         </section>
       )}
@@ -49,7 +60,7 @@ export function Alerts({ now, filters, requests }) {
 }
 
 /** The bell in the header. The browser's own popover closes it on Escape or a click outside. */
-export function AlertsBell({ count, now }) {
+export function AlertsBell({ count, now, act }) {
   const bell = useRef(null), panel = useRef(null);
   const [open, setOpen] = useState(false);
   const { data } = useData(open ? '/alerts' : null);
@@ -73,10 +84,10 @@ export function AlertsBell({ count, now }) {
             <li key={a.id}><a href={`#/request/${a.request.id}`} onClick={close}>
               <span><span className="el strong">#{a.request.id} {a.request.summary}</span><span className="el muted small">{a.label}, {duration(new Date(now) - new Date(a.dueAt))} past the limit</span></span>
               <Level level={a.request.level} />
-            </a></li>
+            </a><Dismiss alert={a} act={act} /></li>
           ))}</ul>
         ) : <Empty title="Nothing is late">New alerts appear here.</Empty>}
-        <div className="bell-foot"><a className="button" href="#/alerts" onClick={close}>View all alerts</a></div>
+        <div className="bell-foot">{recent?.length > 0 && <button type="button" className="button" onClick={() => clearAlerts(data.open, act)}>Clear all</button>}<a className="button" href="#/alerts" onClick={close}>View all alerts</a></div>
       </div>
     </>
   );

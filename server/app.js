@@ -107,6 +107,10 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
 
   on('GET', '/api/health', () => ({ ok: true }));
 
+  /** Small enough to ask every second: open pages read everything again when `rev` changes, and reload when `build` does. */
+  let rev = 0;
+  on('GET', '/api/changes', () => ({ rev, build: statSync(join(DIST, 'index.html'), { throwIfNoEntry: false })?.mtimeMs ?? null }));
+
   on('GET', '/api/status', ({ staff }) => ({
     now: clock.now().toISOString(),
     skippedMs: clock.offset(),
@@ -129,6 +133,10 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   }));
 
   on('GET', '/api/alerts', () => alerts.list());
+  on('POST', '/api/alerts/clear', ({ body, staff }) => {
+    if (!Array.isArray(body.ids)) throw badRequest('Send the alerts to clear', 'ids');
+    return alerts.clear(body.ids, staff);
+  }, { write: true });
   on('GET', '/api/outbox', () => outbox.list());
   on('GET', '/api/activity', () => repos.activity.recent(30));
 
@@ -151,13 +159,14 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   on('GET', '/api/requests/:id', ({ params }) => requests.get(reqId(params)));
 
   on('PATCH', '/api/requests/:id', ({ params, body, staff }) => {
-    const allowed = ['status', 'holdReason', 'assigneeId', 'contractorId', 'propertyId', 'tenantId', 'category'];
+    const allowed = ['status', 'holdReason', 'assigneeId', 'contractorId', 'propertyId', 'tenantId', 'category', 'rememberSender'];
     const patch = {};
     for (const k of allowed) if (k in body) patch[k] = body[k];
     if (!Object.keys(patch).length) throw badRequest(`Send at least one of: ${allowed.join(', ')}`);
     if ('status' in patch) oneOf(patch.status, STATUSES, 'status', 'Status');
     if ('holdReason' in patch) oneOf(patch.holdReason, HOLD_REASONS, 'holdReason', 'Hold reason');
     if ('category' in patch && !isCategory(patch.category)) throw badRequest('That category does not exist', 'category');
+    if ('rememberSender' in patch) oneOf(patch.rememberSender, [true, false], 'rememberSender');
     for (const k of ['assigneeId', 'contractorId', 'propertyId', 'tenantId']) if (k in patch) id(patch[k], k);
     return requests.update(reqId(params), patch, staff);
   }, { write: true });
@@ -275,7 +284,8 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   async function readBody(req) {
     let size = 0;
     const chunks = [];
-    for await (const c of req) {
+    // destroyOnReturn: stopping early must not cut the connection before the answer is sent.
+    for await (const c of req.iterator({ destroyOnReturn: false })) {
       size += c.length;
       if (size > MAX_BODY) throw badRequest('Request body is too large');
       chunks.push(c);
@@ -304,7 +314,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
 
   const send = (res, status, body) => {
     if (body === undefined) { res.writeHead(status === 200 ? 204 : status).end(); return; }
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body));
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
   };
 
   /** The built React app. */
@@ -327,8 +337,12 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   }
 
   async function handle(req, res) {
-    const url = new URL(req.url, 'http://localhost');
     try {
+      let url;
+      try {
+        url = new URL(req.url, 'http://localhost');
+        decodeURIComponent(url.pathname);
+      } catch { throw badRequest('That address is not valid'); }
       if (!url.pathname.startsWith('/api/')) {
         servePage(req, res, url.pathname);
         return;
@@ -341,12 +355,14 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
       const { raw, body } = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : { raw: '', body: {} };
       const out = await route.handler({ params, query: url.searchParams, body, rawBody: raw, staff, req });
       if (req.method !== 'GET') {
+        rev++;
         const sending = tick();
         if (mail.name === 'simulated') await sending; // a real mail server may be slow: don't make people wait
       }
       if (out && typeof out === 'object' && 'status' in out && 'body' in out) send(res, out.status, out.body);
       else send(res, 200, out);
     } catch (err) {
+      if (!req.complete) res.setHeader('connection', 'close'); // the rest of the body was not read
       if (err instanceof AppError) {
         send(res, err.status, { error: { code: err.code, message: err.message, ...(err.field && { field: err.field }) } });
       } else {

@@ -57,10 +57,44 @@ describe('what a webhook can receive', () => {
   });
 
   test('a very long message is kept, shortened', async () => {
-    const r = await app.inbound({ from: '+351 900 000 002', text: `Water leak ${'a'.repeat(9000)}` });
+    const r = await app.inbound({ from: '+351 900 000 002', text: `Water leak ${'a'.repeat(30_000)}` });
     const d = await app.detail(r.body.requestId);
-    assert.ok(d.rawText.length <= 4000 && d.rawText.endsWith('[message shortened]'));
+    assert.ok(d.rawText.length <= 20_000 && d.rawText.endsWith('[message shortened]'));
     assert.equal(d.category, 'water_leak');
+  });
+
+  test('a danger at the end of a long email is still found', async () => {
+    const r = await app.inbound({ channel: 'email', from: 'a@example.com', text: `${'Hello, I hope you are well. '.repeat(300)} There is a smell of gas` });
+    assert.equal((await app.detail(r.body.requestId)).level, 'emergency');
+  });
+
+  test('a photo without text becomes a request that someone must check, next to what the person already reported', async () => {
+    const from = '+34 611 110 298';
+    const first = await app.inbound({ from, text: 'The oven is broken' });
+    const photo = await app.detail((await app.inbound({ from, type: 'image', text: '' })).body.requestId);
+    assert.match(photo.summary, /^Photo without text/);
+    assert.ok(photo.needsCheck);
+    assert.equal(photo.duplicateOf, first.body.requestId);
+  });
+
+  test('the words with a photo are ranked', async () => {
+    const d = await app.detail((await app.inbound({ from: '+351 900 000 003', type: 'image', text: 'Smell of gas here' })).body.requestId);
+    assert.deepEqual([d.level, d.needsCheck], ['emergency', null]);
+  });
+
+  test('an email sender with a name is still matched to the tenant', async () => {
+    const d = await app.detail((await app.inbound({ channel: 'email', from: 'Elena <elena.gomez@example.com>', text: 'The oven does not work' })).body.requestId);
+    assert.equal(d.tenant.fullName, 'Elena Gómez');
+  });
+
+  test('"still not fixed" points to the request that was just finished', async () => {
+    const from = '+34 655 080 412';
+    const first = (await app.inbound({ from, text: 'The washing machine is broken' })).body.requestId;
+    await post(app, `/api/requests/${first}/close`, { note: 'New hose' });
+    const again = await app.detail((await app.inbound({ from, text: 'It is still not fixed' })).body.requestId);
+    assert.equal(again.closedBefore.id, first);
+    const other = await app.detail((await app.inbound({ from, text: 'There are ants in the kitchen' })).body.requestId);
+    assert.equal(other.closedBefore, null);
   });
 });
 
@@ -247,6 +281,28 @@ describe('alerts', () => {
     assert.deepEqual(open.map((a) => `${a.request.property.ref} ${a.type}`).sort(),
       ['LIS-030 on_hold', 'MAD-002 not_started', 'MAD-024 on_hold', 'OPO-031 not_started', 'VAL-004 decision', 'VAL-004 on_hold']);
     assert.deepEqual(await outbox(app), []);
+  });
+
+  test('alerts cleared by hand stay cleared, until another limit passes', async () => {
+    const { open } = await alerts(app);
+    const r = await post(app, '/api/alerts/clear', { ids: open.map((a) => a.id) }, JAVIER);
+    assert.equal(r.body.cleared, open.length);
+    await post(app, '/api/demo/skip', { hours: 1 }); // checks the limits again
+    const after = await alerts(app);
+    assert.deepEqual(after.open.filter((a) => open.some((o) => o.request.id === a.request.id && o.type === a.type)), []);
+    assert.equal(after.cleared[0].clearedBy, 'Javier Ruiz');
+    const late = open.find((a) => a.type === 'not_started').request;
+    assert.ok((await app.queue('?overdue=1')).items.some((i) => i.id === late.id)); // the request itself is still late
+    await post(app, `/api/requests/${late.id}/level`, { level: 'emergency', reason: 'Getting worse' });
+    assert.ok((await alerts(app)).open.some((a) => a.request.id === late.id && a.type === 'not_started'));
+  });
+
+  test('only the alerts that were sent are cleared', async () => {
+    const { open } = await alerts(app);
+    await post(app, '/api/alerts/clear', { ids: [open[0].id, 9999] });
+    assert.equal((await alerts(app)).open.length, open.length - 1);
+    assert.equal((await post(app, '/api/alerts/clear', {})).status, 400);
+    assert.equal((await post(app, '/api/alerts/clear', { ids: [] }, null)).status, 401);
   });
 
   test('an emergency nobody starts raises one alert and one email, however often we check', async () => {

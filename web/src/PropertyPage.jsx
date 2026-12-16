@@ -4,7 +4,7 @@ import { filterLog, propertyLink } from './filters.js';
 import { LANGUAGE, contact, date, logText, mayMove, plural } from './format.js';
 import { AddNote, NoteList } from './notes.jsx';
 import { RequestSkeleton } from './skeletons.jsx';
-import { Dialog, Empty, Field, FilterSelect, Icon, Level, Status } from './ui.jsx';
+import { Dialog, Empty, Field, FilterSelect, Icon, Level, Status, askFirst } from './ui.jsx';
 
 const FACTS = { accessInfo: 'Access', shutoffInfo: 'Shut-offs', heatingInfo: 'Heating' };
 
@@ -33,8 +33,8 @@ export function PropertyPage({ id, me, staff, act }) {
       </label>
     );
   };
-  const detach = (v) => {
-    if (confirm(`Detach ${v.name} from ${p.ref}? Past jobs stay in the log.`)) act('DELETE', `${path}/vendors/${v.id}`, undefined, 'Vendor detached');
+  const detach = async (v) => {
+    if (await askFirst({ title: `Detach ${v.name} from ${p.ref}?`, text: 'Past jobs stay in the log.', button: 'Detach' })) act('DELETE', `${path}/vendors/${v.id}`, undefined, 'Vendor detached');
   };
   const others = vendors?.filter((v) => !p.vendors.some((x) => x.id === v.id)) ?? [];
   const choices = [

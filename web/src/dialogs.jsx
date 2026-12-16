@@ -30,7 +30,7 @@ export function NewRequest({ onClose, onSaved }) {
   };
 
   return (
-    <Dialog title="New request" subtitle="For a request that came in by phone or in person. It is ranked when you save." onClose={onClose} onSubmit={save} footer={<Footer onClose={onClose} busy={busy}>{busy ? 'Ranking…' : 'Save request'}</Footer>}>
+    <Dialog title="Log a call or visit" subtitle="For a request that didn't come as a message. It is ranked when you save." onClose={onClose} onSubmit={save} footer={<Footer onClose={onClose} busy={busy}>{busy ? 'Ranking…' : 'Save request'}</Footer>}>
       <Field label="What is the problem?" error={error?.field === 'text' && error.message}>
         <textarea rows="4" autoFocus value={form.text} onChange={(e) => set({ text: e.target.value })} placeholder="For example: water dripping under the kitchen sink" />
       </Field>
@@ -76,7 +76,7 @@ export function Simulate({ onClose, refresh, ai }) {
   }
   function send() {
     const m = picked === 'own' ? { ...own, from: own.from || UNKNOWN[own.channel], text: own.text.trim() } : samples?.find((s) => s.id === picked);
-    if (!m?.text) { setError('Write a message first.'); return; }
+    if (!m?.text && !m?.type) { setError('Write a message first.'); return; }
     deliver(m.channel, buildPayload({ ...m, id: newMessageId(m.channel) }));
   }
 
@@ -99,11 +99,11 @@ export function Simulate({ onClose, refresh, ai }) {
       )}
       <fieldset className="samples">
         <legend className="sr">Message</legend>
-        {!samples && <ChoicesSkeleton n={8} />}
+        {!samples && <ChoicesSkeleton n={11} />}
         {samples?.map((s) => (
           <label key={s.id} className="choice">
             <input type="radio" name="sample" checked={picked === s.id} onChange={() => setPicked(s.id)} />
-            <span><span className="el strong" title={s.text}>{s.text}</span><span className="el muted small">{CHANNEL_LABEL[s.channel]}, {property(s.from)}</span></span>
+            <span><span className="el strong" title={s.title ?? s.text}>{s.title ?? s.text}</span><span className="el muted small">{CHANNEL_LABEL[s.channel]}, {property(s.from)}</span></span>
             <span className="tag">{s.label}</span>
           </label>
         ))}
@@ -124,6 +124,30 @@ export function Simulate({ onClose, refresh, ai }) {
         </div>
       )}
       {error && <Problem>{error}</Problem>}
+    </Dialog>
+  );
+}
+
+/** Link a request to a property, or correct it. @param start the property suggested from the message, if any */
+export function PickProperty({ r, start, properties, onClose, act }) {
+  const [propertyId, setPropertyId] = useState(String(start ?? r.property?.id ?? ''));
+  const [remember, setRemember] = useState(!r.property || Boolean(r.rememberedFor));
+  const [tried, setTried] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setTried(true);
+    if (!propertyId) return;
+    setBusy(true);
+    if (await act('PATCH', `/requests/${r.id}`, { propertyId: Number(propertyId), ...(r.canRemember && { rememberSender: remember }) }, 'Property saved')) onClose();
+    else setBusy(false);
+  }
+  return (
+    <Dialog title={r.property ? 'Change property' : 'Link a property'} subtitle={`#${r.id}, ${r.summary}`} onClose={onClose} onSubmit={save} footer={<Footer onClose={onClose} busy={busy}>Save</Footer>}>
+      <Field label="Property" error={tried && !propertyId && 'Choose a property.'}>
+        <select autoFocus value={propertyId} onChange={(e) => setPropertyId(e.target.value)}><option value="" disabled>Choose a property</option>{properties.map((p) => <option key={p.id} value={p.id}>{p.ref}, {p.address}</option>)}</select>
+      </Field>
+      {r.tenant && Number(propertyId) !== r.property?.id && <p className="muted small">{r.tenant.fullName} doesn't live there, so the tenant is taken off this request.</p>}
+      {r.canRemember && <label className="check"><input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} /><span><span className="strong">Remember {showContact(r.sender)} for next time</span><span className="muted small block">New messages from this sender go straight to this property.</span></span></label>}
     </Dialog>
   );
 }

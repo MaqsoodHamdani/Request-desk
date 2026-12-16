@@ -139,6 +139,12 @@ CREATE TABLE IF NOT EXISTS decisions (
 );
 
 -- What happened to a request, or to a property itself. For a property, `reason` says what changed.
+-- Numbers and emails that are not in the tenant list, linked to a property by staff.
+CREATE TABLE IF NOT EXISTS known_senders (
+  contact     TEXT PRIMARY KEY,
+  property_id INTEGER NOT NULL REFERENCES properties(id)
+);
+
 CREATE TABLE IF NOT EXISTS activity (
   id          INTEGER PRIMARY KEY,
   request_id  INTEGER REFERENCES requests(id),
@@ -163,7 +169,8 @@ CREATE TABLE IF NOT EXISTS alerts (
   type       TEXT NOT NULL CHECK (type IN ('check', 'not_started', 'on_hold', 'decision', 'not_finished')),
   due_at     TEXT NOT NULL,
   created_at TEXT NOT NULL,
-  cleared_at TEXT
+  cleared_at TEXT,
+  cleared_by INTEGER REFERENCES staff(id) -- set when someone cleared it by hand: it is not raised again for the same limit
 );
 
 -- Every outgoing message: replies to tenants, and emails to the reviewer.

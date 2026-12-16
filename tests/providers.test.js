@@ -34,7 +34,7 @@ describe('AI contract', () => {
   }
 
   test('the mock knows every sample message', async () => {
-    for (const m of SAMPLE_MESSAGES) {
+    for (const m of SAMPLE_MESSAGES.filter((s) => s.text)) {
       const out = await makeMockLlm().analyse({ text: m.text, ...ask });
       assert.ok(CATEGORY_KEYS.includes(out.category) && LEVELS.includes(out.level), m.id);
     }
@@ -102,12 +102,16 @@ describe('channel contract', () => {
     }
   }
 
-  test('whatsapp: photos and delivery updates are ignored, several messages are all read', () => {
+  test('whatsapp: a photo is reported, reactions and delivery updates are ignored, several messages are all read', () => {
     const wrap = (value) => ({ object: 'whatsapp_business_account', entry: [{ changes: [{ value }] }] });
-    assert.deepEqual(channels.whatsapp.parseInbound(wrap({ messages: [{ from: '1', id: 'p', type: 'image', image: {} }] })), []);
+    assert.deepEqual(channels.whatsapp.parseInbound(wrap({ messages: [{ from: '1', id: 'p', type: 'image', image: {} }] })),
+      [{ channel: 'whatsapp', from: '+1', text: 'Photo without text. Open WhatsApp to see it.', externalId: 'p', unread: true }]);
+    assert.deepEqual(channels.whatsapp.parseInbound(wrap({ messages: [{ from: '1', id: 'r', type: 'reaction', reaction: { emoji: 'x' } }] })), []);
     assert.deepEqual(channels.whatsapp.parseInbound(wrap({ statuses: [{ id: 'x', status: 'read' }] })), []);
     const text = (id) => ({ from: '351', id, type: 'text', text: { body: id } });
     assert.deepEqual(channels.whatsapp.parseInbound(wrap({ messages: [text('a'), text('b')] })).map((m) => m.externalId), ['a', 'b']);
+    // A broken one doesn't take the good one with it.
+    assert.deepEqual(channels.whatsapp.parseInbound(wrap({ messages: [{ ...text('a'), from: undefined }, text('b')] })).map((m) => m.externalId), ['b']);
   });
 
   test('email: the subject is part of the message', () => {
@@ -118,7 +122,7 @@ describe('channel contract', () => {
     const app = await startApp();
     try {
       const repos = makeRepos(app.db);
-      for (const s of SAMPLE_MESSAGES) assert.equal(Boolean(repos.tenants.findByContact(s.from)), s.id !== 'unknown', s.id);
+      for (const s of SAMPLE_MESSAGES) assert.equal(Boolean(repos.tenants.findByContact(s.from)), !['unknown', 'address'].includes(s.id), s.id);
     } finally {
       await app.close();
     }

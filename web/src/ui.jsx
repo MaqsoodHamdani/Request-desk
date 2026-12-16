@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LEVEL_LABEL, countByLevel, initials, levelSentence, statusLabel } from './format.js';
 
 const PATHS = {
@@ -80,7 +80,7 @@ export function Field({ label, error, hint, children }) {
 }
 
 /** A native modal dialog: it traps focus and closes on Escape by itself. */
-export function Dialog({ title, subtitle, wide, onClose, footer, onSubmit, children }) {
+export function Dialog({ title, subtitle, wide, narrow, onClose, footer, onSubmit, children }) {
   const ref = useRef(null);
   useEffect(() => {
     const el = ref.current;
@@ -88,7 +88,7 @@ export function Dialog({ title, subtitle, wide, onClose, footer, onSubmit, child
     return () => el.close();
   }, []);
   return (
-    <dialog ref={ref} className={wide ? 'wide' : ''} aria-labelledby="dialog-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
+    <dialog ref={ref} className={wide ? 'wide' : narrow ? 'narrow' : ''} aria-labelledby="dialog-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <form onSubmit={(e) => { e.preventDefault(); onSubmit?.(); }}>
         <div className="dialog-head">
           <div><h2 id="dialog-title">{title}</h2>{subtitle && <p>{subtitle}</p>}</div>
@@ -98,5 +98,24 @@ export function Dialog({ title, subtitle, wide, onClose, footer, onSubmit, child
         <div className="dialog-foot">{footer}</div>
       </form>
     </dialog>
+  );
+}
+
+let show;
+/** Asks before something is removed. `await askFirst({ title, text, button })` is true when the person agrees. */
+export const askFirst = (question) => new Promise((answer) => { show({ ...question, answer }); });
+
+/** Shows the question. Sits once in the page, see App.jsx. */
+export function AskFirst() {
+  const [q, setQ] = useState(null);
+  useEffect(() => { show = setQ; }, []);
+  if (!q) return null;
+  const reply = (yes) => { setQ(null); q.answer(yes); };
+  return (
+    <Dialog narrow title={q.title} onClose={() => reply(false)} onSubmit={() => reply(true)}
+      footer={<><button type="button" className="button" onClick={() => reply(false)}>Cancel</button><button type="submit" className="button primary">{q.button}</button></>}>
+      {q.quote && <p className="quote">{q.quote}</p>}
+      <p>{q.text}</p>
+    </Dialog>
   );
 }

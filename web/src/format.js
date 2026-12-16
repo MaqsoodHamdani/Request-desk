@@ -80,7 +80,8 @@ export function activityText(a) {
     case 'status_changed': return `${status(a.toValue)}${a.reason ? `: ${HOLD_LABEL[a.reason] ?? a.reason}` : ''}${by}`;
     case 'assigned': return a.toValue && a.toValue === who ? `${who} took this request` : a.toValue ? `Assigned to ${a.toValue}${by}` : `Unassigned${by}`;
     case 'contractor_set': return a.toValue ? `Vendor set to ${a.toValue}${by}` : `Vendor removed${by}`;
-    case 'linked': return `${a.reason} ${a.toValue ? `set to ${a.toValue}` : 'removed'}${by}`;
+    case 'linked': if (a.reason === 'Sender') return a.toValue ? `${contact(a.fromValue)} remembered for ${a.toValue}${by}` : `${contact(a.fromValue)} no longer remembered${by}`;
+      return `${a.reason} ${a.toValue ? `set to ${a.toValue}` : 'removed'}${by}`;
     case 'closed': return `Done${by}. ${a.reason ?? ''}`;
     case 'duplicate_flagged': return `Possible duplicate of #${a.toValue}`;
     case 'duplicate_dismissed': return `Marked as not a duplicate of #${a.toValue}${by}`;

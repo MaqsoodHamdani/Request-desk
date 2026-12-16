@@ -23,7 +23,7 @@ export async function api(method, path, body) {
   return data;
 }
 
-/** `tick` changes every few seconds and after every save, which makes useData read again. */
+/** `tick` changes after every save, here or elsewhere, and every 10 seconds, which makes useData read again. */
 export const Refresh = createContext({ tick: 0, refresh() {} });
 
 export function useData(path) {

@@ -7,7 +7,7 @@ import { readQuery } from './search.js';
 import { FoundIn, Marked, SearchBox } from './SearchBox.jsx';
 import { AddRule, AnswerDecision } from './decisionDialogs.jsx';
 import { RequestsSkeleton } from './skeletons.jsx';
-import { Bubbles, Empty, Icon, Level, NotLoaded, Tile } from './ui.jsx';
+import { Bubbles, Empty, Icon, Level, NotLoaded, Tile, askFirst } from './ui.jsx';
 
 const isFor = (d, me) => d.sentTo.some((s) => s.id === me.id);
 const isLead = (me) => me.role === 'lead';
@@ -85,7 +85,7 @@ function DecisionCard({ d, me, now, act, query, onAnswer }) {
 /** The question, the facts and the buttons. On the Decisions page and on the request itself. */
 function Question({ d, me, now, act, mark = (text) => text, onAnswer }) {
   const mine = isFor(d, me);
-  const withdraw = () => { if (confirm(`Withdraw this decision?\n\n${d.question}`)) act('POST', `/decisions/${d.id}/withdraw`, {}, 'Decision withdrawn'); };
+  const withdraw = async () => { if (await askFirst({ title: 'Withdraw this decision?', quote: d.question, text: 'Nobody will be asked to answer it any more.', button: 'Withdraw' })) act('POST', `/decisions/${d.id}/withdraw`, {}, 'Decision withdrawn'); };
   return (
     <>
       <h2 className="question">{d.costCents && <span className="n">{euros(d.costCents)} </span>}{mark(d.question)}</h2>
@@ -173,7 +173,7 @@ function Decided({ rows, me, act, query, searching }) {
 }
 
 function Rules({ rules, removed, me, act }) {
-  const remove = (r) => { if (confirm(`Remove this rule?\n\n${r.text}\n\nIt stays on record. Decisions already asked are not affected.`)) act('DELETE', `/rules/${r.id}`, undefined, 'Rule removed'); };
+  const remove = async (r) => { if (await askFirst({ title: 'Remove this rule?', quote: r.text, text: 'It stays on record. Decisions already asked are not affected.', button: 'Remove' })) act('DELETE', `/rules/${r.id}`, undefined, 'Rule removed'); };
   return (
     <>
       <section className="card flush">

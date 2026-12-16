@@ -7,7 +7,8 @@ import { readFileSync } from 'node:fs';
 // 3: main and backup people, attached vendors, invoicing notes, property activity.
 // 4, 5: decisions and rules.
 // 6, 7: requests that need a check, how sure AI is, who checked.
-const SCHEMA_VERSION = 7;
+// 8: alerts cleared by hand.
+const SCHEMA_VERSION = 8;
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 

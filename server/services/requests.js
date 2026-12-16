@@ -7,7 +7,9 @@ import { LEVELS } from '../domain/weights.js';
 import { mayMove } from '../domain/people.js';
 import { doneReply } from '../domain/replies.js';
 import { CATEGORIES } from '../domain/categories.js';
+import { propertiesIn } from '../domain/places.js';
 import { badRequest, notFound, forbidden, conflict } from './errors.js';
+import { findClosedBefore } from './duplicates.js';
 
 const LEVEL_LABEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 
@@ -125,6 +127,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
   /** Request detail: the queue row plus full text, people, reports and activity. */
   function get(id) {
     const r = mustGet(id);
+    const before = r.status === 'closed' ? null : findClosedBefore(repos, r);
     return {
       ...toItem(r, clock.now()),
       rawText: r.rawText,
@@ -135,10 +138,15 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       reports: repos.requests.mergedInto(id).map((m) => ({
         id: m.id, channel: m.channel, from: m.tenantName ?? m.sender, text: m.rawText, receivedAt: m.receivedAt,
       })),
+      closedBefore: before && { id: before.id, summary: before.summary, closedAt: before.closedAt },
       replies: r.status === 'closed' ? [] : replyDrafts(r),
       contractor: r.contractorId ? { id: r.contractorId, name: r.contractorName } : null,
       resolutionNote: r.resolutionNote,
       knowledge: properties.forRequest(r),
+      // Only someone outside the tenant list can be remembered: the tenant list always wins.
+      canRemember: Boolean(r.sender) && !repos.tenants.findByContact(r.sender),
+      rememberedFor: (r.sender && repos.knownSenders.propertyOf(r.sender)) || null,
+      suggested: r.propertyId || r.status === 'closed' ? [] : propertiesIn(r.rawText, repos.properties.list()),
       ...decisions.forRequest(r),
       activity: repos.activity.listForRequest(id).map((a) => ({
         id: a.id, type: a.type, fromValue: a.fromValue, toValue: a.toValue, reason: a.reason, createdAt: a.createdAt,
@@ -237,7 +245,16 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       rerank = true;
     }
 
-    if (!Object.keys(changes).length) return get(id);
+    if ('rememberSender' in patch) {
+      if (!r.sender || repos.tenants.findByContact(r.sender)) throw badRequest('This sender can\'t be remembered', 'rememberSender');
+      if (patch.rememberSender && !propertyId) throw badRequest('Choose a property first', 'propertyId');
+      const before = repos.knownSenders.propertyOf(r.sender);
+      if (patch.rememberSender ? before !== propertyId : before) {
+        log.push({ type: 'linked', fromValue: r.sender, toValue: patch.rememberSender ? (property ?? repos.properties.get(propertyId)).ref : null, reason: 'Sender' });
+      }
+    }
+
+    if (!Object.keys(changes).length && !log.length) return get(id);
     // Someone who starts the work or sets the category has read the message.
     if (changes.status === 'in_progress' || changes.category) changes.needsCheck = null;
     if ('propertyId' in changes) notWhileDeciding(r, 'changing the property');
@@ -258,7 +275,9 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     }
 
     tx(db, () => {
-      repos.requests.update(id, changes);
+      if (Object.keys(changes).length) repos.requests.update(id, changes);
+      if (patch.rememberSender) repos.knownSenders.remember(r.sender, propertyId);
+      else if (patch.rememberSender === false) repos.knownSenders.forget(r.sender);
       for (const entry of log) repos.activity.insert({ requestId: id, actorId: actor.id, createdAt: nowIso, ...entry });
       // Working together once is enough to know each other: the vendor stays attached to the property.
       const vendorId = 'contractorId' in changes ? changes.contractorId : r.contractorId;

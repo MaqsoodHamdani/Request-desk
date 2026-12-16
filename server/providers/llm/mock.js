@@ -11,6 +11,7 @@ const KNOWN = [
   ['os vizinhos fazem barulho', { level: 'low', category: 'noise', confidence: 88 }],
   ['thing by the door', { level: 'normal', category: 'locks', confidence: 35 }],
   ['our toilet is blocked', { level: 'urgent', category: 'drains', confidence: 93 }],
+  ['washing machine at rua da prata', { level: 'low', category: 'appliances', confidence: 90 }],
   ['still no heating', { level: 'urgent', category: 'heating', confidence: 94 }],
 ];
 

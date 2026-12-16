@@ -1,13 +1,13 @@
 import { useData } from './api.js';
-import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, activityText, ago, countByLevel, dayDiff, dueText, duration, levelSentence, senderName, time, when, plural } from './format.js';
-import { filterLink } from './filters.js';
+import { CHANNEL_LABEL, DUE_VERB, LEVELS, LEVEL_LABEL, activityText, ago, countByLevel, dayDiff, dueText, duration, levelSentence, senderName, time, when, plural } from './format.js';
+import { ALERTS, filterLink } from './filters.js';
 import { whyText } from './Requests.jsx';
 import { DashboardSkeleton, RowsSkeleton } from './skeletons.jsx';
 import { Empty, Icon, Level, LevelBar, NeedsCheck, Status, Tile } from './ui.jsx';
 
 const left = (r, now) => new Date(r.dueAt) - new Date(now);
 
-/** The whole team's work at a glance. New requests belong to nobody yet, so they show up here first. */
+/** The whole team's work at a glance: what to start with, what just came in, and what is stuck. */
 export function Dashboard({ items, me, now, act, onSimulate }) {
   const { data: activity } = useData('/activity');
   if (!items) return <DashboardSkeleton />;
@@ -17,10 +17,11 @@ export function Dashboard({ items, me, now, act, onSimulate }) {
       <Greeting items={open} me={me} now={now} />
       <Numbers items={open} now={now} />
       <div className="grid">
+        <StartHere items={open} me={me} now={now} act={act} onSimulate={onSimulate} />
+        <LateOnes items={open} now={now} />
         <NewRequests items={open} now={now} />
         <ComingUp items={open} now={now} />
-        <StartHere items={open} me={me} now={now} act={act} onSimulate={onSimulate} />
-        <section className="card flush span4" aria-labelledby="activity-title">
+        <section className="card flush span12" aria-labelledby="activity-title">
           <div className="card-head"><h2 id="activity-title">Recent activity</h2></div>
           {!activity ? <RowsSkeleton rows={5} /> : <Activity entries={activity} now={now} />}
         </section>
@@ -78,18 +79,17 @@ function Numbers({ items, now }) {
   );
 }
 
-/** The request the ranking puts first, its clock, and the two that follow. */
+/** Of the requests nobody has started: the one the ranking puts first, its clock, and the two that follow. */
 function StartHere({ items, me, now, act, onSimulate }) {
-  const fresh = items.filter((i) => i.status === 'new');
-  const [r, ...rest] = fresh.length ? fresh : items;
-  if (!r) return <section className="card span8"><Empty title="No open requests"><button type="button" className="link" onClick={onSimulate}>Simulate a message</button></Empty></section>;
+  const [r, ...rest] = items.filter((i) => i.status === 'new');
+  if (!r) return <section className="card span8"><Empty title="Every request has been started">New ones appear here. <button type="button" className="link" onClick={onSimulate}>Simulate a message</button></Empty></section>;
 
   const start = () => act('PATCH', `/requests/${r.id}`, { status: 'in_progress', ...(r.assignee ? {} : { assigneeId: me.id }) }, `You started request #${r.id}`);
   const verb = DUE_VERB[r.dueType];
   const used = (new Date(now) - new Date(r.receivedAt)) / (new Date(r.dueAt) - new Date(r.receivedAt));
   return (
     <section className="card flush span8 first" aria-labelledby="first-title">
-      <div className="card-head"><h2 id="first-title">{r.status === 'new' ? 'Most urgent: start with this one' : 'Most urgent'}</h2><span className="push"><NeedsCheck r={r} /> <Level level={r.level} /></span></div>
+      <div className="card-head"><h2 id="first-title">Most urgent: start with this one</h2><span className="push"><NeedsCheck r={r} /> <Level level={r.level} /></span></div>
       <div className="first-body">
         <div className="first-text">
           <a className="first-summary" href={`#/request/${r.id}`}>{r.summary}</a>
@@ -100,7 +100,7 @@ function StartHere({ items, me, now, act, onSimulate }) {
             <li><Icon name={r.assignee ? 'person' : 'nobody'} size={16} /><span>{r.assignee ? `Assigned to ${r.assignee.name}` : 'Nobody assigned yet'}</span></li>
           </ul>
           <div className="actions">
-            {r.status === 'new' && <button type="button" className="button primary" onClick={start}>Start work</button>}
+            <button type="button" className="button primary" onClick={start}>Start work</button>
             <a className="button" href={`#/request/${r.id}`}>Open request</a>
           </div>
         </div>
@@ -183,6 +183,24 @@ function NewRequests({ items, now }) {
           ))}</tbody>
         </table></div>
       ) : <Empty title="Nothing new">New requests appear here first.</Empty>}
+    </section>
+  );
+}
+
+/** Everything past a time limit, started or not. Unlike an alert it can't be cleared: it leaves when the work moves on. */
+function LateOnes({ items, now }) {
+  const late = items.filter((i) => i.overdue).sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level) || a.dueAt.localeCompare(b.dueAt));
+  return (
+    <section className="card flush span4 late-card" aria-labelledby="late-title">
+      <div className="card-head"><h2 id="late-title">Late: needs attention <span className="n muted">{late.length}</span></h2>{late.length > 0 && <a className="link push" href={filterLink({ show: 'late', who: 'any' })}>View all</a>}</div>
+      {late.length ? (
+        <ul className="activity-feed late-ones">{late.slice(0, 5).map((r) => (
+          <li key={r.id}>
+            <span><a className="el strong" href={`#/request/${r.id}`} title={r.summary}>{r.summary}</a><span className="muted small block">{ALERTS[r.dueType]}, {r.assignee ? r.assignee.name : 'nobody assigned'}</span></span>
+            <span><Level level={r.level} /><span className="late small n block">{dueText(r, now)}</span></span>
+          </li>
+        ))}</ul>
+      ) : <Empty title="Nothing is late">Requests appear here when a time limit passes.</Empty>}
     </section>
   );
 }

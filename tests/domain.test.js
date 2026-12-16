@@ -1,3 +1,4 @@
+import { propertiesIn } from '../server/domain/places.js';
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalise, shortSummary } from '../server/domain/text.js';
@@ -81,9 +82,26 @@ describe('safety rules', () => {
     // Unclear negations: still match (a false alarm beats a missed emergency)
     ['Not sure but I think it smells of gas', 'gas'],
     ['Not certain, maybe smoke from next door', 'fire'],
-    // Known false alarms, accepted as expected matches
-    ['Fire alarm battery keeps beeping', 'fire'],
-    ['Smoke detector chirping at night', 'fire'],
+    // Things named after a danger, unless the alarm is going off
+    ['Fire alarm battery keeps beeping', null],
+    ['Smoke detector chirping at night', null],
+    ['The fire door in the hallway squeaks', null],
+    ['O detetor de fumo não tem pilha', null],
+    ['El detector de humo necesita una pila', null],
+    ['The fire alarm is going off', 'fire'],
+    ['O alarme de incêndio está a tocar', 'fire'],
+    ['There is a fire behind the fire door', 'fire'],
+    // Known false alarm, accepted: it is over, but the words are there
+    ['The gas smell from last week is gone', 'gas'],
+    // People who are hurt or threatened
+    ['My neighbour fell on the stairs and is not moving', 'person'],
+    ['I want to end my life', 'person'],
+    ['My ex is at the door threatening me with a knife', 'person'],
+    ['A minha mãe caiu na casa de banho', 'person'],
+    ['Mi vecino me amenaza con un cuchillo', 'person'],
+    ['The lift is not moving', null],
+    ['The curtain rail fell down, can someone come?', null],
+    ['The radiator needs bleeding', null],
     // Ordinary requests: no hazard
     ['Leak under the kitchen sink', null],
     ['No heating since yesterday', null],
@@ -299,6 +317,17 @@ describe('queue', () => {
     assert.equal(waitingReason(hoursAgo(0.5), now), null);
   });
 
+  test('among emergencies danger to life comes first, whatever the points', () => {
+    const at = hoursAgo(0);
+    const items = [
+      { id: 'ceiling', level: 'emergency', baseScore: 90, receivedAt: at, safetyHazard: 'flooding' },
+      { id: 'lowered', level: 'low', baseScore: 20, receivedAt: at, safetyHazard: 'gas' }, // staff checked: no leak
+      { id: 'noise', level: 'low', baseScore: 25, receivedAt: at, safetyHazard: null },
+      { id: 'gas', level: 'emergency', baseScore: 20, receivedAt: at, safetyHazard: 'gas' },
+    ];
+    assert.deepEqual(sortQueue(items, now).map((i) => i.id), ['gas', 'ceiling', 'noise', 'lowered']);
+  });
+
   test('level first, then total score, then oldest first', () => {
     const items = [
       { id: 'noise', level: 'low', baseScore: 5, receivedAt: hoursAgo(2) },
@@ -328,4 +357,27 @@ test('summary is cut at a word boundary', () => {
   const s = shortSummary(long);
   assert.ok(s.length <= 91 && s.endsWith('…') && !s.includes('  '));
   assert.ok(long.startsWith(s.slice(0, -1)));
+});
+
+describe('a property named in a message', () => {
+  const HOMES = [
+    { ref: 'LIS-014', address: 'Rua da Prata 88, 3º Esq' }, { ref: 'LIS-015', address: 'Rua da Prata 88, 1º Dto' },
+    { ref: 'LIS-140', address: 'Rua de São Bento 141, 2º Dto' }, { ref: 'VAL-011', address: 'Av. del Puerto 302, 6ª' },
+  ];
+  const found = (text) => propertiesIn(text, HOMES).map((p) => p.ref);
+  for (const [text, refs] of [
+    ['Problem at LIS-014', ['LIS-014']],
+    ['it is lis14, hurry', ['LIS-014']],
+    ['Estou na rua de sao bento, nº 141', ['LIS-140']],
+    ['São Bento 141: no light', ['LIS-140']],
+    ['141 Rua de São Bento', ['LIS-140']],
+    ['Vivo en Avenida del Puerto n.º 302', ['VAL-011']],
+    ['Rua da Prata 88, 3º Esq. No heating', ['LIS-014']],
+    ['Rua da Prata 88, no heating', ['LIS-014', 'LIS-015']],
+    ['Rua da Prata 880', []],
+    ['Rua da Prata', []],
+    ['The bill was 88 euros', []],
+    ['The lift is stuck again', []],
+    ['', []],
+  ]) test(text || 'an empty message', () => assert.deepEqual(found(text), refs));
 });

@@ -1,5 +1,5 @@
 // Shared by every channel parser.
-const MAX_TEXT = 4000;
+const MAX_TEXT = 20_000; // a WhatsApp message has at most 4,096 characters, an email can be far longer
 
 export const invalid = (message) => Object.assign(new Error(message), { code: 'invalid_payload' });
 

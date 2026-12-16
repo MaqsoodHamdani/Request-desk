@@ -22,10 +22,11 @@ export const DashboardSkeleton = () => (
     <Heading />
     <div className="card flush numbers">{times(4, (i) => <div key={i}><Bone w={70} /><Bone w={44} h={30} /><Bone w="80%" /></div>)}</div>
     <div className="grid">
-      <Panel className="span8" rows={5} />
-      <div className="card span4 bones tall"><Bone w={100} h={16} /><Bone w={150} h={24} /><span className="fill"><Bone h="100%" r={10} /></span></div>
       <div className="card span8 bones tall"><Bone w={150} h={16} /><Bone w="80%" h={22} /><Bone w="55%" /><Bone w="60%" /><Bone w="40%" /><Bone w={220} h={38} r={10} /></div>
       <Panel className="span4" rows={5} />
+      <Panel className="span8" rows={5} />
+      <div className="card span4 bones tall"><Bone w={100} h={16} /><Bone w={150} h={24} /><span className="fill"><Bone h="100%" r={10} /></span></div>
+      <Panel className="span12" rows={5} />
     </div>
   </Loading>
 );

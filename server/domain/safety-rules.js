@@ -5,7 +5,30 @@ import { tokens, findNear } from './text.js';
 
 // Already normalised: lower case, no accents, no punctuation. See findNear() for how patterns are written.
 // The first group is the one that "no" or "not" can cancel.
+const PEOPLE = {
+  en: 'mother|father|mum|dad|wife|husband|grandmother|grandfather|neighbour|neighbor|son|daughter|child|baby|someone|man|woman',
+  pt: 'mae|pai|mulher|marido|avo|vizinho|vizinha|filho|filha|crianca|bebe|alguem|senhora|senhor',
+  es: 'madre|padre|mujer|marido|abuela|abuelo|vecino|vecina|hijo|hija|nino|nina|bebe|alguien|senora|senor',
+};
+/** A person and what happened, directly after each other: "my mother fell" counts, "a tile fell near my mother" doesn't. */
+const person = (lang, ...verbs) => PEOPLE[lang].split('|').flatMap((who) => verbs.map((v) => `${who} ${v}`)).join('|');
+
 const HAZARDS = [
+  {
+    hazard: 'person',
+    reason: 'Someone may be hurt or threatened',
+    patterns: [
+      person('en', 'fell', 'has fallen', 'had a fall'), `bleeding|collapsed|passed out|not moving|isn t moving|violent + ${PEOPLE.en}|he|she`,
+      'unconscious|not breathing|can t breathe|cannot breathe|heart attack|having a stroke|call an ambulance|need an ambulance',
+      'kill|killing|hurt|hurting|harm + myself', 'suicid*|end my life|want to die|kill me', `knife|gun|weapon|threatening|attacked + ${PEOPLE.en}|he|she|me|us|door`,
+      person('pt', 'caiu'), `a sangrar|nao se mexe|desmaiou + ${PEOPLE.pt}|ele|ela`,
+      'inconsciente|nao respira|nao consigo respirar|ataque cardiaco|avc|chamem uma ambulancia|preciso de uma ambulancia',
+      'matar me|me matar|acabar com a minha vida|quero morrer', `faca|pistola|arma|ameac*|agredi* + ${PEOPLE.pt}|ele|ela|me|nos|porta`,
+      person('es', 'se cayo', 'se ha caido'), `sangrando|no se mueve|se desmayo + ${PEOPLE.es}|ella`,
+      'inconsciente|no respira|no puedo respirar|no consigo respirar|infarto|ictus|llamen a una ambulancia|necesito una ambulancia',
+      'matarme|quitarme la vida|quiero morir|acabar con mi vida', `cuchillo|navaja|pistola|arma|amenaz*|agredi* + ${PEOPLE.es}|ella|me|nos|puerta`,
+    ],
+  },
   {
     hazard: 'gas',
     reason: 'Gas smell reported',
@@ -29,6 +52,7 @@ const HAZARDS = [
     hazard: 'fire',
     reason: 'Fire or smoke reported',
     patterns: [
+      'alarm|alarms|detector|detectors|alarme|alarma + going off|went off|ringing|sounding|a tocar|disparou|tocou|sonando|salto|suena',
       'fire', 'smoke', 'smoking + socket|outlet|plug|fuse|boiler|oven|wire|wires|cable', 'flames', 'burning', 'burnt|melting + smell*', 'scorch*', 'melt* + socket|plug|outlet|wire|cable',
       'fogo', 'fumo', 'fumaca', 'incendio', 'chamas', 'queimad* + cheir*|tomada|ficha|fio|fios|quadro', 'arder', 'derret* + tomada|ficha|fio|fios|cabo',
       'fuego', 'humo', 'llamas + cocina|casa|piso|salon|horno|caldera', 'quemad* + olor|huel*|enchufe|cable|cables|cuadro', 'ardiendo', 'derret* + enchufe|cable|cables',
@@ -86,6 +110,20 @@ const HAZARDS = [
   },
 ];
 
+// Things named after a danger. "The fire door squeaks" is not a fire.
+const HARMLESS = ['fire door', 'fire doors', 'fire extinguisher', 'fire extinguishers', 'fire escape', 'fire alarm', 'fire alarms', 'fire certificate', 'fire insurance', 'fire drill',
+  'smoke alarm', 'smoke alarms', 'smoke detector', 'smoke detectors', 'alarme de incendio', 'detetor de fumo', 'detetores de fumo', 'detector de fumo', 'porta corta fogo', 'escada de incendio', 'seguro de incendio',
+  'alarma de incendios', 'detector de humo', 'detectores de humo', 'puerta contra incendios', 'escalera de incendios', 'seguro de incendios'].map((p) => p.split(' '));
+
+/** The same words in the same places, with the harmless names blanked out. */
+function withoutHarmless(toks) {
+  const out = [...toks];
+  toks.forEach((_, i) => {
+    for (const name of HARMLESS) if (name.every((w, j) => toks[i + j] === w)) out.fill('', i, i + name.length);
+  });
+  return out;
+}
+
 // A match is ignored only when one of these sits one or two words before it, in the same part of the sentence:
 // "no gas smell" is fine, "no power, smoke in the hall" is not.
 const NEGATIONS = new Set(['no', 'not', 'nao', 'sem', 'sin', 'without', 'isn', 'doesn', 'never', 'nunca', 'ni', 'nem', 'nor']);
@@ -99,10 +137,11 @@ function parts(text) {
 
 /** @returns {{hazard: string, reason: string} | null} */
 export function detectHazard(text) {
-  const { toks, starts } = parts(text);
+  const { toks: all, starts } = parts(text);
+  const toks = withoutHarmless(all);
   const negated = (i) => !starts.has(i) && (NEGATIONS.has(toks[i - 1]) || (!starts.has(i - 1) && NEGATIONS.has(toks[i - 2])));
   for (const h of HAZARDS) {
-    if (h.patterns.some((p) => findNear(toks, p).some((i) => !negated(i)))) return { hazard: h.hazard, reason: h.reason };
+    if (h.patterns.some((p) => findNear(p.startsWith('alarm|') ? all : toks, p).some((i) => !negated(i)))) return { hazard: h.hazard, reason: h.reason };
   }
   return null;
 }

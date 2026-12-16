@@ -71,11 +71,11 @@ export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
     };
   }
 
-  /** Full triage for a new request. */
-  async function triage({ text, propertyId, tenantId, receivedAt }) {
+  /** Full triage for a new request. unread: a photo or voice message without words, so there is nothing to ask AI. */
+  async function triage({ text, unread = false, propertyId, tenantId, receivedAt }) {
     const matched = matchCategory(text);
     const keywordCategory = matched ?? 'general';
-    const ai = await analyse({
+    const ai = unread ? null : await analyse({
       text,
       tenantFlagged: Boolean(tenantId && repos.tenants.get(tenantId)?.priorityFlag),
       repeatIssue: repeatDaysAgo({ propertyId, category: keywordCategory, receivedAt }) !== null,
@@ -90,7 +90,8 @@ export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
     const tooLow = useAi && understood && rankOf(ai.level) - rankOf(words.level) >= 2;
     // Danger words decide on their own, so it does not matter how sure AI is.
     const unsure = useAi && !words.safetyHazard && ai.confidence < CONFIDENCE_LIMIT;
-    const needsCheck = tooLow ? `AI says ${name(ai.level)}, the keywords say ${name(words.level)}`
+    const needsCheck = unread ? 'The app can\'t look at photos, videos or voice messages'
+      : tooLow ? `AI says ${name(ai.level)}, the keywords say ${name(words.level)}`
       : unsure ? `AI is only ${ai.confidence}% sure`
         : !useAi && !understood ? 'No keyword matched this message' : null;
 

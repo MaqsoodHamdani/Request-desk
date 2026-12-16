@@ -429,7 +429,7 @@ export async function seed(db, now = new Date()) {
 
   const ids = tx(db, () => {
     db.exec('UPDATE requests SET duplicate_of = NULL, merged_into = NULL');
-    for (const t of ['settings', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
+    for (const t of ['settings', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
     return seedBase(db, repos, now);
   });
 

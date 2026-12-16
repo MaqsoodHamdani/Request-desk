@@ -25,9 +25,10 @@ You start as **Ana Costa**, a coordinator. Switch person at the bottom left.
 
 Use **Simulate message** in the sidebar. It plays the part of WhatsApp or email and posts to the app's real webhook.
 
-1. **An emergency arrives.** Send "Há um cheiro forte a gás na cozinha". It appears first under **New requests** on the **Dashboard**, and also as the most urgent one to start with. Open it to see why.
+1. **An emergency arrives.** Send "Há um cheiro forte a gás na cozinha". On the **Dashboard** it is the most urgent one to start with, and it is also first under **New requests** just below. Open it to see why.
 2. **The same message arrives twice.** Click **Send again, same message ID**. The app ignores it.
 3. **The same problem is reported again.** Send "Still no heating!!" and open it. It is marked as a possible duplicate. Click **Merge**.
+4. **The sender is unknown.** Send "The washing machine at Rua da Prata 88 does not drain" and open it. The app suggests LIS-014 from the address. Click **Use LIS-014** and save. Send it again: the number is now remembered, so the property is already there.
 
 ### Part 2: decisions that don't wait for the leader (4 minutes)
 

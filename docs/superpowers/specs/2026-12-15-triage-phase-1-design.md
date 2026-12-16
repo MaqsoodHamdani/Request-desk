@@ -48,6 +48,10 @@ New -> In progress <-> On hold -> Done -> reply to the tenant
 
 - `POST /api/inbound/whatsapp` accepts WhatsApp's own message format. `POST /api/inbound/email` accepts a simple email format: sender, subject, text, message ID.
 - The simulator in the browser builds these messages and posts them to the webhook. Only the sender is simulated.
+- The property comes from the sender: the phone number or email is looked up in the tenant list. AI is not used for this.
+- An unknown sender gives a request with no property. If the message names a property code or a street and number we manage, the request page suggests it. Staff confirm it, because a wrong property is worse than none.
+- When staff link an unknown sender, they can have the number or email remembered, so the next message goes straight to that property. The tenant list always wins over a remembered sender.
+- Staff can change a wrong property. A tenant who doesn't live at the new one is taken off the request.
 - The app records its own clock as the time received, so messages fit the demo clock. **(proposed)**
 - WhatsApp messages that are not text, and delivery updates, are accepted and ignored. **(proposed)**
 
@@ -68,7 +72,8 @@ New -> In progress <-> On hold -> Done -> reply to the tenant
 - Staff can change any priority with a reason.
 - The request shows who set it: Safety rule, AI, Keyword rules, or a staff name.
 - **Needs a check (added 2026-12-16).** A request is never held back. If no keyword matched and there is no AI answer, if AI is less than 70% sure, or if AI ranks it two or more levels below the keywords, it gets the higher priority and is marked "Needs a check". Staff confirm in one click or change it. Not checked within 1 hour raises an alert, except for emergencies, which already have to start within the hour.
-- The keyword score is always calculated. It orders requests within the same priority.
+- The keyword score is always calculated. It orders requests within the same priority. Among emergencies, danger to life (gas, carbon monoxide, fire, electric shock, someone trapped, hurt or threatened) comes before the score.
+- The dashboard's **Most urgent** card only shows requests that nobody has started. **Late: needs attention** sits beside it and lists everything past a limit, started or not. Alerts can be cleared; this list can't.
 - AI turns on when `ANTHROPIC_API_KEY` is set. The app always starts without one.
 - The mock AI only knows the sample messages. It is for tests and for showing the AI step without a key.
 
@@ -102,7 +107,7 @@ New -> In progress <-> On hold -> Done -> reply to the tenant
 - "Not started" means the status is still New. Assigning someone no longer stops this clock, which is a change to the current code. **(proposed)**
 - Going on hold does not pause the "Not finished" clock. **(proposed)**
 - A check runs every 30 seconds, and immediately after Skip ahead.
-- A request has at most one open alert of each type, and each alert sends one email. An alert clears itself when the request moves on.
+- A request has at most one open alert of each type, and each alert sends one email. An alert clears itself when the request moves on. Staff can also clear alerts by hand, one at a time (**Dismiss**) or together (**Clear all**): the request stays late, and the alert comes back only if another limit passes.
 - The sample data starts with a few requests already late. Their alerts show in the app but are not emailed.
 - The sidebar shows the number of open alerts. The Alerts page links to each request.
 
@@ -134,7 +139,7 @@ Design F (`design/concepts/request-desk-f-white-blue-sidebar.html`) sets the loo
 | Alerts, Outbox | New, in the same style |
 | Put on hold, Mark as done, duplicate banner, Skip ahead | New, in the same style |
 
-Screens refresh every few seconds, so new messages and alerts appear without reloading.
+An open page asks once a second whether anything changed and then reads everything again, so new messages appear within about a second, also in other tabs. After an update of the app, an open page reloads itself.
 
 ## Technical notes
 

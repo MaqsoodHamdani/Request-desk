@@ -1,4 +1,5 @@
 import { test, describe, before, after } from 'node:test';
+import { connect } from 'node:net';
 import assert from 'node:assert/strict';
 import { startApp, NOW, ANA, JAVIER, CARMEN } from './helpers.js';
 import { makeMockLlm } from '../server/providers/llm/mock.js';
@@ -167,6 +168,55 @@ describe('sender matching and linking later', () => {
     assert.equal(d.reasons.at(-1).text, 'Same issue at this property earlier today');
     const types = d.activity.map((a) => a.type);
     assert.ok(types.includes('linked') && types.includes('level_changed'));
+  });
+
+  const from = '+351 926 000 111';
+  const write = async (text, sender = from) => (await app.call('GET', `/api/requests/${(await app.inbound({ from: sender, text })).body.requestId}`)).body;
+  const patch = (id, body) => app.call('PATCH', `/api/requests/${id}`, { body, staff: ANA });
+
+  test('a remembered sender goes straight to the property next time, and can be moved or forgotten', async () => {
+    const lis = app.propertyId('LIS-007'), mad = app.propertyId('MAD-007');
+    const first = await write('The tap drips');
+    assert.deepEqual([first.canRemember, first.rememberedFor], [true, null]);
+    const linked = (await patch(first.id, { propertyId: lis, rememberSender: true })).body;
+    assert.equal(linked.rememberedFor, lis);
+    assert.ok(linked.activity.some((a) => a.reason === 'Sender' && a.toValue === 'LIS-007'));
+
+    const second = await write('The oven is cold');
+    assert.deepEqual([second.property.ref, second.tenant], ['LIS-007', null]);
+    await patch(second.id, { propertyId: mad, rememberSender: true });
+    const third = await write('The door squeaks');
+    assert.equal(third.property.ref, 'MAD-007');
+
+    await patch(third.id, { rememberSender: false }); // the property itself stays
+    assert.deepEqual([(await app.call('GET', `/api/requests/${third.id}`)).body.property.ref, (await write('Another thing')).property], ['MAD-007', null]);
+  });
+
+  test('linking without the tick remembers nothing', async () => {
+    const r = await write('The bell is broken', '+351 926 000 222');
+    await patch(r.id, { propertyId: app.propertyId('LIS-007') });
+    assert.equal((await write('The bell again', '+351 926 000 222')).property, null);
+  });
+
+  test('a tenant is never remembered elsewhere, and a wrong property can be corrected', async () => {
+    const r = await write('The tap drips', sample('again').from);
+    assert.deepEqual([r.property.ref, r.canRemember], ['LIS-014', false]);
+    assert.equal((await patch(r.id, { propertyId: app.propertyId('LIS-007'), rememberSender: true })).status, 400);
+    const moved = (await patch(r.id, { propertyId: app.propertyId('LIS-007') })).body;
+    assert.deepEqual([moved.property.ref, moved.tenant], ['LIS-007', null]);
+  });
+
+  test('remembering needs a property and a yes or no', async () => {
+    const r = await write('Hello, it is broken', '+351 926 000 333');
+    assert.equal((await patch(r.id, { rememberSender: true })).body.error.field, 'propertyId');
+    assert.equal((await patch(r.id, { rememberSender: 'yes' })).status, 400);
+  });
+
+  test('an address in the message is suggested, never linked by itself', async () => {
+    const r = await write(sample('address').text, sample('address').from);
+    assert.equal(r.property, null);
+    assert.deepEqual(r.suggested.map((p) => p.ref), ['LIS-014']);
+    assert.deepEqual((await patch(r.id, { propertyId: r.suggested[0].id })).body.suggested, []);
   });
 });
 
@@ -343,11 +393,57 @@ describe('model fallback', () => {
   });
 });
 
+describe('broken addresses and bodies', () => {
+  test('a malformed address is refused, and the server keeps running', async () => {
+    const app = await startApp();
+    const { port } = new URL(app.base);
+    // fetch() repairs addresses, so these are sent by hand.
+    const raw = (path) => new Promise((resolve, reject) => {
+      const socket = connect(port, '127.0.0.1', () => socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`));
+      let answer = '';
+      socket.on('data', (d) => { answer += d; }).on('close', () => resolve(Number(answer.split(' ')[1]))).on('error', reject);
+    });
+    try {
+      for (const path of ['//', 'http://', '/api/requests/%zz', '/%zz']) assert.equal(await raw(path), 400, path);
+      assert.equal(await raw('/..%2f.env'), 404);
+      assert.equal((await app.call('GET', '/api/health')).status, 200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('a body that is too large gets an answer, and the next call works', async () => {
+    const app = await startApp();
+    try {
+      const body = { channel: 'phone', text: 'a'.repeat(1_100_000) };
+      for (let i = 0; i < 3; i++) {
+        assert.equal((await app.call('POST', '/api/requests', { staff: ANA, body })).status, 400);
+        assert.equal((await app.call('POST', '/api/requests', { staff: ANA, body: { channel: 'phone', text: 'Tap drips' } })).status, 201);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+test('open pages are told that something changed, whoever changed it', async () => {
+  const app = await startApp();
+  try {
+    const rev = async () => (await app.call('GET', '/api/changes')).body.rev;
+    const before = await rev();
+    assert.equal(await rev(), before); // reading changes nothing
+    await app.inbound({ from: sample('gas').from, text: sample('gas').text });
+    assert.notEqual(await rev(), before);
+  } finally {
+    await app.close();
+  }
+});
+
 describe('demo routes', () => {
   test('samples and reset', async () => {
     const app = await startApp();
     try {
-      assert.equal((await app.call('GET', '/api/demo/messages')).body.length, 9);
+      assert.equal((await app.call('GET', '/api/demo/messages')).body.length, 11);
       await app.inbound({ from: sample('gas').from, text: sample('gas').text });
       assert.equal((await app.queue()).counts.open, 17);
       assert.equal((await app.call('POST', '/api/demo/reset')).status, 401);

@@ -6,7 +6,7 @@ import { RequestSkeleton } from './skeletons.jsx';
 import { Icon, Level, Status, Tile } from './ui.jsx';
 import { NoteList } from './notes.jsx';
 import { Facts } from './PropertyPage.jsx';
-import { ChangePriority, MarkDone } from './dialogs.jsx';
+import { ChangePriority, MarkDone, PickProperty } from './dialogs.jsx';
 import { AnswerDecision, AskDecision } from './decisionDialogs.jsx';
 import { RequestDecisions } from './Decisions.jsx';
 import { euros } from '../../server/domain/decisions.js';
@@ -56,16 +56,25 @@ export function RequestPage({ id, me, staff, now, act }) {
           <button type="button" className="button" onClick={() => setDialog('priority')}>Change priority</button>
         </div>
       )}
+      {open && !r.property && (
+        <div className="banner">
+          <Icon name="building" size={18} />
+          <p><strong>No property matched.</strong> {r.suggested.length ? `The message names an address: ${r.suggested.map((x) => `${x.ref}, ${x.address}`).join('; ')}. Is this the one?` : `${r.sender ? 'The sender is not in the tenant list. ' : ''}Choose the property so its notes and history show here.`}</p>
+          {r.suggested.map((x, i) => <button type="button" key={x.id} className={`button${i ? '' : ' primary'}`} disabled={Boolean(asked)} title={first} onClick={() => setDialog({ pick: x.id })}>Use {x.ref}</button>)}
+          <button type="button" className={`button${r.suggested.length ? '' : ' primary'}`} disabled={Boolean(asked)} title={first} onClick={() => setDialog({ pick: null })}>{r.suggested.length ? 'Choose another' : 'Link a property'}</button>
+        </div>
+      )}
       {r.duplicateOf && (
         <div className="banner">
           <Icon name="copy" size={18} />
-          <p><strong>Possible duplicate of <a href={`#/request/${r.duplicateOf}`}>#{r.duplicateOf}</a>.</strong> {r.property ? 'That request is open for the same kind of problem at this property.' : 'The same person already reported this kind of problem.'}</p>
+          <p><strong>Possible duplicate of <a href={`#/request/${r.duplicateOf}`}>#{r.duplicateOf}</a>.</strong> {r.property && r.category !== 'general' ? 'That request is open for the same kind of problem at this property.' : 'The same person has that request open.'}</p>
           <button type="button" className="button primary" disabled={Boolean(asked)} title={first} onClick={async () => {
             if (await act('POST', `/requests/${r.id}/merge`, {}, `Merged into #${r.duplicateOf}`)) location.hash = `#/request/${r.duplicateOf}`;
           }}>Merge into #{r.duplicateOf}</button>
           <button type="button" className="button" onClick={() => act('POST', `/requests/${r.id}/not-duplicate`, {}, 'Kept as a separate request')}>Not a duplicate</button>
         </div>
       )}
+      {r.closedBefore && !r.duplicateOf && <div className="banner"><Icon name="clock" size={18} /><p><strong>This may be about <a href={`#/request/${r.closedBefore.id}`}>#{r.closedBefore.id}</a>, {r.closedBefore.summary}.</strong> The same person reported it, and it was marked as done {when(r.closedBefore.closedAt, now)}.</p></div>}
       {asked && <div className="banner"><Icon name="fork" size={18} /><p><strong>{asked.ownerMustAgree ? 'The owner must agree.' : `Waiting for ${anyOf(asked.sentTo)}.`}</strong> {asked.ownerMustAgree && `${anyOf(asked.sentTo)} asks the owner and records the answer below. `}Until there is an answer, the request can't be marked as done, and its property and category can't change.</p></div>}
       {late.length > 0 && <div className="banner late-banner"><Icon name="bell" size={18} /><p><strong>Late:</strong> {late.map((a) => a.label.toLowerCase()).join(', ')}. The limit passed {when(late[0].dueAt, now)}.</p></div>}
       {open && !asked && r.askAgain && <div className="banner"><Icon name="fork" size={18} /><p><strong>{euros(r.approvedCents)} was approved before the property or category changed.</strong> Other rules may apply now. Ask again for the same total to check.</p></div>}
@@ -83,7 +92,10 @@ export function RequestPage({ id, me, staff, now, act }) {
           <RequestDecisions decisions={r.decisions} me={me} now={now} act={act} onAnswer={(d, answer) => setDialog({ d, answer })} />
           {r.resolutionNote && <section className="card"><h2>What was done</h2><p className="message">{r.resolutionNote}</p></section>}
           <FixedBefore jobs={r.knowledge?.fixedBefore ?? []} />
-          <Why r={r} now={now} />
+          <div className="same-height">
+            <Why r={r} now={now} />
+            {r.knowledge && <GoodToKnow k={r.knowledge} property={r.property} />}
+          </div>
           <section className="card">
             <h2>Activity</h2>
             <ol className="timeline">{r.activity.map((a) => <li key={a.id}><span className="n muted">{when(a.createdAt, now)}</span><span>{activityText(a)}</span></li>)}</ol>
@@ -116,27 +128,24 @@ export function RequestPage({ id, me, staff, now, act }) {
             </section>
           )}
           <section className="card">
-            <div className="with-tile"><Tile property={r.property} /><div><h2>{r.property ? <a className="strong" href={`#/property/${r.property.id}`}>{r.property.ref}</a> : 'No property matched'}</h2><span className="muted small">{r.property ? `Property, ${r.property.city}` : 'The sender is not in the tenant list'}</span></div></div>
+            <div className="with-tile"><Tile property={r.property} /><div><h2>{r.property ? <a className="strong" href={`#/property/${r.property.id}`}>{r.property.ref}</a> : 'No property matched'}</h2><span className="muted small">{r.property ? `Property, ${r.property.city}` : r.sender ? `${contact(r.sender)} is not in the tenant list` : 'Nobody chose one yet'}</span></div>{open && r.property && <button type="button" className="link push" disabled={Boolean(asked)} title={first} onClick={() => setDialog({ pick: null })}>Change</button>}</div>
             {r.property ? (
               <dl className="facts">
                 <dt>Address</dt><dd>{r.property.address}</dd>
                 <dt>Looked after by</dt><dd>{r.knowledge.main?.name ?? 'Nobody'}{r.knowledge.backup && `, backup ${r.knowledge.backup.name}`}</dd>
                 {r.tenant && <><dt>Tenant</dt><dd>{r.tenant.fullName}</dd>{r.tenant.phone && <><dt>Phone</dt><dd className="n">{contact(r.tenant.phone)}</dd></>}{r.tenant.email && <><dt>Email</dt><dd>{r.tenant.email}</dd></>}
                   {r.tenant.flag && <><dt>Flag</dt><dd><span className="pill level-urgent"><i />{r.tenant.flag}</span></dd></>}</>}
+                {!r.tenant && r.sender && <><dt>Sender</dt><dd className="n">{contact(r.sender)}{r.rememberedFor === r.property.id && <span className="muted small block">Remembered for this property</span>}</dd></>}
               </dl>
-            ) : open && (
-              <div className="controls"><Select label="Link a property" disabled={Boolean(asked)} title={first} value="" onChange={(v) => v && patch({ propertyId: Number(v) }, 'Property linked')}>
-                <option value="">Choose a property</option>{options?.properties.map((p) => <option key={p.id} value={p.id}>{p.ref}, {p.address}</option>)}
-              </Select></div>
-            )}
+            ) : null}
           </section>
-          {r.knowledge && <GoodToKnow k={r.knowledge} property={r.property} />}
         </div>
       </div>
 
       {dialog === 'priority' && <ChangePriority r={r} onClose={() => setDialog(null)} act={act} />}
       {dialog === 'done' && <MarkDone r={r} onClose={() => setDialog(null)} act={act} />}
       {dialog === 'ask' && <AskDecision r={r} me={me} onClose={() => setDialog(null)} act={act} />}
+      {dialog && 'pick' in Object(dialog) && options && <PickProperty r={r} start={dialog.pick} properties={options.properties} onClose={() => setDialog(null)} act={act} />}
       {dialog?.d && <AnswerDecision {...dialog} me={me} onClose={() => setDialog(null)} act={act} />}
     </>
   );

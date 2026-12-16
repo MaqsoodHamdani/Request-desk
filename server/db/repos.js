@@ -145,6 +145,11 @@ export function makeRepos(db) {
         FROM tenants t WHERE t.property_id = ? ORDER BY t.id`, propertyId),
       insert: (t) => insert(db, 'tenants', t),
     },
+    knownSenders: {
+      propertyOf: (contact) => one('SELECT property_id FROM known_senders WHERE contact = ?', contactKey(contact))?.propertyId ?? null,
+      remember: (contact, propertyId) => db.prepare('INSERT INTO known_senders (contact, property_id) VALUES (?, ?) ON CONFLICT (contact) DO UPDATE SET property_id = excluded.property_id').run(contactKey(contact), propertyId),
+      forget: (contact) => db.prepare('DELETE FROM known_senders WHERE contact = ?').run(contactKey(contact)),
+    },
     contractors: {
       get: (id) => one('SELECT * FROM contractors WHERE id = ?', id),
       list: () => all('SELECT id, name, trade, cities FROM contractors ORDER BY name'),
@@ -199,6 +204,12 @@ export function makeRepos(db) {
       /** Open requests in one category, oldest first. */
       openInCategory: (category) =>
         all("SELECT id, property_id, tenant_id, sender FROM requests WHERE category = ? AND status <> 'closed' ORDER BY received_at, id", category),
+      /** Open ones that are not marked as a duplicate themselves, newest first. */
+      openOriginals: () => all("SELECT id, property_id, tenant_id, sender FROM requests WHERE status <> 'closed' AND duplicate_of IS NULL ORDER BY received_at DESC, id DESC"),
+      /** Finished, not merged into another one, newest first. */
+      closedBetween: (since, until) => all(`
+        SELECT id, property_id, tenant_id, sender, category, summary, closed_at FROM requests
+        WHERE status = 'closed' AND merged_into IS NULL AND closed_at >= ? AND closed_at <= ? ORDER BY closed_at DESC, id DESC`, since, until),
       mergedInto: (id) => db.prepare(`${REQUEST_SELECT} WHERE r.merged_into = ? ORDER BY r.received_at, r.id`).all(id).map(toRequest),
       /** Whatever pointed at `fromId` now points at `toId`, from `at` on. */
       repoint(fromId, toId, at) {
@@ -267,8 +278,9 @@ export function makeRepos(db) {
     alerts: {
       insert: (a) => insert(db, 'alerts', a),
       open: () => all('SELECT * FROM alerts WHERE cleared_at IS NULL ORDER BY due_at'),
-      cleared: (limit) => all('SELECT * FROM alerts WHERE cleared_at IS NOT NULL ORDER BY cleared_at DESC, id DESC LIMIT ?', limit),
-      clear: (id, at) => update(db, 'alerts', id, { clearedAt: at }),
+      cleared: (limit) => all('SELECT a.*, s.name AS cleared_by_name FROM alerts a LEFT JOIN staff s ON s.id = a.cleared_by WHERE a.cleared_at IS NOT NULL ORDER BY a.cleared_at DESC, a.id DESC LIMIT ?', limit),
+      clearedByHand: () => all('SELECT request_id, type, due_at FROM alerts WHERE cleared_by IS NOT NULL'),
+      clear: (id, at, by = null) => update(db, 'alerts', id, { clearedAt: at, clearedBy: by }),
     },
     outbox: {
       insert: (m) => insert(db, 'outbox', m),
