@@ -35,11 +35,23 @@ const TITLES = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', reque
 
 function NavLink({ to, icon, current, count, hot, children }) {
   return (
-    <a href={`#/${to}`} className="nav-item" aria-current={current ? 'page' : undefined}>
-      <Icon name={icon} />{children}
+    <a href={`#/${to}`} className="nav-item" title={children} aria-current={current ? 'page' : undefined}>
+      <Icon name={icon} /><span className="nav-label">{children}</span>
       {count !== undefined && <span className={`n nav-count${hot && count ? ' hot' : ''}`}>{count}</span>}
     </a>
   );
+}
+
+/** A look chosen in this browser. It lives as data-<name> on <html>, where the styles read it. index.html restores it. */
+function useLook(name, value) {
+  const { dataset } = document.documentElement;
+  const [on, setOn] = useState(dataset[name] === value);
+  const toggle = () => {
+    if (on) delete dataset[name]; else dataset[name] = value;
+    try { if (on) localStorage.removeItem(`request-desk-${name}`); else localStorage.setItem(`request-desk-${name}`, value); } catch { /* private window: lasts until the page closes */ }
+    setOn(!on);
+  };
+  return [on, toggle];
 }
 
 export function App() {
@@ -82,6 +94,8 @@ function Shell({ refresh }) {
   const [staffId, setStaff] = useState(getStaffId);
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState(null);
+  const [small, toggleSide] = useLook('side', 'small');
+  const [dark, toggleTheme] = useLook('theme', 'dark');
   const { data: status, error } = useData('/status');
   const { data: staff } = useData('/staff');
   // ponytail: loads done requests too, so every bubble has a count. Page the done ones once there are thousands.
@@ -124,10 +138,13 @@ function Shell({ refresh }) {
   return (
     <div className="shell">
       <nav className="side" aria-label="Main">
+        <div className="side-top">
         <a href="#/" className="brand">
           <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2.5 28 9.5v13L16 29.5 4 22.5v-13z" fill="#2563EB" /><path d="M10 17c2-2 4-2 6 0s4 2 6 0M10 12.5c2-2 4-2 6 0s4 2 6 0" stroke="#FFF" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
           <span><strong>Atlântico</strong><small>Request desk</small></span>
         </a>
+        <button type="button" className="quiet plain" aria-expanded={!small} aria-label="Menu names" title={small ? 'Show menu names' : 'Show only icons'} onClick={toggleSide}><Icon name="sidebar" size={18} /></button>
+        </div>
         <p className="nav-head">Work</p>
         <NavLink to="" icon="grid" current={route.page === 'dashboard'}>Dashboard</NavLink>
         <NavLink to="requests" icon="inbox" current={inList || route.page === 'request'} count={mine}>Requests</NavLink>
@@ -138,13 +155,13 @@ function Shell({ refresh }) {
         <NavLink to="outbox" icon="send" current={route.page === 'outbox'}>Outbox</NavLink>
         {status?.demoMode && <>
           <p className="nav-head">Demo</p>
-          <button type="button" className="nav-item" onClick={() => setDialog('simulate')}><Icon name="whatsapp" />Simulate message</button>
-          <button type="button" className="nav-item" onClick={() => skip(1)}><Icon name="forward" />Skip ahead 1 hour</button>
-          <button type="button" className="nav-item" onClick={() => skip(24)}><Icon name="forward" />Skip ahead 1 day</button>
-          <button type="button" className="nav-item" onClick={reset}><Icon name="reset" />Reset demo data</button>
+          <button type="button" className="nav-item" title="Simulate message" onClick={() => setDialog('simulate')}><Icon name="whatsapp" /><span className="nav-label">Simulate message</span></button>
+          <button type="button" className="nav-item" title="Skip ahead 1 hour" onClick={() => skip(1)}><Icon name="forward" /><span className="nav-label">Skip ahead 1 hour</span></button>
+          <button type="button" className="nav-item" title="Skip ahead 1 day" onClick={() => skip(24)}><Icon name="forward" /><span className="nav-label">Skip ahead 1 day</span></button>
+          <button type="button" className="nav-item" title="Reset demo data" onClick={reset}><Icon name="reset" /><span className="nav-label">Reset demo data</span></button>
         </>}
         {!me ? <div className="acting" aria-hidden="true"><Bone w={36} h={36} r={18} /><Bone w={110} /></div> : (
-          <label className="acting">
+          <label className="acting" title={`Acting as ${me.name}`}>
             <Avatar name={me.name} size={36} />
             <span>
               <span className="sr">Acting as</span>
@@ -166,6 +183,7 @@ function Shell({ refresh }) {
               {status.skippedMs > 0 && <b>{duration(status.skippedMs)} ahead</b>}
             </span>
           )}
+          <button type="button" className="bell" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} title={dark ? 'Light mode' : 'Dark mode'} onClick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} size={18} /></button>
           <AlertsBell count={status?.openAlerts ?? 0} now={now} act={act} />
           <button type="button" className="button primary" onClick={() => setDialog('new')}><Icon name="plus" size={15} />Log a call or visit</button>
         </header>

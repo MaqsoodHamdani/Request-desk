@@ -23,6 +23,9 @@ const PATHS = {
   copy: <path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4" />,
   fork: <path d="M12 20.5v-8M12 12.5 5.5 6M12 12.5 18.5 6M5.5 10.5V6H10M14 6h4.5v4.5" />,
   wrench: <path d="M14.7 6.3a4.2 4.2 0 0 1 5.4-1.6L17.3 7.5l.4 2.1 2.1.4 2.8-2.8a4.2 4.2 0 0 1-5.7 5.2L9 20.3a2.1 2.1 0 0 1-3-3l7.9-7.9a4.2 4.2 0 0 1 .8-3.1z" transform="translate(-2 -.5)" />,
+  sidebar: <path d="M4.5 5h15a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9.5 5v14" />,
+  sun: <><circle cx="12" cy="12" r="3.8" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" /></>,
+  moon: <path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
 };
 PATHS.in_person = PATHS.person;

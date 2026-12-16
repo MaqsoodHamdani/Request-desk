@@ -70,7 +70,8 @@ export function AlertsBell({ count, now, act }) {
     if (e.newState !== 'open') return;
     const r = bell.current.getBoundingClientRect();
     panel.current.style.top = `${r.bottom + 8}px`;
-    panel.current.style.right = `${Math.max(16, document.documentElement.clientWidth - r.right)}px`;
+    const screen = document.documentElement.clientWidth; // the panel is 460px wide and never leaves the screen
+    panel.current.style.right = `${Math.max(16, Math.min(screen - r.right, screen - 476))}px`;
   };
   return (
     <>

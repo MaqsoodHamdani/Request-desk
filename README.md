@@ -52,6 +52,8 @@ Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear 
 
 The **Dashboard** shows the whole team's work. **Requests** lists every request and starts with the ones assigned to you. Filter it by status, assignee, priority and the date a request arrived.
 
+The button beside the name **Atlântico** shrinks the menu to icons. The moon in the header switches to dark mode. Both choices are kept in the browser.
+
 **Search** is at the right end of the filters on Requests, Decisions, Properties, Vendors, Alerts and Outbox. Press `/` to jump to it.
 
 - A tenant calls and gives only a number: search `912 345 678` on Requests. It is Marta Silva's, the open request is nobody's yet, and the blue line leads to it and to her two finished ones.

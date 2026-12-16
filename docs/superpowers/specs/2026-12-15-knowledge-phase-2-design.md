@@ -81,23 +81,22 @@ The open requests number links to the Requests page, filtered to that person. Fo
 LIS-014   Rua da Prata 12, Lisboa                          [+ Add note]
 Main person: [Ana Costa v]   Backup: [Javier Ruiz v]
 --------------------------------------+---------------------------
-PROPERTY QUIRKS                [Edit] | TENANTS
-Access:    key safe by the door       | Marta Silva, Portuguese
-Shut-offs: under the kitchen sink     | Infant at home
-Heating:   boiler, reset button left  | 2 past requests
-Note: radiator valve is stiff         | Note: offer earliest slot
---------------------------------------+---------------------------
-VENDORS              [Attach vendor]  | INVOICING EXCEPTIONS
-Fixa Lda, heating, +351 213 400 100   | Owner approves any work
-2 jobs here, last one 3 weeks ago     | over €200
---------------------------------------+---------------------------
-OPEN REQUESTS (only when there are any)
-#52 No heating since last night        Urgent   New
-------------------------------------------------------------------
-LOG                          [Everyone v] [Everything v]
-22 Nov  Ana   Request #41 done: replaced thermocouple (Fixa Lda)
-22 Nov  Ana   Note: valve needs replacing on the next visit
-08 Jul  Ana   Request #12 done: bled the radiators (Fixa Lda)
+PROPERTY QUIRKS                [Edit] | VENDORS   [Attach vendor]
+Access:    key safe by the door       | Fixa Lda, heating
+Shut-offs: under the kitchen sink     | 2 jobs here, 3 weeks ago
+Heating:   boiler, reset button left  |--------------------------
+Note: radiator valve is stiff         | TENANTS
+--------------------------------------| Marta Silva, Portuguese
+OPEN REQUESTS                         | Infant at home
+("No open requests" when none)        |--------------------------
+#52 No heating since last night       | INVOICING EXCEPTIONS
+    Urgent   New                      | Owner approves over €200
+--------------------------------------|
+LOG      [Everyone v] [Everything v]  |
+22 Nov  Ana   Request #41 done:       |
+              replaced thermocouple   |
+22 Nov  Ana   Note: valve needs       |
+              replacing next visit    |
 ```
 
 - **People:** one main person and one backup, both staff. They must be different people. Either can be empty. Anyone can fill an empty place. Only that person or a team lead can replace or remove someone, the same rule as for handover. **(proposed)**

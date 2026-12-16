@@ -67,6 +67,18 @@ export function PropertyPage({ id, me, staff, act }) {
             <NoteList notes={p.notes} act={act} />
           </section>
           <section className="card flush">
+            <div className="card-head"><h2>Open requests <span className="n muted">{p.openRequests.length}</span></h2></div>
+            {p.openRequests.length ? <ul className="rows">{p.openRequests.map((r) => (
+              <li key={r.id}>
+                <span className="row-main"><a className="strong" href={`#/request/${r.id}`}>#{r.id} {r.summary}</a><span className="muted small">{r.assignee ? `Assigned to ${r.assignee.name}` : 'Nobody is assigned'}</span></span>
+                <span className="row-side"><Level level={r.level} /><Status request={r} /></span>
+              </li>
+            ))}</ul> : <Empty title="No open requests">Nothing is waiting to be fixed at this property right now.</Empty>}
+          </section>
+          <Log log={p.log} />
+        </div>
+        <div className="span4 stack">
+          <section className="card flush">
             <div className="card-head">
               <h2>Vendors <span className="n muted">{p.vendors.length}</span></h2>
               <select className="filter-select push" aria-label="Attach a vendor" value="" onChange={(e) => act('POST', `${path}/vendors`, { vendorId: Number(e.target.value) }, 'Vendor attached')}>
@@ -76,27 +88,11 @@ export function PropertyPage({ id, me, staff, act }) {
             {p.vendors.length ? <ul className="rows">{p.vendors.map((v) => (
               <li key={v.id}>
                 <span className="row-icon"><Icon name="wrench" size={18} /></span>
-                <span className="row-main"><a className="strong" href={`#/vendor/${v.id}`}>{v.name}</a><span className="muted small">{v.tradeLabel}{v.phone && `, ${contact(v.phone)}`}</span></span>
-                <span className="row-side">
-                  <span className="small">{v.jobs ? `${plural(v.jobs, 'job')} here, last one ${date(v.lastJobAt)}` : 'No jobs here yet'}</span>
-                  <button type="button" className="quiet" aria-label={`Detach ${v.name}`} title="Detach" onClick={() => detach(v)}><Icon name="close" size={14} /></button>
-                </span>
+                <span className="row-main"><a className="strong" href={`#/vendor/${v.id}`}>{v.name}</a><span className="muted small">{v.tradeLabel}</span>{v.phone && <span className="muted small n">{contact(v.phone)}</span>}<span className="muted small">{v.jobs ? `${plural(v.jobs, 'job')} here, last one ${date(v.lastJobAt)}` : 'No jobs here yet'}</span></span>
+                <button type="button" className="quiet" aria-label={`Detach ${v.name}`} title="Detach" onClick={() => detach(v)}><Icon name="close" size={14} /></button>
               </li>
             ))}</ul> : <Empty title="No vendors yet">Attach one here, or choose one on a request.</Empty>}
           </section>
-          {p.openRequests.length > 0 && (
-            <section className="card flush">
-              <div className="card-head"><h2>Open requests <span className="n muted">{p.openRequests.length}</span></h2></div>
-              <ul className="rows">{p.openRequests.map((r) => (
-                <li key={r.id}>
-                  <span className="row-main"><a className="strong" href={`#/request/${r.id}`}>#{r.id} {r.summary}</a><span className="muted small">{r.assignee ? `Assigned to ${r.assignee.name}` : 'Nobody is assigned'}</span></span>
-                  <span className="row-side"><Level level={r.level} /><Status request={r} /></span>
-                </li>
-              ))}</ul>
-            </section>
-          )}
-        </div>
-        <div className="span4 stack">
           <section className="card">
             <h2>{p.tenants.length > 1 ? 'Tenants' : 'Tenant'}</h2>
             {p.tenants.length ? p.tenants.map((t) => (
@@ -118,7 +114,6 @@ export function PropertyPage({ id, me, staff, act }) {
           </section>
         </div>
       </div>
-      <Log log={p.log} />
 
       {dialog === 'note' && <AddNote subtitle={`${p.ref}, ${p.address}`} choices={choices} onClose={() => setDialog(null)} act={act} />}
       {dialog === 'facts' && <EditFacts p={p} path={path} onClose={() => setDialog(null)} act={act} />}
