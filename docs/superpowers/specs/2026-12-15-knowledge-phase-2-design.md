@@ -31,7 +31,7 @@ The user's idea, in short: one page per property that holds everything about it,
 - Adding or deleting properties, tenants and staff. A firm would import these. **(proposed)**
 - Owners and concierges as contacts. They go in notes.
 - Actual invoices and payments. Only the exceptions are recorded.
-- Planned leave dates and automatic cover. **(proposed)**
+- Planning an absence that starts later. It starts when it is saved. **(proposed)**
 
 It would be a failure if staff had to fill in long forms, or if the log had to be written by hand.
 
@@ -154,7 +154,19 @@ To: [Javier Ruiz v]
                                    [Cancel] [Hand over]
 ```
 
-- For leave, hand over the open requests only: Ana stays the main person, and her backup covers until she returns. For a resignation, tick both.
+- Handing over is for good. For leave, see Away and back. For a resignation, tick both.
+
+## Away and back
+
+Added 2026-12-17, approved by the user. On **Properties**, choose a person and click **Mark as away**: the first day back, and who covers. The suggested colleague is the backup at most of that person's properties. Only the person or a team lead can do this.
+
+- **Nothing is moved.** The app keeps who is away, who covers and until when, and works out the rest each time. On the first day back everything is the person's again by itself. **Back now** ends it early.
+- **One colleague covers everything.** Backups differ per property and some have none, so one name leaves no gaps. **(proposed)**
+- **Requests:** the cover sees them in their own lists, marked with who covers, and may reassign them.
+- **New requests** at properties where the person is the main person become theirs at once, so the cover sees them too. At other times new requests start unassigned, as before.
+- **Decisions** waiting for the person go to the cover. This includes a team lead's, but the cover can't change rules. Covering never lets anyone answer their own question.
+- **If the cover goes away too,** their cover takes both. Someone who is away can't be chosen.
+- **On return** the dashboard shows **While you were away**: each request a colleague touched, with the last thing done, until the person clicks **Got it**.
 - The new person takes Ana's place as main or backup. If they already had the other role there, they become main and the backup is left empty. Nobody is ever both. **(proposed)**
 - Only Ana or a team lead can do this, which matches the current rule for reassigning requests.
 - It all happens or none of it does. Every move is written to the logs.

@@ -10,6 +10,7 @@ import { openDb, tx } from './connection.js';
 import { makeRepos } from './repos.js';
 import { makeTriage } from '../services/triage.js';
 import { makeIntake } from '../services/intake.js';
+import { makeAway } from '../services/away.js';
 import { makeAlerts } from '../services/alerts.js';
 import { noneLlm } from '../providers/llm/none.js';
 import { CATEGORIES, categorise } from '../domain/categories.js';
@@ -429,12 +430,14 @@ export async function seed(db, now = new Date()) {
 
   const ids = tx(db, () => {
     db.exec('UPDATE requests SET duplicate_of = NULL, merged_into = NULL');
-    for (const t of ['settings', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
+    for (const t of ['settings', 'absences', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
     return seedBase(db, repos, now);
   });
 
   const triage = makeTriage({ repos, llm: noneLlm });
-  const intake = makeIntake({ db, repos, triage, clock: { now: () => now } });
+  const clock = { now: () => now };
+  const away = makeAway({ repos, clock });
+  const intake = makeIntake({ db, repos, triage, clock, away });
   const open = {};
   for (const [ref, who, channel, text, age, status, assignee, holdReason = null] of OPEN) {
     const tenantId = ref ? ids.tenantIdByName[who] : null;
@@ -471,7 +474,7 @@ export async function seed(db, now = new Date()) {
   }
 
   // Sample data arrives already late in places. Those alerts show in the app but are not emailed.
-  makeAlerts({ db, repos, clock: { now: () => now } }).check({ notify: false });
+  makeAlerts({ db, repos, clock, away }).check({ notify: false });
 }
 
 // npm run reset

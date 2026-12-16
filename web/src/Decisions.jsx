@@ -84,7 +84,7 @@ function DecisionCard({ d, me, now, act, query, onAnswer }) {
 
 /** The question, the facts and the buttons. On the Decisions page and on the request itself. */
 function Question({ d, me, now, act, mark = (text) => text, onAnswer }) {
-  const mine = isFor(d, me);
+  const mine = isFor(d, me), covering = d.sentTo.find((s) => s.id === me.id)?.for;
   const withdraw = async () => { if (await askFirst({ title: 'Withdraw this decision?', quote: d.question, text: 'Nobody will be asked to answer it any more.', button: 'Withdraw' })) act('POST', `/decisions/${d.id}/withdraw`, {}, 'Decision withdrawn'); };
   return (
     <>
@@ -110,9 +110,9 @@ function Question({ d, me, now, act, mark = (text) => text, onAnswer }) {
         ))}</ul>
       </>}
       <div className="decision-foot">
-        {!mine && <span className="muted small">Sent to {anyOf(d.sentTo)}</span>}
+        {(!mine || covering) && <span className="muted small">{covering ? `You answer this for ${covering}, who is away.` : `Sent to ${anyOf(d.sentTo)}`}</span>}
         <span className="actions push">
-          {(d.askedBy.id === me.id || isLead(me)) && <button type="button" className="button" onClick={withdraw}>Withdraw</button>}
+          {(d.askedBy.id === me.id || isLead(me) || me.covers.some((s) => s.id === d.askedBy.id)) && <button type="button" className="button" onClick={withdraw}>Withdraw</button>}
           {(mine || isLead(me)) && <>
             <button type="button" className="button" onClick={() => onAnswer(d, 'declined')}>{d.ownerMustAgree ? 'Owner said no' : 'Decline'}</button>
             <button type="button" className="button primary" onClick={() => onAnswer(d, 'approved')}>{d.ownerMustAgree ? 'Owner agreed' : 'Approve'}</button>

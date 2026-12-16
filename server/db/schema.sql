@@ -138,13 +138,24 @@ CREATE TABLE IF NOT EXISTS decisions (
   CHECK ((status = 'waiting') = (answered_at IS NULL))
 );
 
--- What happened to a request, or to a property itself. For a property, `reason` says what changed.
 -- Numbers and emails that are not in the tenant list, linked to a property by staff.
 CREATE TABLE IF NOT EXISTS known_senders (
   contact     TEXT PRIMARY KEY,
   property_id INTEGER NOT NULL REFERENCES properties(id)
 );
 
+-- Someone is away from started_at until back_at, and cover_id does their work. seen_at: they read what happened meanwhile.
+CREATE TABLE IF NOT EXISTS absences (
+  id         INTEGER PRIMARY KEY,
+  staff_id   INTEGER NOT NULL REFERENCES staff(id),
+  cover_id   INTEGER NOT NULL REFERENCES staff(id),
+  started_at TEXT NOT NULL,
+  back_at    TEXT NOT NULL,
+  seen_at    TEXT,
+  CHECK (staff_id <> cover_id)
+);
+
+-- What happened to a request, or to a property itself. For a property, `reason` says what changed.
 CREATE TABLE IF NOT EXISTS activity (
   id          INTEGER PRIMARY KEY,
   request_id  INTEGER REFERENCES requests(id),

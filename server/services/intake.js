@@ -11,7 +11,7 @@ export function classifiedReason(t) {
   return t.modelFailure ? `${text} AI unavailable (${t.modelFailure}); ranked by keyword rules.` : text;
 }
 
-export function makeIntake({ db, repos, triage, clock }) {
+export function makeIntake({ db, repos, triage, clock, away }) {
   /**
    * @param {{text: string, channel: string, propertyId?: number|null, tenantId?: number|null,
    *          sender?: string|null, receivedAt?: string, externalId?: string|null, unread?: boolean}} input
@@ -36,6 +36,11 @@ export function makeIntake({ db, repos, triage, clock }) {
 
     const t = await triage.triage({ text, unread, propertyId, tenantId, receivedAt });
 
+    // The main person is away: it becomes theirs now, so whoever covers sees it at once and it is theirs on return.
+    const place = propertyId && repos.properties.get(propertyId);
+    const cover = place?.mainStaffId && away.standIn(place.mainStaffId);
+    const covered = Boolean(cover) && cover !== place.mainStaffId;
+
     return tx(db, () => {
       // Look again: a second copy may have been saved while AI was answering.
       if (existing()) return { requestId: existing(), repeated: true };
@@ -47,13 +52,16 @@ export function makeIntake({ db, repos, triage, clock }) {
         summary: t.summary, category: t.category, categorySource: t.categorySource,
         level: t.level, levelSource: t.levelSource, aiConfidence: t.aiConfidence, safetyHazard: t.safetyHazard, needsCheck: t.needsCheck,
         baseScore: t.baseScore, reasons: t.reasons, status: 'new', receivedAt, triageNote: t.triageNote,
-        externalId, duplicateOf,
+        externalId, duplicateOf, assigneeId: covered ? place.mainStaffId : null,
       });
       repos.activity.insert({ requestId: id, actorId: actor?.id ?? null, type: 'created', toValue: channel, createdAt: receivedAt });
       repos.activity.insert({
         requestId: id, actorId: null, type: 'classified', toValue: t.level,
         reason: classifiedReason(t), createdAt: receivedAt,
       });
+      if (covered) {
+        repos.activity.insert({ requestId: id, actorId: null, type: 'assigned', toValue: place.mainName, reason: `Away, so ${repos.staff.get(cover).name} covers`, createdAt: receivedAt });
+      }
       if (duplicateOf) {
         repos.activity.insert({ requestId: id, actorId: null, type: 'duplicate_flagged', toValue: String(duplicateOf), createdAt: receivedAt });
       }

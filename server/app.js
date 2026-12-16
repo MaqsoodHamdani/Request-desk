@@ -13,6 +13,7 @@ import { makeVendors } from './services/vendors.js';
 import { makeNotes } from './services/notes.js';
 import { makeDecisions } from './services/decisions.js';
 import { makeHandover } from './services/handover.js';
+import { makeAway } from './services/away.js';
 import { makeAlerts } from './services/alerts.js';
 import { makeOutbox } from './services/outbox.js';
 import { makeClock } from './services/clock.js';
@@ -81,15 +82,16 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const repos = makeRepos(db);
   const clock = makeClock({ repos, base: now });
   const outbox = makeOutbox({ repos, messaging, mail, config, clock });
-  const alerts = makeAlerts({ db, repos, outbox, clock });
+  const away = makeAway({ repos, clock });
+  const alerts = makeAlerts({ db, repos, outbox, clock, away });
   const triage = makeTriage({ repos, llm, llmTimeoutMs: config.llmTimeoutMs });
-  const intake = makeIntake({ db, repos, triage, clock });
+  const intake = makeIntake({ db, repos, triage, clock, away });
   const properties = makeProperties({ db, repos, clock });
   const notes = makeNotes({ repos, clock });
   const handover = makeHandover({ db, repos, clock });
   const vendors = makeVendors({ repos });
-  const decisions = makeDecisions({ db, repos, clock, properties });
-  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions });
+  const decisions = makeDecisions({ db, repos, clock, properties, away });
+  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away });
 
   /** Runs after every change and every 30 seconds. Never fails the request that caused it. */
   function tick() {
@@ -122,7 +124,13 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     demoMode: config.demoMode,
   }));
 
-  on('GET', '/api/staff', () => repos.staff.list());
+  on('GET', '/api/staff', () => away.staff());
+  on('POST', '/api/staff/:id/away', ({ params, body, staff }) => away.set(reqId(params), {
+    coverId: id(body.coverId, 'coverId'), backAt: text(body.backAt, 'backAt', { max: 30, label: 'The first day back' }),
+  }, staff), { write: true });
+  on('DELETE', '/api/staff/:id/away', ({ params, staff }) => away.end(reqId(params), staff), { write: true });
+  on('GET', '/api/missed', ({ staff }) => away.missed(staff));
+  on('POST', '/api/missed/seen', ({ staff }) => away.seen(staff), { write: true });
 
   /** Choices for the forms. */
   on('GET', '/api/options', () => ({

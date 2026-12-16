@@ -3,6 +3,8 @@
 import { matches, readQuery } from './search.js';
 import { answeredBy, channelWord, contact, senderName } from './format.js';
 
+/** Assigned to this person, or to someone away whom they cover for. App.jsx adds `coveredBy`. */
+export const isMine = (r, meId) => Boolean(r.assignee) && [r.assignee.id, r.assignee.coveredBy?.id].includes(meId);
 const isOpen = (r) => r.status !== 'closed';
 
 export const SHOW = {
@@ -39,7 +41,7 @@ export function filterLink(filters = {}) {
 }
 
 /** The day on the viewer's calendar, as a date input writes it: 2026-12-15. */
-const dayOf = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+export const dayOf = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 /** First and last day to list, both included. Empty means no limit. */
 function dayRange({ date, from, to }, now) {
@@ -71,7 +73,7 @@ export function narrow(items, filters, meId, now) {
   const [first, last] = dayRange(filters, now);
   return items.filter((r) => {
     const day = dayOf(new Date(r.receivedAt));
-    return (who === 'any' || (who === 'none' ? !r.assignee : r.assignee?.id === (who === 'me' ? meId : Number(who))))
+    return (who === 'any' || (who === 'none' ? !r.assignee : who === 'me' ? isMine(r, meId) : r.assignee?.id === Number(who)))
       && (priority === 'any' || (priority === 'check' ? r.needsCheck : r.level === priority))
       && (!first || day >= first) && (!last || day <= last)
       && matches(requestRow(r), query);

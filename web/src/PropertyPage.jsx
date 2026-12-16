@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useData } from './api.js';
 import { filterLog, propertyLink } from './filters.js';
-import { LANGUAGE, contact, date, logText, mayMove, plural } from './format.js';
+import { LANGUAGE, contact, date, logText, mayMove, plural, staffOption } from './format.js';
 import { AddNote, NoteList } from './notes.jsx';
 import { RequestSkeleton } from './skeletons.jsx';
 import { Dialog, Empty, Field, FilterSelect, Icon, Level, Status, askFirst } from './ui.jsx';
@@ -28,7 +28,7 @@ export function PropertyPage({ id, me, staff, act }) {
       <label className="field" title={locked ? `Only ${now.name} or a team lead can change this` : undefined}>
         <span className="field-label">{label}</span>
         <select value={now?.id ?? ''} disabled={locked} onChange={(e) => act('PATCH', path, { [key]: Number(e.target.value) || null }, `${label} changed`)}>
-          <option value="">Nobody</option>{staff.filter((s) => s.id !== other?.id).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          <option value="">Nobody</option>{staff.filter((s) => s.id !== other?.id).map((s) => <option key={s.id} value={s.id}>{staffOption(s)}</option>)}
         </select>
       </label>
     );

@@ -44,7 +44,8 @@ Use **Simulate message** in the sidebar. It plays the part of WhatsApp or email 
 1. **See what is known.** Go back to Marta Silva's request. **Fixed here before** shows that Fixa Lda repaired the same boiler three weeks ago. **Good to know** shows how to reset it.
 2. **Add to it while working.** Choose **Fixa Lda** as the vendor and click **Mark as done**. Say what was done, and under **Anything the next person should know?** write "Valve must be replaced next time". The tenant's reply is in **Outbox**.
 3. **Find it later.** Click **Open property**. The note is under **Property quirks**, and the **Log** shows everything that happened there, including the decision. Under **Tenant**, **3 past requests** lists what Marta reported before and how each was fixed.
-4. **Hand over.** Open **Properties** and set the person filter to **Ana Costa**. Switch to **Carmen López**, click **Hand over** and move Ana's open requests to Javier. For someone who is leaving, tick the properties too: the decisions waiting for her move with them.
+4. **Cover a holiday.** Open **Properties**, set the person filter to **Ana Costa** and click **Mark as away**. Choose the day after tomorrow and save. Switch to **Javier Ruiz**: Ana's requests and decisions are now in Javier's lists. Finish one, click **Skip ahead 1 day** twice and switch back to Ana. Everything is Ana's again, and the **Dashboard** shows what happened meanwhile.
+5. **Hand over for good.** Set the person filter to **Ana Costa** again, click **Hand over**, and move the open requests and properties to Javier. The decisions waiting for Ana move with them.
 
 Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.
 
@@ -126,6 +127,7 @@ Each decision keeps the facts as they were, the answer and the reason. **Similar
 ## How knowledge is kept
 
 - A note is about a **property**, a **tenant**, a **vendor** or **invoicing**. It always shows who wrote it and when.
+- Someone who is **away** keeps their work. A colleague covers: sees their requests and new ones at their properties, and answers the decisions waiting for them, except a question the colleague asked. On the first day back it all returns by itself.
 - Notes are not edited. A removed note leaves the page but stays on record, with who removed it.
 - The log is not written by hand. It is read from what staff did and wrote.
 - Each property has a main person and a backup. Anyone can fill an empty place. Only that person or a team lead can replace them or hand over their work.
@@ -147,7 +149,7 @@ Properties, tenants and vendors are sample data in the app's own database. All a
 ```
 server/domain      ranking rules, time limits and decision rules, no database
 server/services    what the app does: intake, triage, requests, alerts, outbox,
-                   properties, vendors, notes, handover, decisions
+                   properties, vendors, notes, handover, away, decisions
 server/providers   outside services, real and mock
 server/db          SQLite schema, queries, sample data
 web/src            React screens

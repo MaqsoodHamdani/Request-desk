@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useData } from './api.js';
-import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, SOURCE_LABEL, activityText, anyOf, channelWord, contact, date, duration, senderName, when } from './format.js';
+import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, SOURCE_LABEL, activityText, anyOf, awayText, channelWord, contact, date, duration, senderName, staffOption, when } from './format.js';
 import { filterLink } from './filters.js';
 import { RequestSkeleton } from './skeletons.jsx';
 import { Icon, Level, Status, Tile } from './ui.jsx';
@@ -26,6 +26,7 @@ export function RequestPage({ id, me, staff, now, act }) {
   const first = asked && 'Answer or withdraw the decision first';
   const patch = (body, done) => act('PATCH', `/requests/${r.id}`, body, done);
   const late = alerts?.open.filter((a) => a.request.id === r.id) ?? [];
+  const assigneeAway = staff.find((s) => s.id === r.assignee?.id)?.away;
   const start = () => patch({ status: 'in_progress', ...(r.assignee ? {} : { assigneeId: me.id }) }, 'Work started');
   const changeStatus = (value) => {
     const [status, holdReason] = value.split(':');
@@ -117,8 +118,9 @@ export function RequestPage({ id, me, staff, now, act }) {
                 <option value="waiting:other">On hold: other reason</option>
               </Select>
               <Select label="Assignee" value={r.assignee?.id ?? ''} onChange={(v) => patch({ assigneeId: v ? Number(v) : null }, 'Assignee changed')}>
-                <option value="">Unassigned</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                <option value="">Unassigned</option>{staff.map((s) => <option key={s.id} value={s.id}>{staffOption(s)}</option>)}
               </Select>
+              {assigneeAway && <p className="muted small none">{awayText(assigneeAway)}</p>}
               <Select label="Vendor" value={r.contractor?.id ?? ''} onChange={(v) => patch({ contractorId: v ? Number(v) : null }, 'Vendor changed')}>
                 <option value="">None yet</option><VendorOptions vendors={options?.contractors ?? []} here={r.knowledge?.vendorIds ?? []} />
               </Select>

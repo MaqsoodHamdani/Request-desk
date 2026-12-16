@@ -204,7 +204,7 @@ h2 + .notes > li:first-child, summary + .notes > li:first-child { border-top: 0;
 .card-head > select.push { width: 200px; } .log-head { flex-wrap: wrap; } .log-head .filter-select:first-of-type { margin-left: auto; }
 .timeline.log { margin: 0; padding: 0 20px 8px; } .timeline.log li { grid-template-columns: 96px 130px minmax(0, 1fr); } .timeline.log li:first-child { border-top: 1px solid var(--line); } .log a:hover { text-decoration: underline; }
 .sub { margin: 16px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); } .sub + .notes { margin-top: 6px; } .link.inline { font-size: inherit; font-weight: 500; }
-.history { margin: 0; } .history li:first-child { border-top: 0; padding-top: 0; } .history .block { margin-top: 4px; }
+.missed li > span:first-child { flex: 1; min-width: 0; } .activity-feed.missed li > span:last-child { flex: none; } .history { margin: 0; } .history li:first-child { border-top: 0; padding-top: 0; } .history .block { margin-top: 4px; }
 .stack.tight { gap: 8px; } .stack.tight legend { padding-bottom: 8px; } summary h2 { display: inline; }
 
 /* Decisions */

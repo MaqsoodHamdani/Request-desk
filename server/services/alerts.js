@@ -20,7 +20,8 @@ const PROBLEM = {
 };
 const LEVEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 
-function alertEmail(r, type, decision) {
+/** @param {string|undefined} cover who does it while the assignee is away */
+function alertEmail(r, type, decision, cover) {
   return {
     subject: `Late: request #${r.id} ${PROBLEM[type]}`,
     body: [
@@ -31,12 +32,12 @@ function alertEmail(r, type, decision) {
       `Priority: ${LEVEL[r.level]}${type === 'check' ? `. ${r.needsCheck}.` : ''}`,
       `Property: ${r.propertyRef ? `${r.propertyRef}, ${r.propertyAddress}` : 'Not matched to a property'}`,
       `Tenant: ${r.tenantName ?? r.sender ?? 'Unknown'}`,
-      `Assigned to: ${r.assigneeName ?? 'Nobody'}`,
+      `Assigned to: ${r.assigneeName ?? 'Nobody'}${cover ? ` (away, ${cover} covers)` : ''}`,
     ].join('\n'),
   };
 }
 
-export function makeAlerts({ db, repos, outbox, clock }) {
+export function makeAlerts({ db, repos, outbox, clock, away }) {
   /** @param {{notify?: boolean}} opts notify: false records alerts without emailing (sample data) */
   function check({ notify = true } = {}) {
     const now = clock.now();
@@ -49,6 +50,8 @@ export function makeAlerts({ db, repos, outbox, clock }) {
       }
     }
 
+    const coverOf = (id) => { const c = id && away.standIn(id); return c && c !== id ? repos.staff.get(c).name : undefined; };
+
     tx(db, () => {
       for (const a of repos.alerts.open()) {
         const key = `${a.requestId}:${a.type}`;
@@ -59,7 +62,7 @@ export function makeAlerts({ db, repos, outbox, clock }) {
       for (const a of repos.alerts.clearedByHand()) if (due.get(`${a.requestId}:${a.type}`)?.dueAt === a.dueAt) due.delete(`${a.requestId}:${a.type}`);
       for (const { request, type, dueAt } of due.values()) {
         repos.alerts.insert({ requestId: request.id, type, dueAt, createdAt: nowIso });
-        if (notify) outbox.toReviewer({ requestId: request.id, kind: 'alert', ...alertEmail(request, type, waiting.get(request.id)) });
+        if (notify) outbox.toReviewer({ requestId: request.id, kind: 'alert', ...alertEmail(request, type, waiting.get(request.id), coverOf(request.assigneeId)) });
       }
     });
   }

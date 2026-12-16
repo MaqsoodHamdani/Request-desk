@@ -70,7 +70,7 @@ const moreOf = (r) => searchable([
   ['Category', CATEGORIES[r.category]?.label], ['Message', r.rawText], ['How it was fixed', r.resolutionNote],
 ]);
 
-export function makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions }) {
+export function makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away }) {
   function mustGet(id) {
     const r = repos.requests.get(id);
     if (!r) throw notFound('That request does not exist');
@@ -187,8 +187,8 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     if ('assigneeId' in patch && patch.assigneeId !== r.assigneeId) {
       const to = patch.assigneeId === null ? null : repos.staff.get(patch.assigneeId);
       if (patch.assigneeId !== null && !to) throw badRequest('That staff member does not exist', 'assigneeId');
-      // T6: anyone can take unassigned work or move their own; only a lead moves someone else's.
-      if (!mayMove(actor, r.assigneeId)) {
+      // T6: anyone can take unassigned work or move their own; only a lead, or whoever covers, moves someone else's.
+      if (!mayMove(actor, r.assigneeId) && !away.covers(actor.id, r.assigneeId)) {
         throw forbidden(`Only a lead can reassign a request that belongs to ${r.assigneeName}`);
       }
       changes.assigneeId = patch.assigneeId;

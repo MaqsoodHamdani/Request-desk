@@ -22,7 +22,7 @@ function inCommon(a, b) {
   return { count: same.length, text: same.join(', ').replace(/^s/, 'S') };
 }
 
-export function makeDecisions({ db, repos, clock, properties }) {
+export function makeDecisions({ db, repos, clock, properties, away }) {
   const toRule = (r) => ({
     id: r.id, type: r.type, propertyId: r.propertyId, category: r.category, overCents: r.overCents, upToCents: r.upToCents, action: r.action,
     text: ruleText(r, { propertyRef: r.propertyRef, categoryLabel: CATEGORIES[r.category]?.label }),
@@ -42,8 +42,21 @@ export function makeDecisions({ db, repos, clock, properties }) {
   }
 
   const leads = () => repos.staff.list().filter(isLead);
-  /** The property's people it was sent to. Empty when it is the team lead's. Read from today's people, so a handover moves it too. */
-  const sentToIds = (d) => answerers(d.ruleAction ?? 'lead', d.propertyId ? d : null, d.askedBy);
+  /**
+   * Who a waiting decision is for, from today's people: a handover moves it too, and whoever covers stands in for someone away.
+   * Nobody answers their own question because they cover: it goes to the next person, or waits for the lead.
+   * @returns {{lead: boolean, own: number[], to: {id: number, forId: number}[]}} own: the people themselves, away or not
+   */
+  function sentTo(d) {
+    // Each person once, and as themselves rather than as a cover.
+    const standIns = (ids) => ids.map((forId) => ({ id: away.standIn(forId), forId }))
+      .sort((a, b) => (a.id !== a.forId) - (b.id !== b.forId)).filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i);
+    const own = answerers(d.ruleAction ?? 'lead', d.propertyId ? d : null, d.askedBy);
+    const to = standIns(own).filter((x) => d.ruleAction === 'owner' || x.id !== d.askedBy);
+    if (to.length) return { lead: false, own, to };
+    const lead = leads().map((s) => s.id);
+    return { lead: true, own: lead, to: standIns(lead).map((x) => (x.id === d.askedBy ? { id: x.forId, forId: x.forId } : x)) };
+  }
 
   /**
    * Spending approved on this request, plus that of reports merged in after it was approved.
@@ -62,14 +75,13 @@ export function makeDecisions({ db, repos, clock, properties }) {
   const declinedBefore = (request) => [request, ...repos.requests.mergedInto(request.id)].some((r) => repos.decisions.hasDeclinedSpending(r.id));
 
   function view(d) {
-    const ids = d.status === 'waiting' ? sentToIds(d) : [];
     return {
       id: d.id, type: d.type, typeLabel: TYPES[d.type].label, question: d.question, costCents: d.costCents, status: d.status,
       askedBy: person(d.askedBy, d.askerName), askedAt: d.askedAt,
       answeredBy: person(d.answeredBy, d.answererName), byOwner: byOwner(d), answeredAs: d.answeredAs, answeredAt: d.answeredAt, reason: d.reason,
       isExample: Boolean(d.isExample), declinedBefore: d.facts.declinedBefore,
       rule: d.ruleId ? { id: d.ruleId, action: d.ruleAction, text: toRule(repos.rules.get(d.ruleId)).text } : null,
-      sentTo: d.status !== 'waiting' ? [] : ids.length ? ids.map((id) => person(id, repos.staff.get(id).name)) : leads().map((s) => person(s.id, s.name)),
+      sentTo: d.status !== 'waiting' ? [] : sentTo(d).to.map(({ id, forId }) => ({ ...person(id, repos.staff.get(id).name), ...(id !== forId && { for: repos.staff.get(forId).name }) })),
       request: {
         id: d.requestId, summary: d.summary, level: d.level, status: d.requestStatus, category: d.category, categoryLabel: CATEGORIES[d.category]?.label ?? d.category,
         property: d.propertyId ? { id: d.propertyId, ref: d.propertyRef, address: d.propertyAddress, city: d.propertyCity } : null,
@@ -115,7 +127,7 @@ export function makeDecisions({ db, repos, clock, properties }) {
     };
   }
 
-  const isFor = (d, staff) => { const ids = sentToIds(d); return ids.length ? ids.includes(staff.id) : isLead(staff); };
+  const isFor = (d, staff) => sentTo(d).to.some((x) => x.id === staff.id);
   const countFor = (staff) => (staff ? repos.decisions.waiting().filter((d) => isFor(d, staff)).length : 0);
 
   /** For the request page. */
@@ -172,14 +184,15 @@ export function makeDecisions({ db, repos, clock, properties }) {
   function answer(id, { answer: status, reason, rule = null }, actor) {
     const d = mustGet(id);
     mustWait(d);
-    const ids = sentToIds(d);
+    const { lead, own, to } = sentTo(d);
+    const ids = [...new Set([...own, ...to.map((x) => x.id)])];
     if (!isLead(actor) && !ids.includes(actor.id)) {
-      throw forbidden(`Only ${[...ids.map((x) => repos.staff.get(x).name), 'a team lead'].join(', ').replace(/, ([^,]*)$/, ' or $1')} can answer this`);
+      throw forbidden(`Only ${[...to.map((x) => repos.staff.get(x.id)).filter((s) => !isLead(s)).map((s) => s.name), 'a team lead'].join(', ').replace(/, ([^,]*)$/, ' or $1')} can answer this`);
     }
     if (rule && d.ruleAction === 'owner') throw badRequest('The owner is asked every time, so this can\'t become a rule', 'rule');
     if (rule && rule.type !== d.type) throw badRequest('The rule must be about the same type of decision', 'rule');
     tx(db, () => {
-      repos.decisions.update(id, { status, reason, answeredBy: actor.id, answeredAs: ids.includes(actor.id) ? 'main' : 'lead', answeredAt: clock.now().toISOString() });
+      repos.decisions.update(id, { status, reason, answeredBy: actor.id, answeredAs: !lead && ids.includes(actor.id) ? 'main' : 'lead', answeredAt: clock.now().toISOString() });
       log(d.requestId, actor.id, { type: 'decision_answered', fromValue: title(d), toValue: d.ruleAction === 'owner' ? `owner_${status}` : status, reason });
       if (rule) saveRule(rule, actor);
     });
@@ -189,7 +202,7 @@ export function makeDecisions({ db, repos, clock, properties }) {
   function withdraw(id, actor) {
     const d = mustGet(id);
     mustWait(d);
-    if (d.askedBy !== actor.id && !isLead(actor)) throw forbidden(`Only ${d.askerName} or a team lead can withdraw this`);
+    if (d.askedBy !== actor.id && !isLead(actor) && !away.covers(actor.id, d.askedBy)) throw forbidden(`Only ${d.askerName} or a team lead can withdraw this`);
     tx(db, () => {
       repos.decisions.update(id, { status: 'withdrawn', answeredBy: actor.id, answeredAt: clock.now().toISOString() });
       log(d.requestId, actor.id, { type: 'decision_withdrawn', toValue: title(d) });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Refresh, api, getStaffId, setStaffId, useData } from './api.js';
-import { duration, longDay, time } from './format.js';
+import { day, duration, longDay, time } from './format.js';
 import { AskFirst, Avatar, Icon, askFirst } from './ui.jsx';
 import { Dashboard } from './Dashboard.jsx';
 import { Requests } from './Requests.jsx';
@@ -12,7 +12,7 @@ import { VendorPage, Vendors } from './Vendors.jsx';
 import { Alerts, AlertsBell, Outbox } from './Lists.jsx';
 import { Bone, PageSkeleton } from './skeletons.jsx';
 import { NewRequest, Simulate } from './dialogs.jsx';
-import { readAlertFilters, readDecisionFilters, readFilters, readPropertyFilters, readVendorFilters } from './filters.js';
+import { isMine, readAlertFilters, readDecisionFilters, readFilters, readPropertyFilters, readVendorFilters } from './filters.js';
 
 function useRoute() {
   const read = () => {
@@ -129,11 +129,15 @@ function Shell({ refresh }) {
     }
   };
 
-  const items = queue?.items;
+  // Someone away keeps their requests. Everywhere they are listed, the cover is named too.
+  const items = useMemo(() => {
+    const cover = new Map(staff?.filter((s) => s.away).map((s) => [s.id, s.away.cover]));
+    return queue?.items.map((r) => (cover.has(r.assignee?.id) ? { ...r, assignee: { ...r.assignee, coveredBy: cover.get(r.assignee.id) } } : r));
+  }, [queue, staff]);
   const now = status?.now;
   const title = TITLES[route.page] ?? 'Dashboard';
   const inList = route.page === 'requests';
-  const mine = items?.filter((i) => i.status !== 'closed' && i.assignee?.id === me?.id).length;
+  const mine = items?.filter((i) => i.status !== 'closed' && isMine(i, me?.id)).length;
 
   return (
     <div className="shell">
@@ -168,7 +172,7 @@ function Shell({ refresh }) {
               <select value={me.id} onChange={(e) => { setStaffId(e.target.value); setStaff(Number(e.target.value)); refresh(); }}>
                 {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
               </select>
-              <small>{me.role === 'lead' ? 'Team lead' : 'Coordinator'}</small>
+              <small>{me.away ? `Back ${day(me.away.backAt)}` : me.role === 'lead' ? 'Team lead' : 'Coordinator'}</small>
             </span>
           </label>
         )}
@@ -194,7 +198,7 @@ function Shell({ refresh }) {
               : inList ? <Requests filters={readFilters(route.query)} items={items} me={me} staff={staff} now={now} />
               : route.page === 'request' ? <RequestPage key={route.id} id={route.id} me={me} staff={staff} now={now} act={act} />
               : route.page === 'decisions' ? <Decisions filters={readDecisionFilters(route.query)} me={me} now={now} act={act} />
-              : route.page === 'properties' ? <Properties filters={readPropertyFilters(route.query)} requests={items} me={me} staff={staff} act={act} />
+              : route.page === 'properties' ? <Properties filters={readPropertyFilters(route.query)} requests={items} me={me} staff={staff} now={now} act={act} />
               : route.page === 'property' ? <PropertyPage key={route.id} id={route.id} me={me} staff={staff} act={act} />
               : route.page === 'vendors' ? <Vendors filters={readVendorFilters(route.query)} />
               : route.page === 'vendor' ? <VendorPage key={route.id} id={route.id} act={act} />

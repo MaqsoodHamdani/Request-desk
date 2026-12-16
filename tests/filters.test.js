@@ -24,6 +24,8 @@ const found = (patch, q = '') => ids(narrow(items, { ...any, ...patch, q }, 7, N
 
 test('assignee, priority and search narrow the list together', () => {
   assert.deepEqual(found({ who: 'me' }), [2, 4]);
+  const covered = { ...items[2], assignee: { ...items[2].assignee, coveredBy: { id: 7, name: 'Ana Costa' } } };
+  assert.deepEqual(ids(narrow([covered], { ...any, who: 'me' }, 7, NOW)), [3], 'whoever covers sees it as theirs');
   assert.deepEqual(found({ who: 'none', priority: 'urgent' }), [1]);
   assert.deepEqual(found({ priority: 'check' }), [1]);
   assert.deepEqual(found({}, 'agua'), [1]);

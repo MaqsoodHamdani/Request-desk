@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { useData } from './api.js';
-import { CHANNEL_LABEL, DUE_VERB, LEVELS, LEVEL_LABEL, activityText, ago, countByLevel, dayDiff, dueText, duration, levelSentence, senderName, time, when, plural } from './format.js';
-import { ALERTS, filterLink } from './filters.js';
+import { anyOf, date, CHANNEL_LABEL, DUE_VERB, LEVELS, LEVEL_LABEL, activityText, ago, countByLevel, dayDiff, dueText, duration, levelSentence, senderName, time, when, plural } from './format.js';
+import { ALERTS, filterLink, isMine } from './filters.js';
 import { whyText } from './Requests.jsx';
 import { DashboardSkeleton, RowsSkeleton } from './skeletons.jsx';
 import { Empty, Icon, Level, LevelBar, NeedsCheck, Status, Tile } from './ui.jsx';
@@ -10,11 +11,20 @@ const left = (r, now) => new Date(r.dueAt) - new Date(now);
 /** The whole team's work at a glance: what to start with, what just came in, and what is stuck. */
 export function Dashboard({ items, me, now, act, onSimulate }) {
   const { data: activity } = useData('/activity');
+  const { data: missed } = useData('/missed');
   if (!items) return <DashboardSkeleton />;
   const open = items.filter((r) => r.status !== 'closed');
   return (
     <>
       <Greeting items={open} me={me} now={now} />
+      {me.away && (
+        <div className="banner">
+          <Icon name="calendar" size={18} />
+          <p><strong>You are marked as away until {date(me.away.backAt)}.</strong> {me.away.cover.name} sees your requests and can answer your decisions.</p>
+          <button type="button" className="button primary" onClick={() => act('DELETE', `/staff/${me.id}/away`, undefined, 'Welcome back')}>I am back</button>
+        </div>
+      )}
+      {missed && <Missed {...missed} now={now} act={act} />}
       <Numbers items={open} now={now} />
       <div className="grid">
         <StartHere items={open} me={me} now={now} act={act} onSimulate={onSimulate} />
@@ -34,7 +44,7 @@ function Greeting({ items, me, now }) {
   const hour = new Date(now).getHours();
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const emergencies = items.filter((i) => i.level === 'emergency' && i.status === 'new');
-  const mine = items.filter((i) => i.assignee?.id === me.id);
+  const mine = items.filter((i) => isMine(i, me.id));
   const late = mine.filter((i) => i.overdue).length;
   const unsure = items.filter((i) => i.needsCheck).length;
   return (
@@ -43,9 +53,36 @@ function Greeting({ items, me, now }) {
       <p className="lead">
         {emergencies.length > 0 && <a className="late" href={emergencies.length === 1 ? `#/request/${emergencies[0].id}` : filterLink({ show: 'new', priority: 'emergency', who: 'any' })}>{emergencies.length === 1 ? `An emergency${emergencies[0].property ? ` at ${emergencies[0].property.ref}` : ''} is` : `${emergencies.length} emergencies are`} waiting for someone.</a>}{' '}
         {mine.length ? <>You have <a className="link" href={filterLink()}>{plural(mine.length, 'open request')}</a>{late ? `, ${late} of them late` : ', none of them late'}.</> : 'Nothing is assigned to you right now.'}
+        {me.covers.length > 0 && ` You cover for ${anyOf(me.covers).replaceAll(' or ', ' and ')}, so their work is in your lists.`}
         {unsure > 0 && <> <a className="link" href={filterLink({ priority: 'check', who: 'any' })}>{plural(unsure, 'priority', 'priorities')} to check</a>.</>}
       </p>
     </div>
+  );
+}
+
+const FEW = 6;
+
+/** For someone who was away: what happened to their requests, each once with the last thing done. */
+function Missed({ from, to, cover, arrived, finished, changes, now, act }) {
+  const [all, setAll] = useState(false);
+  const counts = [finished && `${plural(finished, 'request')} finished`, arrived && `${plural(arrived, 'new request')} came in`].filter(Boolean).join(', ');
+  return (
+    <section className="card flush" aria-labelledby="missed-title">
+      <div className="card-head">
+        <h2 id="missed-title">While you were away</h2>
+        <span className="muted small">{date(from)} to {date(to)}, covered by {cover.name}{counts && `. ${counts}`}</span>
+        <button type="button" className="button push" onClick={() => act('POST', '/missed/seen', {})}>Got it</button>
+      </div>
+      {changes.length ? (
+        <ul className="activity-feed missed">{(all ? changes : changes.slice(0, FEW)).map((a) => (
+          <li key={a.id}>
+            <span><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {a.request.summary}</a><span className="muted small block">{activityText(a)}</span></span>
+            <span className="n muted small">{when(a.createdAt, now)}</span>
+          </li>
+        ))}</ul>
+      ) : <Empty title="Nothing changed">Nobody needed to touch your requests.</Empty>}
+      {!all && changes.length > FEW && <div className="bell-foot"><button type="button" className="button" onClick={() => setAll(true)}>Show all {changes.length}</button></div>}
+    </section>
   );
 }
 
@@ -97,7 +134,7 @@ function StartHere({ items, me, now, act, onSimulate }) {
           <ul>
             <li><Icon name="building" size={16} /><span>{r.property ? `${r.property.ref}, ${r.property.address}, ${r.property.city}` : 'No property matched yet'}</span></li>
             <li><Icon name={r.channel} size={16} /><span>{senderName(r)} by {CHANNEL_LABEL[r.channel]}, {ago(r.receivedAt, now)}</span></li>
-            <li><Icon name={r.assignee ? 'person' : 'nobody'} size={16} /><span>{r.assignee ? `Assigned to ${r.assignee.name}` : 'Nobody assigned yet'}</span></li>
+            <li><Icon name={r.assignee ? 'person' : 'nobody'} size={16} /><span>{r.assignee ? `Assigned to ${r.assignee.name}${r.assignee.coveredBy ? `, away: ${r.assignee.coveredBy.name} covers` : ''}` : 'Nobody assigned yet'}</span></li>
           </ul>
           <div className="actions">
             <button type="button" className="button primary" onClick={start}>Start work</button>
@@ -196,7 +233,7 @@ function LateOnes({ items, now }) {
       {late.length ? (
         <ul className="activity-feed late-ones">{late.slice(0, 5).map((r) => (
           <li key={r.id}>
-            <span><a className="el strong" href={`#/request/${r.id}`} title={r.summary}>{r.summary}</a><span className="muted small block">{ALERTS[r.dueType]}, {r.assignee ? r.assignee.name : 'nobody assigned'}</span></span>
+            <span><a className="el strong" href={`#/request/${r.id}`} title={r.summary}>{r.summary}</a><span className="muted small block">{ALERTS[r.dueType]}, {r.assignee ? `${r.assignee.name}${r.assignee.coveredBy ? ` (away, ${r.assignee.coveredBy.name} covers)` : ''}` : 'nobody assigned'}</span></span>
             <span><Level level={r.level} /><span className="late small n block">{dueText(r, now)}</span></span>
           </li>
         ))}</ul>

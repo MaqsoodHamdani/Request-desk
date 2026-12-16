@@ -103,6 +103,12 @@ export function makeRepos(db) {
       get: (id) => one('SELECT * FROM staff WHERE id = ?', id),
       insert: (s) => insert(db, 'staff', s),
     },
+    absences: {
+      current: (staffId, now) => one('SELECT * FROM absences WHERE staff_id = ? AND back_at > ? ORDER BY id DESC LIMIT 1', staffId, now),
+      latest: (staffId) => one('SELECT * FROM absences WHERE staff_id = ? ORDER BY id DESC LIMIT 1', staffId),
+      insert: (a) => insert(db, 'absences', a),
+      update: (id, patch) => update(db, 'absences', id, patch),
+    },
     properties: {
       get: (id) => one(`${PROPERTY_SELECT} WHERE p.id = ?`, id),
       listFull: () => all(`${PROPERTY_SELECT} ORDER BY p.ref`),
@@ -244,6 +250,14 @@ export function makeRepos(db) {
         WHERE (a.property_id = ?1 OR r.property_id = ?1)
           AND a.type NOT IN ('replied', 'duplicate_flagged') AND NOT (a.type = 'classified' AND a.actor_id IS NULL)
         ORDER BY a.created_at DESC, a.id DESC`, propertyId),
+      /** What others did between two times to someone's requests and to those at properties where they are the main person. Newest first. */
+      missedBy: (staffId, from, to) => all(`
+        SELECT a.*, s.name AS actor_name, r.summary AS request_summary
+        FROM activity a JOIN requests r ON r.id = a.request_id
+        LEFT JOIN staff s ON s.id = a.actor_id LEFT JOIN properties p ON p.id = r.property_id
+        WHERE (r.assignee_id = ?1 OR p.main_staff_id = ?1) AND a.created_at > ?2 AND a.created_at <= ?3
+          AND a.actor_id IS NOT ?1 AND (a.actor_id IS NOT NULL OR a.type = 'created')
+        ORDER BY a.created_at DESC, a.id DESC`, staffId, from, to),
       recent: (limit) => all(`
         SELECT a.*, s.name AS actor_name, r.channel, r.sender, r.level, p.ref AS property_ref, t.full_name AS tenant_name
         FROM activity a

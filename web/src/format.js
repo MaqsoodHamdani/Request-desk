@@ -78,7 +78,7 @@ export function activityText(a) {
     case 'level_changed': return `Priority changed from ${LEVEL_LABEL[a.fromValue]} to ${LEVEL_LABEL[a.toValue]}${by}. ${a.reason ?? ''}`;
     case 'level_checked': return `Priority ${LEVEL_LABEL[a.toValue]} checked${by}`;
     case 'status_changed': return `${status(a.toValue)}${a.reason ? `: ${HOLD_LABEL[a.reason] ?? a.reason}` : ''}${by}`;
-    case 'assigned': return a.toValue && a.toValue === who ? `${who} took this request` : a.toValue ? `Assigned to ${a.toValue}${by}` : `Unassigned${by}`;
+    case 'assigned': return a.toValue && a.toValue === who ? `${who} took this request` : a.toValue ? `Assigned to ${a.toValue}${by}${a.reason ? `. ${a.reason}` : ''}` : `Unassigned${by}`;
     case 'contractor_set': return a.toValue ? `Vendor set to ${a.toValue}${by}` : `Vendor removed${by}`;
     case 'linked': if (a.reason === 'Sender') return a.toValue ? `${contact(a.fromValue)} remembered for ${a.toValue}${by}` : `${contact(a.fromValue)} no longer remembered${by}`;
       return `${a.reason} ${a.toValue ? `set to ${a.toValue}` : 'removed'}${by}`;
@@ -101,8 +101,12 @@ export const ANSWER_LABEL = { waiting: 'Waiting', approved: 'Approved', declined
 const OWNER_SAID = { approved: 'Owner agreed', declined: 'Owner said no' };
 /** Who answered a decision. For the owner's answer: what they said, and who wrote it down. */
 export const answeredBy = (d) => (d.byOwner ? `${OWNER_SAID[d.status]}, recorded by ${d.answeredBy.name}` : d.answeredBy?.name ?? 'Rule');
-/** "Ana Costa or Javier Ruiz" */
-export const anyOf = (people) => people.map((p) => p.name).join(' or ');
+/** "Ana Costa or Javier Ruiz (for Carmen López)" */
+export const anyOf = (people) => people.map((p) => (p.for ? `${p.name} (for ${p.for})` : p.name)).join(' or ');
+/** "Ana Costa" in a list of staff to choose from. */
+export const staffOption = (s) => (s.away ? `${s.name} (away)` : s.name);
+/** "Away, back on 24 Dec 2026. Javier Ruiz covers." */
+export const awayText = ({ backAt, cover }) => `Away, back on ${date(backAt)}. ${cover.name} covers.`;
 
 /** The same rule as on the server: an empty place, your own, or you lead the team. */
 export const mayMove = (me, person) => !person || person.id === me.id || me.role === 'lead';

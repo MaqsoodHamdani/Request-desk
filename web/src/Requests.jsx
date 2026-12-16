@@ -77,7 +77,7 @@ function Table({ rows, now, closed, query }) {
               <td><span className="with-tile"><Tile property={r.property} /><span><span className="el strong">{r.property ? mark(r.property.ref) : 'Not matched'}</span><span className="el muted">{r.property ? mark(r.property.address) : 'Link a property'}</span></span></span></td>
               <td><span className="el">{mark(senderName(r))}</span><span className="muted channel" title={CHANNEL_LABEL[r.channel]}><Icon name={r.channel} size={13} />{ago(r.receivedAt, now)}</span></td>
               <td className="n">{closed ? when(r.closedAt, now) : <><span className={r.overdue ? 'late' : ''}>{dueText(r, now)}</span><span className="muted block">to {DUE_VERB[r.dueType]?.toLowerCase()}</span></>}</td>
-              <td>{r.assignee ? <span className="person"><Avatar name={r.assignee.name} /><span className="el">{mark(r.assignee.name.split(' ')[0])}</span></span> : <span className="muted">Unassigned</span>}</td>
+              <td>{r.assignee ? <><span className="person"><Avatar name={r.assignee.name} /><span className="el">{mark(r.assignee.name.split(' ')[0])}</span></span>{r.assignee.coveredBy && <span className="el muted small">{r.assignee.coveredBy.name.split(' ')[0]} covers</span>}</> : <span className="muted">Unassigned</span>}</td>
               <td><Status request={r} /></td>
             </tr>
           ))}
