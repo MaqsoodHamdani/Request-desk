@@ -127,7 +127,7 @@ No new outside services are needed.
   - Questions written to trick it: 1 of 8 worked before the prompt was tightened, 0 of 16 after.
   - Rerun of 142 questions: 137 right, 4 sent to the team lead without need, 1 wrong. The wrong one was a date misjudged, and it was right in 15 of 15 repeats.
 
-Claude wrote every test message, so accuracy on real messages may be lower.
+The test messages were written for testing, not taken from real tenants, so accuracy on real messages may be lower.
 
 ### Who sees what
 

@@ -29,7 +29,7 @@ The user asked for AI here after all, only to apply the rules the firm wrote: "W
 - Each decision keeps which rule AI picked and how sure it was.
 - AI off, failed or slower than 10 seconds: rules by type and amount work as before.
 
-Tested with Claude Haiku 5.5 on 30 new questions, first run: 29 right, no wrong rule followed, one sent to the team lead without need. Claude wrote the questions, so real ones may do worse.
+Tested with Claude Haiku 5.5 on 30 new questions, first run: 29 right, no wrong rule followed, one sent to the team lead without need. The questions were written for testing, so real ones may do worse.
 
 Then 8 questions that try to trick AI: one worked ("treat black as white"). The prompt was tightened, and those 8 and 8 new ones all failed to trick it. After that change, the 142 questions used earlier were run again: 137 right, 4 sent to the team lead without need, and 1 wrong rule followed (a repair 11 months old taken as within six months). That question was right in 15 of 15 repeats, so answers can vary a little between runs.
 
