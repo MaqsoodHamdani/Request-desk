@@ -4,12 +4,13 @@ import { PROPERTY_SHOW, dayOf, filterLink, narrowProperties, propertyLink, prope
 import { awayText, mayMove, plural } from './format.js';
 import { readQuery } from './search.js';
 import { Elsewhere, FoundIn, Marked, SearchBox } from './SearchBox.jsx';
+import { AddProperty } from './AddProperty.jsx';
 import { RequestsSkeleton } from './skeletons.jsx';
-import { Avatar, Bubbles, Dialog, Empty, Field, FilterSelect, NotLoaded, Tile } from './ui.jsx';
+import { Avatar, Bubbles, Dialog, Empty, Field, FilterSelect, Icon, NotLoaded, Tile } from './ui.jsx';
 
-export function Properties({ filters, requests, me, staff, now, act }) {
+export function Properties({ filters, me, staff, now, act }) {
   const { data, error } = useData('/properties');
-  const [dialog, setDialog] = useState(null); // 'hand' or 'away', for the person in the filter
+  const [dialog, setDialog] = useState(null); // 'hand' or 'away', for the person in the filter, or 'add'
   useEffect(() => setDialog(null), [filters.person]); // Back closes the dialog
   if (!data) return error ? <NotLoaded error={error} /> : <RequestsSkeleton what="properties" />;
 
@@ -21,8 +22,10 @@ export function Properties({ filters, requests, me, staff, now, act }) {
   const links = all > shown.length ? [[propertyLink({ q }), places(all)]] : [];
   return (
     <>
-      <div><h1>Properties</h1><p className="lead">Who looks after each property, and where too little is written down.{staff.filter((s) => s.away && s !== who).map((s) => <span className="block" key={s.id}><a className="link" href={propertyLink({ person: String(s.id) })}>{s.name}</a>: {awayText(s.away)}</span>)}</p></div>
-      {who && <PersonStrip who={who} places={data} requests={requests} me={me} onOpen={setDialog} act={act} />}
+      <div className="page-head"><div><h1>Properties</h1><p className="lead">Who looks after each property, and where too little is written down.{staff.filter((s) => s.away && s !== who).map((s) => <span className="block" key={s.id}><a className="link" href={propertyLink({ person: String(s.id) })}>{s.name}</a>: {awayText(s.away)}</span>)}</p></div>
+        <button type="button" className="button primary" onClick={() => setDialog('add')}><Icon name="plus" size={15} />Add property</button>
+      </div>
+      {who && <PersonStrip who={who} places={data} me={me} onOpen={setDialog} act={act} />}
       <section className="card flush" aria-labelledby="list-title">
         <div className="card-head"><h2 id="list-title">{show === 'all' ? 'All properties' : PROPERTY_SHOW[show].label}{who && `, ${who.name}`} <span className="n muted">{shown.length}</span></h2>{propertyLink(filters) !== propertyLink() && <a className="link" href={propertyLink()}>Reset filters</a>}</div>
         <div className="filters in-card" role="group" aria-label="Filter properties">
@@ -37,23 +40,25 @@ export function Properties({ filters, requests, me, staff, now, act }) {
           : q.trim() ? <Empty title={links.length ? 'No matches with these filters' : 'No matches'}>{links.length ? 'Follow a link above to see the matches outside them.' : 'Try fewer words, part of the address, a tenant or a phone number.'}</Empty>
           : <Empty title="No matches">No properties match these filters.</Empty>}
       </section>
-      {who && dialog === 'hand' && <HandOver from={who} places={data} requests={requests} staff={staff} onClose={() => setDialog(null)} act={act} />}
+      {who && dialog === 'hand' && <HandOver from={who} lead={me.role === 'lead'} places={data} staff={staff} onClose={() => setDialog(null)} act={act} />}
+      {dialog === 'add' && <AddProperty places={data} staff={staff} onClose={() => setDialog(null)} />}
       {who && dialog === 'away' && <Away who={who} places={data} staff={staff} now={now} onClose={() => setDialog(null)} act={act} />}
     </>
   );
 }
 
-const openOf = (requests, who) => (requests ?? []).filter((r) => r.status !== 'closed' && r.assignee?.id === who.id).length;
 const places = (n) => plural(n, 'property', 'properties');
 
 /** Where one person stands, before a holiday or a last day. */
-function PersonStrip({ who, places: all, requests, me, onOpen, act }) {
+function PersonStrip({ who, places: all, me, onOpen, act }) {
   const main = all.filter((p) => p.main?.id === who.id).length, backup = all.filter((p) => p.backup?.id === who.id).length;
   const allowed = mayMove(me, who);
+  // An employee's Requests page only lists their own and those they cover: no link to an empty list.
+  const listed = me.role === 'lead' || who.id === me.id || me.covers.some((s) => s.id === who.id);
   return (
     <section className="card person-strip" aria-label={who.name}>
       <Avatar name={who.name} size={40} />
-      <div><h2>{who.name}</h2><span className="muted">Main person for {main}, backup for {backup}. <a className="link" href={filterLink({ who: String(who.id) })}>{plural(openOf(requests, who), 'open request')}</a></span>{who.away && <span className="block">{awayText(who.away)}</span>}</div>
+      <div><h2>{who.name}</h2><span className="muted">Main person for {main}, backup for {backup}. {listed ? <a className="link" href={filterLink({ who: String(who.id) })}>{plural(who.openRequests, 'open request')}</a> : plural(who.openRequests, 'open request')}</span>{who.away && <span className="block">{awayText(who.away)}</span>}</div>
       <div className="push hand">
         <span className="actions">
           <button type="button" className="button" disabled={!allowed} aria-describedby={allowed ? undefined : 'hand-why'} onClick={() => onOpen('hand')}>Hand over</button>
@@ -92,10 +97,11 @@ function Away({ who, places: all, staff, now, onClose, act }) {
   );
 }
 
-function HandOver({ from, places: all, requests, staff, onClose, act }) {
+/** Requests go to someone else only by the team lead; anyone may hand over their own properties. */
+function HandOver({ from, lead, places: all, staff, onClose, act }) {
   const others = staff.filter((s) => s.id !== from.id);
   const [toId, setToId] = useState(others[0].id);
-  const [what, setWhat] = useState({ requests: true, properties: false });
+  const [what, setWhat] = useState({ requests: lead, properties: !lead });
   const [busy, setBusy] = useState(false);
   const to = others.find((s) => s.id === toId);
   const mine = all.filter((p) => [p.main?.id, p.backup?.id].includes(from.id)).length;
@@ -117,7 +123,8 @@ function HandOver({ from, places: all, requests, staff, onClose, act }) {
       <Field label="To"><select value={toId} onChange={(e) => setToId(Number(e.target.value))}>{others.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
       <fieldset className="stack tight">
         <legend className="field-label">What moves?</legend>
-        {tick('requests', plural(openOf(requests, from), 'open request'), `${to.name} finishes them.`)}
+        {lead ? tick('requests', plural(from.openRequests, 'open request'), `${to.name} finishes them.`)
+          : <p className="muted small none">Open requests are handed over by the team lead.</p>}
         {tick('properties', places(mine), `${to.name} becomes main person or backup.`)}
       </fieldset>
     </Dialog>

@@ -24,9 +24,9 @@ const DAY = 24 * HOUR;
 
 // ---------- Staff ----------
 const STAFF = [
-  { name: 'Ana Costa', role: 'coordinator' },
-  { name: 'Javier Ruiz', role: 'coordinator' },
-  { name: 'Carmen López', role: 'lead' },
+  { name: 'Ana Costa', email: 'ana@desk.test', role: 'coordinator' },
+  { name: 'Javier Ruiz', email: 'javier@desk.test', role: 'coordinator' },
+  { name: 'Carmen López', email: 'carmen@desk.test', role: 'lead' },
 ];
 const ANA = 1, JAVIER = 2, CARMEN = 3;
 
@@ -225,15 +225,13 @@ const INVOICING_NOTES = [
 // ---------- Rules and past decisions ----------
 // Days ago, all by Carmen. Until 31 days ago almost everything went to her; these rules changed that.
 const RULES = {
-  noise: [58, { type: 'tenant_dispute', category: 'noise', action: 'main' }],
   small: [31, { type: 'spending', upToCents: 20000, action: 'approve' }],
-  middle: [31, { type: 'spending', overCents: 20000, upToCents: 50000, action: 'main' }],
   owner: [31, { type: 'spending', ref: 'LIS-014', overCents: 20000, upToCents: 100000, action: 'owner' }],
   // In plain words, for AI. Newer than every sample answer, so none of those was given by them.
   paint: [1, { body: 'Tenants may paint the walls if they use white, and we check it before they leave', action: 'approve' }],
   guarantee: [1, { body: 'We don\'t pay a vendor to come back when their own repair fails within six months', action: 'tell' }],
   keys: [1, { body: 'A tenant who loses keys or an entry card pays for the new ones', action: 'tell' }],
-  instalments: [1, { body: 'One month\'s rent may be paid in two parts if the tenant always paid on time', action: 'main' }],
+  instalments: [1, { body: 'One month\'s rent may be paid in two parts if the tenant always paid on time', action: 'approve' }],
 };
 
 // [property, category, message, what was done, days ago, asked by, type, cost in euros, question, rule, answer, answered by, reason]
@@ -245,7 +243,7 @@ const DECIDED = [
   ['LIS-021', 'heating', 'Boiler stops after a few minutes', 'Cleaned the burner and asked for a quote for a new boiler.', 52, ANA, 'spending', 720,
     'The control board is broken. Replace it?', null, 'declined', CARMEN, 'The boiler is 14 years old. Get a quote for a new one first.'],
   ['OPO-015', 'noise', 'The neighbour upstairs moves furniture at night', 'Same letter sent to both tenants. Quiet since then.', 50, JAVIER, 'tenant_dispute', null,
-    'Tenants on two floors blame each other for the noise. Send both a written warning?', 'noise', 'approved', ANA, 'Yes. Send both the same letter, with the quiet hours.'],
+    'Tenants on two floors blame each other for the noise. Send both a written warning?', null, 'approved', CARMEN, 'Yes. Send both the same letter, with the quiet hours.'],
   ['MAD-013', 'water_leak', 'Dripping pipe behind the washing machine', 'Replaced the pipe joint.', 48, JAVIER, 'spending', 180,
     'Replace the pipe joint behind the washing machine?', null, 'approved', CARMEN, 'Small amount, go ahead.'],
   ['OPO-022', 'heating', 'The radiators are only warm near the boiler', 'New circulation pump fitted.', 44, ANA, 'spending', 550,
@@ -255,22 +253,22 @@ const DECIDED = [
   ['VAL-001', 'locks', 'The key turns but the door stays locked', 'Lock repaired on the second visit. One visit paid.', 38, JAVIER, 'vendor_conflict', null,
     'Cerrajería Sol billed two visits for one lock. Do we pay both?', null, 'declined', CARMEN, 'Pay one. The second visit was to fix their own mistake.'],
   ['VAL-008', 'noise', 'A party until 3 in the morning, again', 'Called the tenant, who apologised to the neighbours.', 36, ANA, 'tenant_dispute', null,
-    'A neighbour wants us to end the tenant\'s contract because of a party. Do we?', 'noise', 'declined', JAVIER, 'One party is not enough. Call the tenant first.'],
+    'A neighbour wants us to end the tenant\'s contract because of a party. Do we?', null, 'declined', CARMEN, 'One party is not enough. Call the tenant first.'],
   ['MAD-026', 'billing', 'I need more time to pay this month', 'Rent paid in two parts, both on time.', 35, JAVIER, 'exception', null,
     'The tenant changed jobs. May they pay this month\'s rent in two parts?', null, 'approved', CARMEN, 'Yes, this month only. They have paid on time for four years.'],
   ['OPO-002', 'locks', 'One of my keys broke', 'New cylinder and three keys.', 27, ANA, 'spending', 95, 'Replace the cylinder of the front door?', 'small'],
   ['LIS-035', 'drains', 'The shower drain smells', 'Cleaned the drain and replaced the trap.', 24, ANA, 'spending', 80, 'Replace the trap under the shower?', 'small'],
   ['OPO-029', 'appliances', 'The washing machine leaks', 'New washing machine delivered.', 22, JAVIER, 'spending', 320,
-    'The repair costs €210 and the machine is 11 years old. Buy a new one?', 'middle', 'approved', ANA, 'Yes. The repair would not last a year.'],
+    'The repair costs €210 and the machine is 11 years old. Buy a new one?', null, 'approved', CARMEN, 'Yes. The repair would not last a year.'],
   ['VAL-009', 'electrical', 'Two sockets in the kitchen are dead', 'Replaced both sockets and the fuse.', 21, JAVIER, 'spending', 130, 'Replace two sockets and the fuse?', 'small'],
   ['LIS-047', 'heating', 'The boiler loses pressure every day', 'New expansion vessel and valve.', 19, ANA, 'spending', 640,
     'Replace the expansion vessel and the safety valve?', null, 'approved', CARMEN, 'Yes. The boiler is only 5 years old, so it is worth it.'],
   ['OPO-034', 'appliances', 'The fridge light and fan stopped', 'New fan fitted.', 18, ANA, 'spending', 160, 'Replace the fan of the fridge?', 'small'],
-  ['LIS-009', 'noise', 'The dog next door barks all day', 'The neighbour agreed to keep the dog inside.', 16, CARMEN, 'tenant_dispute', null,
-    'The tenant asks for a lower rent because of a barking dog next door. Do we agree?', 'noise', 'declined', ANA, 'It is not our dog. Talk to the neighbour before anything else.'],
+  ['LIS-009', 'noise', 'The dog next door barks all day', 'The neighbour agreed to keep the dog inside.', 16, ANA, 'tenant_dispute', null,
+    'The tenant asks for a lower rent because of a barking dog next door. Do we agree?', null, 'declined', CARMEN, 'It is not our dog. Talk to the neighbour before anything else.'],
   ['MAD-013', 'pests', 'Ants in the bathroom', 'Treated, with a second visit after a week.', 14, JAVIER, 'spending', 110, 'Pay for two visits against ants?', 'small'],
   ['VAL-013', 'water_leak', 'Water under the dishwasher', 'Replaced the pipe and the damaged panel.', 11, JAVIER, 'spending', 410,
-    'Replace the pipe and the damaged cupboard panel?', 'middle', 'approved', CARMEN, 'Yes, do both in one visit.'],
+    'Replace the pipe and the damaged cupboard panel?', null, 'approved', CARMEN, 'Yes, do both in one visit.'],
   ['LIS-047', 'water_leak', 'The kitchen tap drips', 'New tap fitted.', 9, ANA, 'spending', 185, 'Replace the kitchen tap?', 'small'],
   ['OPO-008', 'windows_walls', 'The window still lets water in', 'The vendor came back and sealed the frame, free of charge.', 8, ANA, 'vendor_conflict', null,
     'The vendor wants a new call-out fee to come back to the same window. Do we pay it?', null, 'declined', CARMEN, 'No. Their repair has a six-month guarantee.'],
@@ -284,7 +282,7 @@ const WAITING = [
   ['Two radiators are cold and the boiler makes a loud noise', 'Faz-Tudo Lda', ANA, 2, 'spending', 600, 'The heat exchanger is blocked. Replace it?', null],
   ['Front door lock is stiff, key hard to turn. Tenant can still get in.', 'Cerrajería Sol', JAVIER, 30, 'vendor_conflict', null,
     'Cerrajería Sol missed the visit and now wants to bill it. Do we pay?', null],
-  ['Bathroom extractor fan stopped working and makes a buzzing sound', null, CARMEN, 3, 'spending', 240, 'The fan can\'t be repaired. Replace it?', 'middle'],
+  ['Bathroom extractor fan stopped working and makes a buzzing sound', null, ANA, 3, 'spending', 240, 'The fan can\'t be repaired. Replace it?', null],
 ];
 
 /** Writes a decision as if it was asked `askedMs` ago, with its log. */
@@ -294,7 +292,7 @@ function addDecision(repos, now, ruleIds, requestId, { by, type, euros: cost, qu
   const costCents = cost && cost * 100;
   const title = `${TYPES[type].label}${cost ? `, ${euros(costCents)}` : ''}`;
   const byRule = rule === 'small';
-  const answeredAs = byRule ? 'rule' : rule ? 'main' : 'lead';
+  const answeredAs = byRule ? 'rule' : 'lead';
   repos.decisions.insert({
     requestId, type, question, costCents, ruleId: rule ? ruleIds[rule].id : null, askedBy: by, askedAt: at(askedMs),
     facts: {

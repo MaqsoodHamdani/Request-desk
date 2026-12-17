@@ -102,6 +102,13 @@ export function makeRepos(db) {
       list: () => all('SELECT * FROM staff ORDER BY id'),
       get: (id) => one('SELECT * FROM staff WHERE id = ?', id),
       insert: (s) => insert(db, 'staff', s),
+      byEmail: (email) => one('SELECT * FROM staff WHERE email = ?', email),
+    },
+    sessions: {
+      insert: (s) => insert(db, 'sessions', s),
+      get: (tokenHash) => one('SELECT * FROM sessions WHERE token_hash = ?', tokenHash),
+      remove: (tokenHash) => db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash),
+      removeExpired: (nowMs) => db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowMs),
     },
     absences: {
       current: (staffId, now) => one('SELECT * FROM absences WHERE staff_id = ? AND back_at > ? ORDER BY id DESC LIMIT 1', staffId, now),
@@ -244,7 +251,8 @@ export function makeRepos(db) {
         WHERE a.request_id = ? ORDER BY a.created_at, a.id`, requestId),
       /** What people did to a property and its requests. Automatic steps, such as ranking, are left out. */
       listForProperty: (propertyId) => all(`
-        SELECT a.*, s.name AS actor_name, r.summary AS request_summary, c.name AS contractor_name
+        SELECT a.*, s.name AS actor_name, r.summary AS request_summary, c.name AS contractor_name,
+          r.assignee_id AS request_assignee_id, r.status AS request_status
         FROM activity a LEFT JOIN requests r ON r.id = a.request_id LEFT JOIN staff s ON s.id = a.actor_id
         LEFT JOIN contractors c ON c.id = r.contractor_id
         WHERE (a.property_id = ?1 OR r.property_id = ?1)
@@ -259,7 +267,7 @@ export function makeRepos(db) {
           AND a.actor_id IS NOT ?1 AND (a.actor_id IS NOT NULL OR a.type = 'created')
         ORDER BY a.created_at DESC, a.id DESC`, staffId, from, to),
       recent: (limit) => all(`
-        SELECT a.*, s.name AS actor_name, r.channel, r.sender, r.level, p.ref AS property_ref, t.full_name AS tenant_name
+        SELECT a.*, s.name AS actor_name, r.channel, r.sender, r.level, r.assignee_id, r.status, p.ref AS property_ref, t.full_name AS tenant_name
         FROM activity a
         JOIN requests r ON r.id = a.request_id
         LEFT JOIN staff s ON s.id = a.actor_id
@@ -275,7 +283,7 @@ export function makeRepos(db) {
       decided: () => all(`${DECISION_SELECT} WHERE d.status <> 'waiting' ORDER BY d.answered_at DESC, d.id DESC`).map(toDecision),
       ofRequest: (requestId) => all(`${DECISION_SELECT} WHERE d.request_id = ? ORDER BY d.asked_at DESC, d.id DESC`, requestId).map(toDecision),
       /** Answered by a person and still a good example. */
-      precedents: (type, exceptId) => all(`${DECISION_SELECT} WHERE d.type = ? AND d.id <> ? AND d.answered_as IN ('main', 'lead') AND d.is_example = 1`, type, exceptId).map(toDecision),
+      precedents: (type, exceptId) => all(`${DECISION_SELECT} WHERE d.type = ? AND d.id <> ? AND d.answered_as IN ('owner', 'lead') AND d.is_example = 1`, type, exceptId).map(toDecision),
       lastApproved: (requestId) => toDecision(one("SELECT cost_cents, answered_at, facts FROM decisions WHERE request_id = ? AND type = 'spending' AND status = 'approved' ORDER BY answered_at DESC, id DESC LIMIT 1", requestId)),
       hasDeclined: (requestId, type) => Boolean(one("SELECT 1 AS found FROM decisions WHERE request_id = ? AND type = ? AND status = 'declined'", requestId, type)),
       countBy: (from, to) => all('SELECT answered_as, COUNT(*) AS n FROM decisions WHERE answered_as IS NOT NULL AND answered_at > ? AND answered_at <= ? GROUP BY answered_as', from, to),

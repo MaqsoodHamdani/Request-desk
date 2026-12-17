@@ -6,7 +6,7 @@ import { AddNote, NoteList } from './notes.jsx';
 import { RequestSkeleton } from './skeletons.jsx';
 import { Dialog, Empty, Field, FilterSelect, Icon, Level, Status, askFirst } from './ui.jsx';
 
-const FACTS = { accessInfo: 'Access', shutoffInfo: 'Shut-offs', heatingInfo: 'Heating' };
+export const FACTS = { accessInfo: 'Access', shutoffInfo: 'Shut-offs', heatingInfo: 'Heating' };
 
 /** The three facts. The request page shows them too. */
 export const Facts = ({ of }) => (
@@ -135,7 +135,7 @@ const TenantHistory = ({ tenant, onClose }) => (
   </Dialog>
 );
 
-const HINTS = { accessInfo: 'Keys, codes, and the best time to visit', shutoffInfo: 'Where to turn off water, gas and power', heatingInfo: 'What it is, where it is, and how to reset it' };
+export const HINTS = { accessInfo: 'Keys, codes, and the best time to visit', shutoffInfo: 'Where to turn off water, gas and power', heatingInfo: 'What it is, where it is, and how to reset it' };
 
 function EditFacts({ p, path, onClose, act }) {
   // What the form started with. The page behind it keeps refreshing, so `p` may already hold a colleague's edit.

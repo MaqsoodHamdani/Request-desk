@@ -428,8 +428,10 @@ describe('handover', () => {
   test('only the person or a lead can hand over', async () => {
     const r = await handover({ requests: true }, JAVIER);
     assert.deepEqual([r.status, r.body.error.message], [403, "Only Ana Costa or a team lead can hand over Ana Costa's work"]);
-    assert.equal((await handover({ requests: true }, ANA)).status, 200);
-    assert.equal((await handover({ properties: true }, CARMEN)).status, 200);
+    // Ana may hand over her properties, but giving her requests to someone is the lead's to do.
+    assert.equal((await handover({ requests: true }, ANA)).status, 403);
+    assert.equal((await handover({ properties: true }, ANA)).status, 200);
+    assert.equal((await handover({ requests: true }, CARMEN)).status, 200);
   });
 
   test('a failed handover changes nothing', async () => {
@@ -447,5 +449,54 @@ describe('handover', () => {
     for (const bad of [{ requests: true, toId: ANA }, { requests: true, toId: 99 }, { requests: true, fromId: 99 }, { requests: true, toId: null }, {}, { requests: 'yes' }]) {
       assert.equal((await handover(bad)).status, 400, JSON.stringify(bad));
     }
+  });
+});
+
+describe('adding a property', () => {
+  const add = (body, staff = ANA) => app.call('POST', '/api/properties', { body: {
+    ref: 'lis-050', address: 'Rua Nova 1, 2º', city: 'Lisboa', country: 'PT', mainStaffId: ANA, backupStaffId: JAVIER,
+    accessInfo: 'Key box by the door, code 4411', shutoffInfo: '', heatingInfo: 'Gas boiler in the kitchen',
+    tenants: [{ fullName: 'Rui Neves', phone: '912 000 111', language: 'pt', priority: true, priorityReason: 'Wheelchair user' },
+      { fullName: 'Ana Neves', email: 'Ana.Neves@Example.com', language: 'en' }],
+    vendorIds: [1, 1], note: 'The lift is small', invoicing: 'Owner pays the boiler service', ...body,
+  }, staff });
+
+  test('saves everything the property page shows, and logs who added it', async () => {
+    const r = await add({});
+    assert.equal(r.status, 201);
+    const p = r.body;
+    assert.equal(p.ref, 'LIS-050');
+    assert.deepEqual([p.main.id, p.backup.id], [ANA, JAVIER]);
+    assert.equal(p.accessInfo, 'Key box by the door, code 4411');
+    assert.equal(p.shutoffInfo, null);
+    assert.deepEqual(p.tenants.map((t) => [t.fullName, t.phone, t.email, t.flag]), [['Rui Neves', '+351912000111', null, 'Wheelchair user'], ['Ana Neves', null, 'ana.neves@example.com', null]]);
+    assert.equal(p.vendors.length, 1);
+    assert.deepEqual(p.notes.map((n) => n.body), ['The lift is small']);
+    assert.equal(p.invoicing[0].body, 'Owner pays the boiler service'); // then the attached vendor's own
+    assert.ok(p.log.some((e) => e.type === 'property_added' && e.toValue === 'LIS-050' && e.actor.id === ANA));
+  });
+
+  test("a message from the new tenant's phone finds the property", async () => {
+    const p = (await add({})).body;
+    const r = await app.inbound({ from: '+351912000111', text: 'The tap in the kitchen is dripping' });
+    assert.equal((await app.detail(r.body.requestId)).property.id, p.id);
+  });
+
+  test('refuses what would break matching or the people rules', async () => {
+    const field = async (body) => (await add(body)).body.error?.field ?? (await add(body)).body.field;
+    for (const [body, want] of [
+      [{ ref: 'LIS-014' }, 'ref'],
+      [{ backupStaffId: ANA }, 'backupStaffId'],
+      [{ tenants: [{ fullName: 'No Contact', language: 'pt' }] }, 'tenants.0.phone'],
+      [{ tenants: [{ fullName: 'Short', phone: '123', language: 'pt' }] }, 'tenants.0.phone'],
+      [{ tenants: [{ fullName: 'Bad', email: 'nope', language: 'pt' }] }, 'tenants.0.email'],
+      [{ vendorIds: [999] }, 'vendorIds'],
+      [{ country: 'FR' }, 'country'],
+    ]) {
+      const r = await add(body);
+      assert.equal(r.status, 400, JSON.stringify(body));
+      assert.equal(JSON.stringify(r.body).includes(want), true, `${JSON.stringify(body)} -> ${JSON.stringify(r.body)}`);
+    }
+    assert.equal(count("SELECT COUNT(*) n FROM properties WHERE ref = 'LIS-050'"), 0);
   });
 });

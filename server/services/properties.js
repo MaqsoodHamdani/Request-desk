@@ -6,6 +6,7 @@ import { badRequest, forbidden, notFound } from './errors.js';
 import { splitNotes, toNote } from './notes.js';
 import { searchable, toItem } from './requests.js';
 import { toJob, tradeLabel } from './vendors.js';
+import { contactKey } from '../db/repos.js';
 
 /** The three facts every property should have. The labels also name a change in the log. */
 export const FACTS = { accessInfo: 'Access', shutoffInfo: 'Shut-offs', heatingInfo: 'Heating' };
@@ -15,7 +16,7 @@ const person = (id, name) => (id ? { id, name } : null);
 export const people = (p) => ({ main: person(p.mainStaffId, p.mainName), backup: person(p.backupStaffId, p.backupName) });
 const groupBy = (rows, key) => Map.groupBy(rows, (r) => r[key]);
 
-export function makeProperties({ db, repos, clock }) {
+export function makeProperties({ db, repos, clock, access }) {
   function mustGet(id) {
     const p = repos.properties.get(id);
     if (!p) throw notFound('That property does not exist');
@@ -48,9 +49,10 @@ export function makeProperties({ db, repos, clock }) {
   }
 
   /** Read from what staff did and wrote, newest first. Nothing is kept twice. */
-  function log(id) {
+  function log(id, staff) {
     const actor = (a) => person(a.actorId, a.actorName);
-    const acts = repos.activity.listForProperty(id).map((a) => ({
+    const hidden = (a) => a.requestId && access.access(staff, { assigneeId: a.requestAssigneeId, status: a.requestStatus }) === 'none';
+    const acts = repos.activity.listForProperty(id).filter((a) => !hidden(a)).map((a) => ({
       key: `a${a.id}`, kind: a.requestId ? 'request' : 'change', type: a.type, at: a.createdAt, actor: actor(a),
       request: a.requestId ? { id: a.requestId, summary: a.requestSummary } : null,
       fromValue: a.fromValue, toValue: a.toValue, reason: a.reason, note: null,
@@ -70,7 +72,8 @@ export function makeProperties({ db, repos, clock }) {
     return [...notes, ...acts].sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  function get(id) {
+  /** A colleague's started and done requests show here read only; their New ones don't. */
+  function get(id, staff) {
     const p = mustGet(id);
     const now = clock.now();
     const own = splitNotes(repos.notes.forProperty(id));
@@ -87,8 +90,8 @@ export function makeProperties({ db, repos, clock }) {
       })),
       notes: own.notes,
       invoicing: [...own.invoicing, ...repos.notes.invoicingOfAttached(id).map(toNote)],
-      openRequests: sortQueue(repos.requests.openAt(id), now).map((r) => toItem(r, now)),
-      log: log(id),
+      openRequests: sortQueue(repos.requests.openAt(id).filter((r) => access.access(staff, r) !== 'none'), now).map((r) => toItem(r, now)),
+      log: log(id, staff),
     };
   }
 
@@ -112,6 +115,35 @@ export function makeProperties({ db, repos, clock }) {
       vendorIds: repos.propertyVendors.atProperty(p.id).map((v) => v.id),
       fixedBefore: repos.requests.pastJobs({ propertyId: p.id, category: r.category }, { before: r.closedAt ?? undefined, limit: 3 }).map(toJob),
     };
+  }
+
+  /** A phone typed without a country code belongs to the property's country. */
+  const phoneKey = (phone, country) => contactKey(/^\s*(\+|00)/.test(phone) ? phone.replace(/^\s*00/, '+') : `${country === 'PT' ? '+351' : '+34'} ${phone}`);
+
+  /** A new property with everything its page shows. Its requests, past jobs and log fill in as work happens. */
+  function create({ tenants, vendorIds, note, invoicing, ...p }, actor) {
+    if (repos.properties.list().some((o) => o.ref.toUpperCase() === p.ref)) throw badRequest(`${p.ref} is already used by another property`, 'ref');
+    for (const key of Object.keys(ROLES)) if (p[key] && !repos.staff.get(p[key])) throw badRequest('That staff member does not exist', key);
+    if (p.mainStaffId && p.mainStaffId === p.backupStaffId) throw badRequest('The main person and the backup must be different people', 'backupStaffId');
+    for (const v of vendorIds) if (!repos.contractors.get(v)) throw badRequest('That vendor does not exist', 'vendorIds');
+    const rows = tenants.map((t, i) => {
+      const phone = t.phone && phoneKey(t.phone, p.country);
+      if (phone && !/^\+\d{9,15}$/.test(phone)) throw badRequest('Enter a full phone number', `tenants.${i}.phone`);
+      if (t.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t.email)) throw badRequest('Enter a full email address', `tenants.${i}.email`);
+      if (!phone && !t.email) throw badRequest('Add a phone number or an email, so their messages find this property', `tenants.${i}.phone`);
+      const { priority, ...rest } = t;
+      return { ...rest, phone: phone || null, email: t.email ? contactKey(t.email) : null, priorityFlag: priority ? 1 : 0, priorityReason: priority ? t.priorityReason : null };
+    });
+    const createdAt = clock.now().toISOString();
+    const id = tx(db, () => {
+      const id = repos.properties.insert(p);
+      record(id, actor, { type: 'property_added', toValue: p.ref });
+      for (const t of rows) repos.tenants.insert({ propertyId: id, ...t });
+      for (const v of vendorIds) repos.propertyVendors.attach(id, v);
+      for (const [body, isInvoicing] of [[note, false], [invoicing, true]]) if (body) repos.notes.insert({ propertyId: id, body, invoicing: isInvoicing, authorId: actor.id, createdAt });
+      return id;
+    });
+    return get(id, actor);
   }
 
   const record = (propertyId, actor, entry) => repos.activity.insert({ propertyId, actorId: actor.id, createdAt: clock.now().toISOString(), ...entry });
@@ -142,7 +174,7 @@ export function makeProperties({ db, repos, clock }) {
       repos.properties.update(id, changes);
       for (const e of entries) record(id, actor, e);
     });
-    return get(id);
+    return get(id, actor);
   }
 
   /** Runs inside the caller's transaction, if there is one. @returns {boolean} false when it was attached already */
@@ -157,7 +189,7 @@ export function makeProperties({ db, repos, clock }) {
     mustGet(id);
     if (!repos.contractors.get(vendorId)) throw badRequest('That vendor does not exist', 'vendorId');
     tx(db, () => attachVendor(id, vendorId, actor));
-    return get(id);
+    return get(id, actor);
   }
 
   /** Past jobs stay in the log and on the vendor's page. */
@@ -168,8 +200,8 @@ export function makeProperties({ db, repos, clock }) {
       repos.propertyVendors.detach(id, vendorId);
       record(id, actor, { type: 'vendor_detached', fromValue: repos.contractors.get(vendorId).name });
     });
-    return get(id);
+    return get(id, actor);
   }
 
-  return { list, get, forRequest, invoicingFor, update, attach, detach, attachVendor };
+  return { list, get, create, forRequest, invoicingFor, update, attach, detach, attachVendor };
 }

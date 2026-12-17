@@ -70,7 +70,7 @@ const moreOf = (r) => searchable([
   ['Category', CATEGORIES[r.category]?.label], ['Message', r.rawText], ['How it was fixed', r.resolutionNote],
 ]);
 
-export function makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away }) {
+export function makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access }) {
   function mustGet(id) {
     const r = repos.requests.get(id);
     if (!r) throw notFound('That request does not exist');
@@ -82,11 +82,19 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     if (r.decisionAskedAt) throw conflict(`This request waits for a decision. Answer or withdraw it before ${what}`);
   }
 
-  /** @param {{status?: 'open'|'closed'|'all', assignee?: string, overdue?: boolean}} filters */
-  function list({ status = 'open', assignee, overdue = false } = {}) {
+  /** A possible duplicate of a request this person can't change is for the lead to merge: they aren't shown it. */
+  const ownDuplicate = (item, staff) => (item.duplicateOf && access.access(staff, repos.requests.get(item.duplicateOf)) !== 'change'
+    ? { ...item, duplicateOf: null } : item);
+
+  /**
+   * Only what this person may work on: a colleague's requests show on property pages, never in their lists.
+   * @param {{status?: 'open'|'closed'|'all', assignee?: string, overdue?: boolean}} filters
+   */
+  function list({ status = 'open', assignee, overdue = false } = {}, staff) {
     const now = clock.now();
-    const openItems = sortQueue(repos.requests.list('open'), now).map((r) => ({ ...toItem(r, now), more: moreOf(r) }));
-    const closedItems = status === 'open' ? [] : repos.requests.list('closed')
+    const theirs = (r) => access.access(staff, r) === 'change';
+    const openItems = sortQueue(repos.requests.list('open').filter(theirs), now).map((r) => ownDuplicate({ ...toItem(r, now), more: moreOf(r) }, staff));
+    const closedItems = status === 'open' ? [] : repos.requests.list('closed').filter(theirs)
       .sort((a, b) => b.closedAt.localeCompare(a.closedAt))
       .map((r) => ({ ...toItem(r, now), more: moreOf(r) }));
 
@@ -124,12 +132,13 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     });
   }
 
-  /** Request detail: the queue row plus full text, people, reports and activity. */
-  function get(id) {
-    const r = mustGet(id);
+  /** Request detail: the queue row plus full text, people, reports and activity. access: 'change' or 'read'. */
+  function get(id, staff) {
+    const r = access.mustRead(staff, repos.requests.get(id));
     const before = r.status === 'closed' ? null : findClosedBefore(repos, r);
     return {
-      ...toItem(r, clock.now()),
+      ...ownDuplicate(toItem(r, clock.now()), staff),
+      access: access.access(staff, r),
       rawText: r.rawText,
       tenant: r.tenantId ? {
         id: r.tenantId, fullName: r.tenantName, phone: r.tenantPhone, email: r.tenantEmail,
@@ -187,7 +196,10 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     if ('assigneeId' in patch && patch.assigneeId !== r.assigneeId) {
       const to = patch.assigneeId === null ? null : repos.staff.get(patch.assigneeId);
       if (patch.assigneeId !== null && !to) throw badRequest('That staff member does not exist', 'assigneeId');
-      // T6: anyone can take unassigned work or move their own; only a lead, or whoever covers, moves someone else's.
+      if (actor.role !== 'lead' && patch.assigneeId !== null && patch.assigneeId !== actor.id) {
+        throw forbidden('Only the team lead can assign a request to someone else');
+      }
+      // T6: anyone can take unassigned work or give back their own; only a lead, or whoever covers, moves someone else's.
       if (!mayMove(actor, r.assigneeId) && !away.covers(actor.id, r.assigneeId)) {
         throw forbidden(`Only a lead can reassign a request that belongs to ${r.assigneeName}`);
       }
@@ -254,7 +266,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       }
     }
 
-    if (!Object.keys(changes).length && !log.length) return get(id);
+    if (!Object.keys(changes).length && !log.length) return get(id, actor);
     // Someone who starts the work or sets the category has read the message.
     if (changes.status === 'in_progress' || changes.category) changes.needsCheck = null;
     if ('propertyId' in changes) notWhileDeciding(r, 'changing the property');
@@ -283,7 +295,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       const vendorId = 'contractorId' in changes ? changes.contractorId : r.contractorId;
       if (vendorId && propertyId && ('contractorId' in changes || 'propertyId' in changes)) properties.attachVendor(propertyId, vendorId, actor);
     });
-    return get(id);
+    return get(id, actor);
   }
 
   /** Staff change the level by hand, with a required reason (FR-9). */
@@ -299,7 +311,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
         fromValue: r.level, toValue: level, reason, createdAt: nowIso,
       });
     });
-    return get(id);
+    return get(id, actor);
   }
 
   /** Staff read an unsure message and agree with its priority. */
@@ -311,7 +323,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       repos.requests.update(id, { needsCheck: null, checkedBy: actor.id });
       repos.activity.insert({ requestId: id, actorId: actor.id, type: 'level_checked', toValue: r.level, createdAt: clock.now().toISOString() });
     });
-    return get(id);
+    return get(id, actor);
   }
 
   /** Joins a duplicate into the open request it repeats. The original keeps the higher priority. */
@@ -321,6 +333,8 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     if (!dup.duplicateOf) throw badRequest('This request is not marked as a possible duplicate');
     notWhileDeciding(dup, 'merging');
     const original = mustGet(dup.duplicateOf);
+    // It changes the original too. Not saying "does not exist": the banner already named it to the lead.
+    if (access.access(actor, original) !== 'change') throw forbidden('Only the team lead can merge into a colleague\'s request');
     if (original.status === 'closed') throw conflict(`Request #${original.id} is already done, so this one stays open on its own`);
 
     const nowIso = clock.now().toISOString();
@@ -341,7 +355,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
         });
       }
     });
-    return get(original.id);
+    return get(original.id, actor);
   }
 
   function notDuplicate(id, actor) {
@@ -351,7 +365,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       repos.requests.update(id, { duplicateOf: null });
       repos.activity.insert({ requestId: id, actorId: actor.id, type: 'duplicate_dismissed', toValue: String(r.duplicateOf), createdAt: clock.now().toISOString() });
     });
-    return get(id);
+    return get(id, actor);
   }
 
   /** The property, tenant or vendor on the request that a note is about. Invoicing means the property's. */
@@ -401,7 +415,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
         ].join('\n').trimEnd(),
       });
     });
-    return get(id);
+    return get(id, actor);
   }
 
   return { list, get, update, changeLevel, confirmLevel, merge, notDuplicate, close };

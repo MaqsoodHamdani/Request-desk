@@ -32,6 +32,13 @@ describe('what AI finds', () => {
     const entry = (await app.detail(d.request.id)).activity.at(-1);
     assert.match(entry.reason, /Tenants may paint.*AI was 95% sure/);
     assert.deepEqual(calls[0].rules, [{ body: PAINT.body, then: 'approve automatically' }]);
+    // The team lead gets a notice, so a wrong answer is caught early. Time limits don't clear it.
+    await post('/api/demo/skip', { hours: 1 });
+    const notices = (await app.call('GET', '/api/alerts')).body.open.filter((a) => a.type === 'ai_answered');
+    assert.deepEqual(notices.map((a) => [a.request.id, a.label]), [[d.request.id, 'Answered by AI']]);
+    // AI answers there again: still one notice, and the answer is saved.
+    assert.equal((await ask()).status, 'approved');
+    assert.equal((await app.call('GET', '/api/alerts')).body.open.filter((a) => a.type === 'ai_answered').length, 1);
   });
 
   test('sure, and the rule says what to do: staff get its own words and nothing waits', async () => {
@@ -42,11 +49,12 @@ describe('what AI finds', () => {
     assert.equal((await app.detail(d.request.id)).approvedCents, 0);
   });
 
-  test('sure, and the rule names a person: it goes to them', async () => {
-    await rule({ body: 'Rent in two parts is fine for good payers', action: 'main' });
+  test('sure, and the rule needs the owner: the property\'s people record the owner\'s answer', async () => {
+    await rule({ body: 'Rent in two parts needs the owner\'s yes', action: 'owner' });
     picks('two parts');
     const d = await ask({ question: 'May they pay the rent in two parts?' }, 'OPO-022', CARMEN);
-    assert.deepEqual(took(d), ['waiting', 'main']);
+    assert.deepEqual([...took(d), d.sentTo.map((s) => s.id)], ['waiting', 'owner', [ANA, JAVIER]]);
+    assert.equal((await app.call('GET', '/api/alerts')).body.open.filter((a) => a.type === 'ai_answered').length, 0); // nothing was answered
   });
 
   test('not sure: the team lead decides, even when an exact rule would approve, and sees the rule', async () => {
@@ -131,10 +139,10 @@ describe('what AI can never do', () => {
   });
 });
 
-test('without AI: an expensive exception follows the spending limits', async () => {
-  await rule({ type: 'exception', action: 'main' });
-  assert.deepEqual(took(await ask({}, 'OPO-022', CARMEN)), ['waiting', 'main']);
-  assert.deepEqual(took(await ask({ costCents: 90000 }, 'LIS-033', CARMEN)), ['waiting', null]);
+test('without AI: the owner\'s rule for exceptions holds, whatever the cost', async () => {
+  await rule({ type: 'exception', action: 'owner' });
+  assert.deepEqual(took(await ask({}, 'OPO-022', CARMEN)), ['waiting', 'owner']);
+  assert.deepEqual(took(await ask({ costCents: 90000 }, 'LIS-033', CARMEN)), ['waiting', 'owner']);
 });
 
 describe('taking an answer back', () => {

@@ -21,7 +21,7 @@ export function NewRequest({ onClose, onSaved }) {
     setBusy(true); setError(null);
     try {
       const r = await api('POST', '/requests', { channel: form.channel, text: form.text, propertyId: Number(form.propertyId) || null, tenantId: Number(form.tenantId) || null });
-      onSaved(r.id);
+      onSaved(r);
     } catch (err) { setError(err); setBusy(false); }
   }
   const pickProperty = (propertyId) => {
@@ -45,6 +45,7 @@ export function NewRequest({ onClose, onSaved }) {
 }
 
 const UNKNOWN = { whatsapp: '+34 699 100 200', email: 'someone.new@example.com' };
+const OTHER = 'other';
 
 export function Simulate({ onClose, refresh, ai }) {
   const { data: samples } = useData('/demo/messages');
@@ -56,7 +57,10 @@ export function Simulate({ onClose, refresh, ai }) {
   const [busy, setBusy] = useState(false);
 
   const contact = own.channel === 'email' ? 'email' : 'phone';
-  const senders = options?.tenants.filter((t) => t[contact]) ?? [];
+  const refOf = (t) => options.properties.find((p) => p.id === t.propertyId)?.ref ?? '';
+  // By property, so a newly added home is easy to find: "LIS-048, Beatriz Lopes".
+  const senders = options?.tenants.filter((t) => t[contact]).map((t) => ({ ...t, ref: refOf(t) })).sort((a, b) => a.ref.localeCompare(b.ref) || a.fullName.localeCompare(b.fullName)) ?? [];
+  const typing = own.from === OTHER || (own.from && !senders.some((t) => t[contact] === own.from));
   const property = (from) => {
     const key = (s) => (s?.includes('@') ? s.toLowerCase() : s?.replace(/\D/g, ''));
     const t = options?.tenants.find((x) => key(x.phone) === key(from) || (x.email && key(x.email) === key(from)));
@@ -69,13 +73,15 @@ export function Simulate({ onClose, refresh, ai }) {
     try {
       const { results } = await api('POST', `/inbound/${channel}`, payload);
       const { requestId, repeated } = results[0];
-      setSent({ channel, payload, repeated, request: await api('GET', `/requests/${requestId}`) });
+      // It may have gone to a colleague who is away while someone else covers: then it is not ours to open.
+      const request = await api('GET', `/requests/${requestId}`).catch((err) => { if (err.status === 404) return { id: requestId, hidden: true }; throw err; });
+      setSent({ channel, payload, repeated, request });
       refresh();
     } catch (err) { setError(err.message); }
     setBusy(false);
   }
   function send() {
-    const m = picked === 'own' ? { ...own, from: own.from || UNKNOWN[own.channel], text: own.text.trim() } : samples?.find((s) => s.id === picked);
+    const m = picked === 'own' ? { ...own, from: (own.from === OTHER ? '' : own.from.trim()) || UNKNOWN[own.channel], text: own.text.trim() } : samples?.find((s) => s.id === picked);
     if (!m?.text && !m?.type) { setError('Write a message first.'); return; }
     deliver(m.channel, buildPayload({ ...m, id: newMessageId(m.channel) }));
   }
@@ -91,8 +97,9 @@ export function Simulate({ onClose, refresh, ai }) {
           <div>
             {sent.repeated
               ? <p><strong>Ignored.</strong> This message ID was already received as request #{sent.request.id}, so no second request was created.</p>
+              : sent.request.hidden ? <p><strong>Request #{sent.request.id} created.</strong> It went to the property's main person, who is away while a colleague covers, so you can't open it.</p>
               : <p><strong>Request #{sent.request.id} created.</strong> Priority: {LEVEL_LABEL[sent.request.level]}{sent.request.needsCheck && ', needs to be checked'}{sent.request.duplicateOf ? `. Possible duplicate of #${sent.request.duplicateOf}` : ''}.</p>}
-            <a className="link" href={`#/request/${sent.request.id}`} onClick={onClose}>Open request #{sent.request.id}</a>
+            {!sent.request.hidden && <a className="link" href={`#/request/${sent.request.id}`} onClick={onClose}>Open request #{sent.request.id}</a>}
             <details><summary>What the webhook received</summary><pre>POST /api/inbound/{sent.channel}{'\n'}{JSON.stringify(sent.payload, null, 2)}</pre></details>
           </div>
         </div>
@@ -116,8 +123,9 @@ export function Simulate({ onClose, refresh, ai }) {
         <div className="own">
           <div className="two">
             <Field label="Channel"><select value={own.channel} onChange={(e) => setOwn({ ...own, channel: e.target.value, from: '' })}><option value="whatsapp">WhatsApp</option><option value="email">Email</option></select></Field>
-            <Field label="Sender"><select value={own.from} onChange={(e) => setOwn({ ...own, from: e.target.value })}><option value="">Unknown sender, {UNKNOWN[own.channel]}</option>{senders.map((t) => <option key={t.id} value={t[contact]}>{property(t[contact])}</option>)}</select></Field>
+            <Field label="Sender"><select value={typing ? OTHER : own.from} onChange={(e) => setOwn({ ...own, from: e.target.value })}><option value="">Unknown sender, {UNKNOWN[own.channel]}</option><option value={OTHER}>Another {own.channel === 'email' ? 'email' : 'number'}…</option>{senders.map((t) => <option key={t.id} value={t[contact]}>{t.ref}, {t.fullName}</option>)}</select></Field>
           </div>
+          {typing && <Field label={own.channel === 'email' ? 'Email' : 'Phone number'} hint={own.channel === 'email' ? "A tenant's email finds their property." : 'With the country code, as WhatsApp sends it. A tenant\'s number finds their property.'}><input autoFocus type={own.channel === 'email' ? 'email' : 'tel'} value={own.from === OTHER ? '' : own.from} onChange={(e) => setOwn({ ...own, from: e.target.value || OTHER })} placeholder={UNKNOWN[own.channel]} /></Field>}
           <Field label="Message" hint={ai === 'mock' ? 'Mock AI only knows the sample messages, so keyword rules rank yours.' : 'English, Portuguese or Spanish'}>
             <textarea rows="3" value={own.text} onChange={(e) => setOwn({ ...own, text: e.target.value })} />
           </Field>

@@ -56,7 +56,7 @@ export function makeDecisions({ db, repos, clock, properties, away, llm, llmTime
     // Each person once, and as themselves rather than as a cover.
     const standIns = (ids) => ids.map((forId) => ({ id: away.standIn(forId), forId }))
       .sort((a, b) => (a.id !== a.forId) - (b.id !== b.forId)).filter((x, i, all) => all.findIndex((y) => y.id === x.id) === i);
-    const own = answerers(d.ruleAction ?? 'lead', d.propertyId ? d : null, d.askedBy);
+    const own = answerers(d.ruleAction ?? 'lead', d.propertyId ? d : null);
     const to = standIns(own).filter((x) => d.ruleAction === 'owner' || x.id !== d.askedBy);
     if (to.length) return { lead: false, own, to };
     const lead = leads().map((s) => s.id);
@@ -118,18 +118,20 @@ export function makeDecisions({ db, repos, clock, properties, away, llm, llmTime
   }
   const one = (d) => (d.status === 'waiting' ? waitingView(d, clock.now()) : view(d));
 
-  function list() {
+  /** The lead sees every decision; anyone else those they asked, answered, or that are sent to them. */
+  function list(staff) {
     const now = clock.now();
+    const theirs = (d) => isLead(staff) || d.askedBy === staff.id || d.answeredBy === staff.id || (d.status === 'waiting' && isFor(d, staff));
     const back = (days) => new Date(now - days * DAY).toISOString();
     const numbers = (from, to) => {
-      const n = { rule: 0, main: 0, lead: 0, ...Object.fromEntries(repos.decisions.countBy(from, to).map((r) => [r.answeredAs, r.n])) };
-      return { ...n, total: n.rule + n.main + n.lead };
+      const n = { rule: 0, owner: 0, lead: 0, ...Object.fromEntries(repos.decisions.countBy(from, to).map((r) => [r.answeredAs, r.n])) };
+      return { ...n, total: n.rule + n.owner + n.lead };
     };
     return {
-      waiting: repos.decisions.waiting().map((d) => waitingView(d, now)).sort((a, b) => b.overdue - a.overdue
+      waiting: repos.decisions.waiting().filter(theirs).map((d) => waitingView(d, now)).sort((a, b) => b.overdue - a.overdue
         || LEVELS.indexOf(a.request.level) - LEVELS.indexOf(b.request.level) || a.askedAt.localeCompare(b.askedAt)),
       // ponytail: sends every decided one, like Requests does. Page them once there are thousands.
-      decided: repos.decisions.decided().map(view),
+      decided: repos.decisions.decided().filter(theirs).map(view),
       numbers: { now: numbers(back(30), now.toISOString()), before: numbers(back(60), back(30)) },
     };
   }
@@ -212,6 +214,9 @@ export function makeDecisions({ db, repos, clock, properties, away, llm, llmTime
       if (!r.assigneeId) log(requestId, actor.id, { type: 'assigned', toValue: actor.name });
       log(requestId, actor.id, { type: 'decision_asked', toValue: title({ type, costCents }), reason: question });
       if (byRule) log(requestId, null, { type: 'decision_answered', fromValue: title({ type, costCents }), toValue: status, reason: `Rule: ${ruleOf(rule.id).text}${rule === chosen ? `. AI was ${ai.confidence}% sure that it fits` : ''}` });
+      // The team lead sees each answer AI gave, so a wrong one is caught early.
+      // One open notice per request is enough: it leads to all of its answers.
+      if (byRule && rule === chosen && !repos.alerts.open().some((x) => x.requestId === requestId && x.type === 'ai_answered')) repos.alerts.insert({ requestId, type: 'ai_answered', dueAt: nowIso, createdAt: nowIso });
       return newId;
     });
     return one(mustGet(id));
@@ -221,7 +226,7 @@ export function makeDecisions({ db, repos, clock, properties, away, llm, llmTime
   function answer(id, { answer: status, reason, rule = null }, actor) {
     const d = mustGet(id);
     mustWait(d);
-    const { lead, own, to } = sentTo(d);
+    const { own, to } = sentTo(d);
     const ids = [...new Set([...own, ...to.map((x) => x.id)])];
     if (!isLead(actor) && !ids.includes(actor.id)) {
       throw forbidden(`Only ${[...to.map((x) => repos.staff.get(x.id)).filter((s) => !isLead(s)).map((s) => s.name), 'a team lead'].join(', ').replace(/, ([^,]*)$/, ' or $1')} can answer this`);
@@ -229,7 +234,7 @@ export function makeDecisions({ db, repos, clock, properties, away, llm, llmTime
     if (rule && d.ruleAction === 'owner') throw badRequest('The owner is asked every time, so this can\'t become a rule', 'rule');
     if (rule && !rule.body && rule.type !== d.type) throw badRequest('The rule must be about the same type of decision', 'rule');
     tx(db, () => {
-      repos.decisions.update(id, { status, reason, answeredBy: actor.id, answeredAs: !lead && ids.includes(actor.id) ? 'main' : 'lead', answeredAt: clock.now().toISOString() });
+      repos.decisions.update(id, { status, reason, answeredBy: actor.id, answeredAs: d.ruleAction === 'owner' ? 'owner' : 'lead', answeredAt: clock.now().toISOString() });
       log(d.requestId, actor.id, { type: 'decision_answered', fromValue: title(d), toValue: d.ruleAction === 'owner' ? `owner_${status}` : status, reason });
       if (rule) saveRule(rule, actor);
     });
@@ -269,7 +274,7 @@ export function makeDecisions({ db, repos, clock, properties, away, llm, llmTime
   function setExample(id, use, actor) {
     const d = mustGet(id);
     if (!isLead(actor)) throw forbidden('Only a team lead can change this');
-    if (!['main', 'lead'].includes(d.answeredAs)) throw badRequest('Only decisions that a person made are used as examples');
+    if (!['owner', 'lead'].includes(d.answeredAs)) throw badRequest('Only decisions that a person made are used as examples');
     repos.decisions.update(id, { isExample: use });
     return view(mustGet(id));
   }

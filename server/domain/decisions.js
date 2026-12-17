@@ -10,7 +10,6 @@ export const TYPES = {
 export const ACTIONS = {
   approve: 'approve automatically',
   tell: 'staff follow the rule',
-  main: 'main person decides',
   owner: 'owner must agree',
   lead: 'team lead decides',
 };
@@ -60,7 +59,7 @@ export function forAi(rules, c) {
   return rules.filter((r) => r.body && (r.propertyId === null || r.propertyId === c.propertyId));
 }
 
-const STRICT = { tell: 0, approve: 1, main: 2, lead: 3, owner: 4 };
+const STRICT = { tell: 0, approve: 1, lead: 3, owner: 4 };
 const stricter = (a, b) => (b !== undefined && STRICT[b?.action ?? 'lead'] > STRICT[a?.action ?? 'lead'] ? b : a);
 
 /**
@@ -85,13 +84,14 @@ export const goingFirst = (rules, draft) => rules.filter((r) => meet(r.propertyI
   && (isOwner(r) === isOwner(draft) ? overlap(r, draft) && rank(r) > rank(draft) : isOwner(r) && overlap({ ...r, upToCents: null }, draft)));
 
 /**
- * Who can answer, from the property's people today. Nobody means: the team lead.
+ * Who can answer besides the team lead, from the property's people today. Only the owner's answer is passed on by them:
+ * everything else is the team lead's.
  * @param {string} action what the rule says, or 'lead' when no rule fits
  * @param {{mainStaffId: number|null, backupStaffId: number|null}|null} property
  */
-export function answerers(action, property, askedById) {
-  if (!property || !['main', 'owner'].includes(action)) return [];
-  return [property.mainStaffId, property.backupStaffId].filter((id) => id && (action === 'owner' || id !== askedById));
+export function answerers(action, property) {
+  if (!property || action !== 'owner') return [];
+  return [property.mainStaffId, property.backupStaffId].filter(Boolean);
 }
 
 /** Why a rule can't be saved, or null. */

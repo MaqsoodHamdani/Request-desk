@@ -3,8 +3,9 @@
 
 CREATE TABLE IF NOT EXISTS staff (
   id   INTEGER PRIMARY KEY,
-  name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('coordinator', 'lead'))
+  name  TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE, -- lower case; what people type to sign in
+  role  TEXT NOT NULL CHECK (role IN ('coordinator', 'lead'))
 );
 
 CREATE TABLE IF NOT EXISTS properties (
@@ -109,7 +110,7 @@ CREATE TABLE IF NOT EXISTS rules (
   category    TEXT,
   over_cents  INTEGER,
   up_to_cents INTEGER,
-  action      TEXT NOT NULL CHECK (action IN ('approve', 'tell', 'main', 'owner', 'lead')),
+  action      TEXT NOT NULL CHECK (action IN ('approve', 'tell', 'owner', 'lead')),
   created_by  INTEGER REFERENCES staff(id),
   created_at  TEXT NOT NULL,
   removed_at  TEXT,
@@ -121,7 +122,7 @@ CREATE TABLE IF NOT EXISTS rules (
 );
 
 -- cost_cents is the total for the request. `facts` holds how things were when it was asked.
--- answered_as: by a rule, as the property's main person or backup, or as the team lead.
+-- answered_as: by a rule, by the owner (a property's person or a lead wrote it down), or by the team lead.
 -- told: a rule in plain words says what to do. ai_rule_id: the rule AI chose, and ai_confidence how sure it was that it chose right.
 CREATE TABLE IF NOT EXISTS decisions (
   id          INTEGER PRIMARY KEY,
@@ -137,7 +138,7 @@ CREATE TABLE IF NOT EXISTS decisions (
   asked_at    TEXT NOT NULL,
   status      TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'approved', 'declined', 'told', 'withdrawn')),
   answered_by INTEGER REFERENCES staff(id),
-  answered_as TEXT CHECK (answered_as IN ('rule', 'main', 'lead')),
+  answered_as TEXT CHECK (answered_as IN ('rule', 'owner', 'lead')),
   answered_at TEXT,
   reason      TEXT,
   is_example  INTEGER NOT NULL DEFAULT 1 CHECK (is_example IN (0, 1)),
@@ -171,7 +172,7 @@ CREATE TABLE IF NOT EXISTS activity (
   type       TEXT NOT NULL CHECK (type IN ('created', 'classified', 'level_changed', 'level_checked', 'status_changed',
                                            'assigned', 'contractor_set', 'linked', 'closed',
                                            'duplicate_flagged', 'duplicate_dismissed', 'merged', 'replied',
-                                           'people_changed', 'fact_changed', 'vendor_attached', 'vendor_detached',
+                                           'property_added', 'people_changed', 'fact_changed', 'vendor_attached', 'vendor_detached',
                                            'decision_asked', 'decision_answered', 'decision_withdrawn', 'decision_reopened')),
   from_value TEXT,
   to_value   TEXT,
@@ -184,7 +185,7 @@ CREATE TABLE IF NOT EXISTS activity (
 CREATE TABLE IF NOT EXISTS alerts (
   id         INTEGER PRIMARY KEY,
   request_id INTEGER NOT NULL REFERENCES requests(id),
-  type       TEXT NOT NULL CHECK (type IN ('check', 'not_started', 'on_hold', 'decision', 'not_finished')),
+  type       TEXT NOT NULL CHECK (type IN ('check', 'not_started', 'on_hold', 'decision', 'not_finished', 'ai_answered')),
   due_at     TEXT NOT NULL,
   created_at TEXT NOT NULL,
   cleared_at TEXT,
@@ -203,6 +204,14 @@ CREATE TABLE IF NOT EXISTS outbox (
   status     TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'simulated', 'sent', 'failed')),
   error      TEXT,
   created_at TEXT NOT NULL
+);
+
+-- Who is signed in. Only a hash of the cookie's token is kept. No foreign key: resetting the demo
+-- re-creates the same people with the same ids, and nobody has to sign in again.
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  staff_id   INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL -- real time in ms: skipping the demo clock ahead signs nobody out
 );
 
 CREATE TABLE IF NOT EXISTS settings (

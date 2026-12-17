@@ -4,6 +4,17 @@ Status: approved and built. Date: 2026-12-16.
 
 Items marked **(proposed)** were filled in while writing this document. Everything else was agreed in conversation.
 
+## Changed on 2026-12-17: only the team lead answers
+
+The user: a main person asking a question that then goes to their own backup makes no sense; decisions belong to the firm's leader. Where this differs from the text below, this section is right.
+
+- **Only the team lead answers** (or their cover while away). "Main person decides" is gone.
+- **The owner's rule stays:** the property's main person or backup asks the owner and records the answer. A team lead can too.
+- The sample rule for €200 to €500 is gone, so those go to the team lead. The sample plain-word rule for rent in two parts now approves.
+- **Answered by rules and AI**, a new tab for the team lead: every answer a rule or AI gave, with how sure AI was and **Take back answer**.
+- **Each answer AI gives raises a notice in the bell and in Alerts** ("Answered by AI"), one per request. Time limits don't clear it; someone dismisses it.
+- The top line counts answers by rules and AI, by owners and by the team lead.
+
 ## Changed on 2026-12-17: AI reads the rules
 
 The user asked for AI here after all, only to apply the rules the firm wrote: "We don't need to use AI to do all decisions or to do decisions based on its own thinking." Where this section differs from the text below, this section is right.

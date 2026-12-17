@@ -73,25 +73,25 @@ describe('work while someone is away', () => {
     assert.equal((await take(JAVIER)).status, 200);
   });
 
-  /** A decision for the main person about a request at OPO-034. */
-  async function askMain(staff, main, backup) {
+  /** A decision about a request at OPO-034. With an owner rule, the main person or backup records the owner's answer. */
+  async function askMain(staff, main, backup, action = 'owner') {
     setPeople('OPO-034', main, backup);
     app.db.prepare("UPDATE rules SET removed_at = '2026-01-01' WHERE type = 'exception'").run();
-    await send('POST', '/api/rules', { type: 'exception', action: 'main' }, CARMEN);
+    await send('POST', '/api/rules', { type: 'exception', action }, CARMEN);
     const id = Number(app.db.prepare("INSERT INTO requests (property_id, channel, raw_text, summary, category, category_source, level, level_source, base_score, received_at) VALUES (?, 'phone', 'x', 'x', 'general', 'staff', 'normal', 'staff', 0, '2026-12-15T09:00:00.000Z')").run(app.propertyId('OPO-034')).lastInsertRowid);
     return (await send('POST', `/api/requests/${id}/decisions`, { type: 'exception', question: 'May they paint the wall?' }, staff)).body;
   }
   const waiting = async (id) => (await app.call('GET', '/api/decisions')).body.waiting.find((d) => d.id === id);
   const answer = (id, staff, rule) => send('POST', `/api/decisions/${id}/answer`, { answer: 'approved', reason: 'Fine by me', rule }, staff);
 
-  test('decisions for someone away go to the cover and count as the main person\'s', async () => {
+  test('the owner\'s answer for someone away is recorded by the cover', async () => {
     const d = await askMain(CARMEN, ANA, null);
     assert.deepEqual(d.sentTo.map((s) => s.id), [ANA]);
     assert.equal((await answer(d.id, JAVIER)).status, 403);
     await away(ANA, JAVIER);
     assert.deepEqual((await waiting(d.id)).sentTo, [{ id: JAVIER, name: 'Javier Ruiz', for: 'Ana Costa' }]);
     const done = await answer(d.id, JAVIER);
-    assert.deepEqual([done.status, done.body.answeredAs], [200, 'main']);
+    assert.deepEqual([done.status, done.body.answeredAs], [200, 'owner']);
   });
 
   test('a backup who also covers is asked once, as the backup', async () => {
@@ -101,7 +101,7 @@ describe('work while someone is away', () => {
   });
 
   test('covering never lets someone answer their own question', async () => {
-    const d = await askMain(JAVIER, ANA, null);
+    const d = await askMain(JAVIER, ANA, null, 'lead');
     await away(ANA, JAVIER);
     assert.deepEqual((await waiting(d.id)).sentTo.map((s) => s.id), [CARMEN]);
     assert.equal((await answer(d.id, JAVIER)).status, 403);
@@ -111,10 +111,10 @@ describe('work while someone is away', () => {
   });
 
   test('the lead\'s cover answers for the lead, but can\'t make rules', async () => {
-    const d = await askMain(ANA, null, null);
+    const d = await askMain(ANA, null, null, 'lead');
     assert.deepEqual(d.sentTo.map((s) => s.id), [CARMEN]);
     await away(CARMEN, JAVIER);
-    assert.equal((await answer(d.id, JAVIER, { type: 'exception', action: 'main' })).status, 403);
+    assert.equal((await answer(d.id, JAVIER, { type: 'exception', action: 'lead' })).status, 403);
     assert.ok(await waiting(d.id));
     const done = await answer(d.id, JAVIER);
     assert.deepEqual([done.status, done.body.answeredAs], [200, 'lead']);

@@ -4,7 +4,7 @@ A working prototype for property management firms in Portugal and Spain. It cove
 
 - **Triage degradation under load (problem 4).** Tenant messages arrive through a webhook, get ranked by urgency, and are followed until they are done. Requests are handled by priority, not by who saw them first. Late ones raise alerts.
 - **Knowledge concentrated in individuals (problem 2).** Each property has a page with its quirks, tenants, vendors, invoicing exceptions, people and a full log. That knowledge appears on the request being handled, and finishing a request adds to it. When someone is away or leaves, their work is handed over in one step.
-- **Decision concentration at leadership (problem 1).** Staff ask for a decision from the request they are on. Rules set by the team lead answer the common ones or send them to the right person. AI can read rules written in plain words, but it never decides by itself. The rest reach the team lead with the facts and similar past decisions, and an answer can become a rule.
+- **Decision concentration at leadership (problem 1).** Staff ask for a decision from the request they are on. Rules set by the team lead answer the common ones. AI can read rules written in plain words, but it never decides by itself. The rest reach the team lead with the facts and similar past decisions, and an answer can become a rule.
 
 ## Start it
 
@@ -19,7 +19,12 @@ Open http://localhost:3000. Sample data is created on the first start: 50 proper
 
 ## Walkthrough (about 10 minutes)
 
-You start as **Ana Costa**, a coordinator. Switch person at the bottom left.
+Sign in as **Ana Costa**, a coordinator: on the sign-in page, click her name under **Demo accounts** and then **Sign in**. Every account uses the password `demo`. To act as someone else, click **Sign out** (bottom left, beside the name) and sign in as them.
+
+Who sees what:
+
+- **Carmen López, the team lead,** sees every request and every alert, and assigns work to anyone.
+- **Ana Costa and Javier Ruiz, coordinators,** see their own requests, the unassigned ones (which they can take with **Assign to me**), and a colleague's while they cover for them. A colleague's request that is in progress, on hold or done shows on its property page, read only. A colleague's new request shows nowhere.
 
 ### Part 1: requests in the right order (3 minutes)
 
@@ -34,31 +39,31 @@ Use **Simulate message** in the sidebar. It plays the part of WhatsApp or email 
 
 1. **A rule answers.** Open **Requests**, set the assignee to **Anyone**, and open "Water dripping under the kitchen sink". Click **Ask for a decision**, enter €120 and a question. It is approved at once, and the page names the rule.
 2. **No rule fits.** Open "No hot water since yesterday evening" and ask for €600. It goes to Carmen López, the team lead.
-3. **The leader answers once.** Switch to **Carmen López** and open **Decisions**. Each card shows the cost, the invoicing exceptions and similar past decisions. Approve the €600 one, tick **Use this as a rule next time**, and choose **Any property**.
-4. **The same question does not come back.** Switch to **Ana Costa**, open "El radiador del cuarto de invitados no calienta" and ask for €580. The new rule approves it.
+3. **The leader answers once.** Sign in as **Carmen López** and open **Decisions**. Each card shows the cost, the invoicing exceptions and similar past decisions. Approve the €600 one, tick **Use this as a rule next time**, and choose **Any property**.
+4. **The same question does not come back.** Sign in as **Ana Costa** again, open "El radiador del cuarto de invitados no calienta" and ask for €580. The new rule approves it.
 5. **Some decisions belong to the owner.** Open Marta Silva's request, "No heating since last night", and ask for €250. At this property the owner must agree, so Ana records the owner's answer with **Owner agreed**.
-6. **See the effect.** On **Decisions**, the line at the top shows what share the team lead still answers. **Rules** lists every rule and how often it was used.
+6. **See the effect.** On **Decisions**, the line at the top shows what share the team lead still answers. **Answered by rules and AI** lists every answer the team lead didn't give, to check and take back if needed. **Rules** lists every rule and how often it was used.
 
 **With AI on**, rules written in plain words work too. Set a key, or `LLM_PROVIDER=mock` to try it without one (see [Optional settings](#optional-settings)). On any open request with no decision waiting, choose **Exception** and ask:
 
 - "The tenant would like to paint the bedroom white. Is that all right?" It is approved at once, and the page names the rule and how sure AI was.
 - "The tenant wants to paint the bedroom dark green. Is that all right?" The rule asks for white, so it goes to Carmen.
 
-If a rule was used wrongly, click **This rule doesn't fit, ask the team lead**.
+Each answer AI gives also appears in the bell, so the team lead sees it. If a rule was used wrongly, click **Rule doesn't fit? Ask the team lead** under it. A team lead can take back any answer.
 
 ### Part 3: knowledge that stays when people leave (3 minutes)
 
 1. **See what is known.** Go back to Marta Silva's request. **Fixed here before** shows that Fixa Lda repaired the same boiler three weeks ago. **Good to know** shows how to reset it.
 2. **Add to it while working.** Choose **Fixa Lda** as the vendor and click **Mark as done**. Say what was done, and under **Anything the next person should know?** write "Valve must be replaced next time". The tenant's reply is in **Outbox**.
 3. **Find it later.** Click **Open property**. The note is under **Property quirks**, and the **Log** shows everything that happened there, including the decision. Under **Tenant**, **3 past requests** lists what Marta reported before and how each was fixed.
-4. **Cover a holiday.** Open **Properties**, set the person filter to **Ana Costa** and click **Mark as away**. Choose the day after tomorrow and save. Switch to **Javier Ruiz**: Ana's requests and decisions are now in Javier's lists. Finish one, click **Skip ahead 1 day** twice and switch back to Ana. Everything is Ana's again, and the **Dashboard** shows what happened meanwhile.
-5. **Hand over for good.** Set the person filter to **Ana Costa** again, click **Hand over**, and move the open requests and properties to Javier. The decisions waiting for Ana move with them.
+4. **Cover a holiday.** Open **Properties**, set the person filter to **Ana Costa** and click **Mark as away**. Choose the day after tomorrow and save. Sign in as **Javier Ruiz**: Ana's requests are now in Javier's lists. Finish one, click **Skip ahead 1 day** twice and sign in as Ana again. Everything is Ana's again, and the **Dashboard** shows what happened meanwhile.
+5. **Hand over for good.** Sign in as **Carmen López** (only the team lead hands requests to someone else). On **Properties**, set the person filter to **Ana Costa**, click **Hand over**, and move the open requests and properties to Javier. An owner's answer that Ana was to record moves with them.
 
 Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.
 
 ### Around the app
 
-The **Dashboard** shows the whole team's work. **Requests** lists every request and starts with the ones assigned to you. Filter it by status, assignee, priority and the date a request arrived.
+The **Dashboard** shows the work you can see: the whole team's for the team lead. **Requests** lists those requests and starts with the ones assigned to you. Filter it by status, assignee, priority and the date a request arrived.
 
 The button beside the name **Atlântico** shrinks the menu to icons. The moon in the header switches to dark mode. Both choices are kept in the browser.
 
@@ -68,6 +73,8 @@ The button beside the name **Atlântico** shrinks the menu to icons. The moon in
 - Which homes have a gas boiler? Search `boiler` on Properties. It also looks in facts and notes, and shows where it found the word.
 - Words can be in any order, without accents, and references can be typed as `lis014`. `#95` finds that request.
 - Has this been decided before? Search `boiler` under **Decided** on Decisions.
+
+**Add property** on Properties takes everything a property page shows: address, people, quirks, tenants, vendors and notes. A message from a new tenant's phone or email then finds the property by itself.
 
 **Properties** also shows where the firm depends on one person's memory: **No backup**, **Known by one person** and **Nothing recorded**.
 
@@ -81,6 +88,7 @@ Copy `.env.example` to `.env`, fill in what you want, and restart.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | AI ranks every new message, and finds the plain-word rule that fits a decision. It says how sure it is | Keyword rules rank messages. Only rules by type and amount apply |
 | `LLM_PROVIDER=mock` | Shows the AI steps without a key. It ranks only the sample messages, and finds rules by shared words | |
+| `LOGIN_PASSWORD` | The password every account signs in with | `demo` |
 | `REVIEWER_EMAIL` and `SMTP_URL` | Sends you a real email when a request is late or done | Emails appear in Outbox, marked Simulated |
 
 `SMTP_URL` is the mail account that does the sending. For Gmail, create an app password and use `smtps://you%40gmail.com:app-password@smtp.gmail.com`.
@@ -124,10 +132,10 @@ A decision is about **spending**, an **exception**, a **vendor conflict** or a *
 |---|---|
 | Approve automatically | Approved at once. By type and amount: only for spending, and only up to an amount. |
 | Staff follow the rule | The answer is the rule's own words, shown at once. Only for rules in plain words. |
-| Main person decides | The property's main person or backup answers, but never the one who asked. |
-| Owner must agree | They ask the owner and record the answer. No other rule can skip this. |
+| Owner must agree | The property's main person or backup asks the owner and records the answer. No other rule can skip this. |
 | Team lead decides, or no rule fits | The team lead answers. |
 
+- Only the team lead answers decisions. Main persons and backups only pass on what the owner said.
 - The order is: the owner's rules, rules in plain words, rules by type and amount, then the team lead.
 - AI returns only which rule fits and how sure it is. Below 70%, or when a condition of the rule is broken or not mentioned, the rule is not used. If no rule by type and amount fits either, the team lead answers.
 - The app checks amounts, not AI. A cost on any type of decision follows the spending rules, unless the plain-word rule names its own limit.
@@ -144,7 +152,7 @@ Each decision keeps the facts as they were, the answer and the reason. **Similar
 ## How knowledge is kept
 
 - A note is about a **property**, a **tenant**, a **vendor** or **invoicing**. It always shows who wrote it and when.
-- Someone who is **away** keeps their work. A colleague covers: sees their requests and new ones at their properties, and answers the decisions waiting for them, except a question the colleague asked. On the first day back it all returns by itself.
+- Someone who is **away** keeps their work. A colleague covers: sees their requests and new ones at their properties, and records an owner's answer waiting for them. When the team lead is away, the cover answers the decisions, except a question the cover asked. On the first day back it all returns by itself.
 - Notes are not edited. A removed note leaves the page but stays on record, with who removed it.
 - The log is not written by hand. It is read from what staff did and wrote.
 - Each property has a main person and a backup. Anyone can fill an empty place. Only that person or a team lead can replace them or hand over their work.

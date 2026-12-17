@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, test } from 'node:test';
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerers, euros, goingFirst, pickRule, replacedBy, ruleProblem, ruleText } from '../server/domain/decisions.js';
 import { limits } from '../server/domain/targets.js';
@@ -9,7 +9,7 @@ const ids = (rules) => rules.map((r) => r.id);
 describe('choosing a rule', () => {
   const rule = (o) => ({ id: 1, type: 'spending', propertyId: null, category: null, overCents: null, upToCents: null, action: 'approve', ...o });
   const SMALL = rule({ upToCents: 20000 });
-  const MIDDLE = rule({ id: 2, overCents: 20000, upToCents: 50000, action: 'main' });
+  const MIDDLE = rule({ id: 2, overCents: 20000, upToCents: 50000, action: 'lead' });
   const pick = (rules, o) => pickRule(rules, { type: 'spending', propertyId: 14, category: 'heating', costCents: 20000, declinedBefore: false, ...o })?.id ?? null;
 
   test('"up to" includes the amount, "over" does not', () => {
@@ -47,13 +47,13 @@ describe('choosing a rule', () => {
   });
 
   test('a new rule replaces overlapping ones with the same scope, never an owner rule', () => {
-    const others = [SMALL, MIDDLE, rule({ id: 3, category: 'heating', upToCents: 30000 }), rule({ id: 4, overCents: 5000, action: 'owner' }), rule({ id: 5, type: 'exception', action: 'main' })];
+    const others = [SMALL, MIDDLE, rule({ id: 3, category: 'heating', upToCents: 30000 }), rule({ id: 4, overCents: 5000, action: 'owner' }), rule({ id: 5, type: 'exception', action: 'owner' })];
     const at = (o) => ids(replacedBy(others, rule({ id: undefined, ...o })));
     assert.deepEqual(at({ upToCents: 60000 }), [1, 2]);
     assert.deepEqual(at({ overCents: 50000, upToCents: 60000 }), []); // they only touch
     assert.deepEqual(at({ upToCents: 10000, category: 'heating' }), [3]);
     assert.deepEqual(at({ overCents: 20000, action: 'owner' }), [4]);
-    assert.deepEqual(at({ type: 'exception', action: 'lead' }), [5]);
+    assert.deepEqual(at({ type: 'exception', action: 'owner' }), [5]);
   });
 
   test('rules that still go first are named: narrower ones and the owner', () => {
@@ -65,21 +65,21 @@ describe('choosing a rule', () => {
     assert.deepEqual(at({ upToCents: 60000 }), [2, 3, 4]);
   });
 
-  test('who answers: never the person who asked, except to record what the owner said', () => {
+  test('who answers besides the team lead: only the property\'s people, to record what the owner said', () => {
     const p = { mainStaffId: 1, backupStaffId: 2 };
-    assert.deepEqual([answerers('main', p, 1), answerers('main', p, 3), answerers('owner', p, 1), answerers('lead', p, 1)], [[2], [1, 2], [1, 2], []]);
-    assert.deepEqual([answerers('main', { mainStaffId: 1, backupStaffId: null }, 1), answerers('owner', null, 1)], [[], []]); // the team lead
+    assert.deepEqual([answerers('owner', p), answerers('lead', p), answerers('approve', p)], [[1, 2], [], []]);
+    assert.deepEqual([answerers('owner', { mainStaffId: 1, backupStaffId: null }), answerers('owner', null)], [[1], []]); // no property: the team lead
   });
 
   test('rules that could surprise the leader are refused', () => {
     const bad = (o) => Boolean(ruleProblem(rule(o)));
-    assert.deepEqual([bad({ upToCents: 100 }), bad({}), bad({ type: 'exception', upToCents: 100 }), bad({ type: 'exception', action: 'main' }), bad({ type: 'exception', action: 'main', overCents: 5 }), bad({ overCents: 100, upToCents: 100 })],
+    assert.deepEqual([bad({ upToCents: 100 }), bad({}), bad({ type: 'exception', upToCents: 100 }), bad({ type: 'exception', action: 'owner' }), bad({ type: 'exception', action: 'owner', overCents: 5 }), bad({ overCents: 100, upToCents: 100 })],
       [false, true, true, false, true, true]);
   });
 
   test('a rule reads as a sentence', () => {
     assert.equal(ruleText(SMALL, {}), 'Spending up to €200 at any property: approve automatically');
-    assert.equal(ruleText(MIDDLE, { categoryLabel: 'Heating or hot water' }), 'Spending (Heating or hot water) over €200 up to €500 at any property: main person decides');
+    assert.equal(ruleText(MIDDLE, { categoryLabel: 'Heating or hot water' }), 'Spending (Heating or hot water) over €200 up to €500 at any property: team lead decides');
     assert.equal(ruleText(rule({ type: 'tenant_dispute', action: 'lead' }), { propertyRef: 'LIS-014' }), 'Tenant disputes at LIS-014: team lead decides');
     assert.deepEqual([5, 12050, 100000, 100000000].map(euros), ['€0.05', '€120.50', '€1,000', '€1,000,000']);
   });
@@ -126,7 +126,8 @@ describe('asking and answering', () => {
     const d = await app.detail(id);
     assert.deepEqual([d.status, d.assignee.name, d.waitingDecision], ['in_progress', 'Ana Costa', true]);
     const forMe = async (staff) => (await app.call('GET', '/api/status', { staff })).body.decisionsForMe;
-    assert.deepEqual([await forMe(ANA), await forMe(CARMEN), await forMe(undefined)], [0, 1, 0]);
+    assert.deepEqual([await forMe(ANA), await forMe(CARMEN)], [0, 1]);
+    assert.equal((await app.call('GET', '/api/status', { staff: null })).status, 401); // signed out: nothing to count
     assert.equal((await answer(r.body.id, {}, ANA)).status, 403);
     const done = (await answer(r.body.id)).body;
     assert.deepEqual([done.status, done.answeredBy.name, done.answeredAs, done.reason], ['approved', 'Carmen López', 'lead', 'Good price']);
@@ -146,13 +147,12 @@ describe('asking and answering', () => {
     assert.equal((await ask(closed.id, { costCents: 5 })).status, 409);
   });
 
-  test('the main person or backup answers, never the one who asked', async () => {
-    await rule({ overCents: 20000, upToCents: 50000, action: 'main' });
+  test('only the team lead answers, even where the one who asked is the main person', async () => {
     const id = await idAt('LIS-014'); // Ana, backup Javier
     const d = (await ask(id, { costCents: 30000 })).body;
-    assert.deepEqual(names(d), ['Javier']);
-    assert.match((await answer(d.id, {}, ANA)).body.error.message, /Only Javier Ruiz or a team lead/);
-    assert.equal((await answer(d.id, {}, JAVIER)).body.answeredAs, 'main');
+    assert.deepEqual(names(d), ['Carmen']);
+    for (const who of [ANA, JAVIER]) assert.match((await answer(d.id, {}, who)).body.error.message, /Only a team lead can answer this/);
+    assert.equal((await answer(d.id, {}, CARMEN)).body.answeredAs, 'lead');
   });
 
   test('the owner must agree: the main person asks and records the answer', async () => {
@@ -281,10 +281,10 @@ describe('asking and answering', () => {
     assert.equal((await list()).decided[0].status, 'approved');
   });
 
-  test('a handover moves who can answer, and nobody left means the team lead', async () => {
+  test('a handover moves who records the owner\'s answer, and nobody left means the team lead', async () => {
     const place = app.propertyId('LIS-007');
     app.db.prepare('UPDATE properties SET main_staff_id = 1, backup_staff_id = NULL WHERE id = ?').run(place);
-    const main = await rule({ upToCents: 50000, action: 'main' });
+    const main = await rule({ upToCents: 50000, action: 'owner' });
     const d = (await ask(await idAt('LIS-007'), { costCents: 30000 }, CARMEN)).body;
     assert.deepEqual(names(d), ['Ana']);
     assert.equal((await app.call('DELETE', `/api/rules/${main.id}`, { staff: CARMEN })).status, 204); // changes only what is asked later
@@ -329,30 +329,30 @@ describe('asking and answering', () => {
     await past('OPO-031', 55000);
     const samePlace = await past('LIS-014', 10000);
     await past('LIS-011', 60000); // electrical, elsewhere: nothing in common
-    const d = (await ask(await idAt('LIS-014'), { costCents: 60000 })).body;
+    const d = (await ask(await idAt('LIS-014'), { costCents: 60000 }, JAVIER)).body; // his since he asked
     const seen = async () => (await list()).waiting[0].similar.map((s) => [s.costCents, s.why]);
     assert.deepEqual(await seen(), [[10000, 'Same property, same category'], [55000, 'Same category']]);
     assert.equal((await post(`/api/decisions/${samePlace}/example`, { use: false }, ANA)).status, 403);
     await post(`/api/decisions/${samePlace}/example`, { use: false }, CARMEN);
     assert.deepEqual(await seen(), [[55000, 'Same category']]);
     await post(`/api/decisions/${samePlace}/example`, { use: true }, CARMEN);
-    await post(`/api/decisions/${d.id}/withdraw`, {}, ANA);
+    await post(`/api/decisions/${d.id}/withdraw`, {}, JAVIER);
     await rule({ upToCents: 99900 });
     await ask(await idAt('MAD-007'), { costCents: 59900 }); // approved by the rule
-    const e = (await ask(await idAt('LIS-014'), { costCents: 100000 })).body;
+    const e = (await ask(await idAt('LIS-014'), { costCents: 100000 }, JAVIER)).body;
     assert.deepEqual(e.similar.map((s) => s.costCents), [10000, 55000]);
     assert.equal((await post(`/api/decisions/${d.id}/example`, { use: false }, CARMEN)).status, 400); // withdrawn
   });
 
-  test('the numbers count by role, so a lead who is the main person counts as one', async () => {
+  test('the numbers count who decided: a rule, the owner or the team lead', async () => {
     await rule({ upToCents: 20000 });
-    await rule({ overCents: 20000, upToCents: 50000, action: 'main' });
+    await rule({ propertyId: app.propertyId('LIS-014'), overCents: 20000, action: 'owner' });
     await ask(await idAt('LIS-007'), { costCents: 10000 });
-    const main = (await ask(await idAt('MAD-002'), { costCents: 30000 })).body; // Carmen's property
-    await answer(main.id);
-    const lead = (await ask(await idAt('LIS-014'), { costCents: 40000 })).body; // sent to Javier
+    const owner = (await ask(await idAt('LIS-014'), { costCents: 30000 })).body;
+    await answer(owner.id, {}, ANA); // the main person writes down what the owner said
+    const lead = (await ask(await idAt('MAD-002'), { costCents: 40000 })).body;
     await answer(lead.id);
-    assert.deepEqual((await list()).numbers, { now: { rule: 1, main: 1, lead: 1, total: 3 }, before: { rule: 0, main: 0, lead: 0, total: 0 } });
+    assert.deepEqual((await list()).numbers, { now: { rule: 1, owner: 1, lead: 1, total: 3 }, before: { rule: 0, owner: 0, lead: 0, total: 0 } });
   });
 
   test('a late decision raises one alert and one email, makes the request late, and clears', async () => {
@@ -388,8 +388,8 @@ test('the sample data shows the bottleneck shrinking, and something for each per
   t.after(() => app.close());
   const call = async (path) => (await app.call('GET', path)).body;
   const { waiting, decided, numbers } = await call('/api/decisions');
-  assert.equal((await call('/api/rules')).rules.length, 8);
-  assert.deepEqual(waiting.map((d) => [d.costCents, d.sentTo.map((s) => s.id), d.overdue]), [[null, [CARMEN], true], [24000, [ANA], false], [60000, [CARMEN], false]]);
+  assert.equal((await call('/api/rules')).rules.length, 6);
+  assert.deepEqual(waiting.map((d) => [d.costCents, d.sentTo.map((s) => s.id), d.overdue]), [[null, [CARMEN], true], [24000, [CARMEN], false], [60000, [CARMEN], false]]);
   assert.ok(decided.length >= 18);
   assert.equal(new Set(decided.map((d) => d.type)).size, 4);
   const share = (n) => n.lead / n.total;
@@ -403,4 +403,19 @@ test('the sample data shows the bottleneck shrinking, and something for each per
   for (const d of decided) assert.notEqual(d.askedBy.id, d.answeredBy?.id, d.question);
   assert.equal((await app.call('POST', '/api/demo/reset', { body: {}, staff: ANA })).status, 204);
   assert.equal((await call('/api/decisions')).waiting.length, 3);
+});
+
+describe('similar past decisions include what owners answered', () => {
+  let app;
+  before(async () => { app = await startApp(); });
+  after(() => app.close());
+
+  test("an owner's answer is shown as similar, like the team lead's", async () => {
+    const similar = async () => (await app.call('GET', '/api/decisions')).body.waiting.flatMap((d) => d.similar.map((s) => s.id));
+    const shown = await similar();
+    assert.ok(shown.length > 0);
+    // The same past decision, recorded as the owner's answer instead of the lead's.
+    app.db.prepare("UPDATE decisions SET answered_as = 'owner' WHERE id = ?").run(shown[0]);
+    assert.ok((await similar()).includes(shown[0]));
+  });
 });

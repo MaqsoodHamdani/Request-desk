@@ -67,7 +67,7 @@ function RuleFields({ form, set, withType, tried }) {
   const rule = toRule(form), live = data?.rules ?? [];
   const { words } = form, spending = words || form.type === 'spending';
   const problem = ruleProblem(rule);
-  const kind = (on, title, note) => <label className="choice"><span><input type="radio" name="kind" checked={words === on} onChange={() => set({ words: on, action: on ? 'tell' : 'main' })} />{title}</span><span className="muted small">{note}</span></label>;
+  const kind = (on, title, note) => <label className="choice"><span><input type="radio" name="kind" checked={words === on} onChange={() => set({ words: on, action: on ? 'tell' : 'lead' })} />{title}</span><span className="muted small">{note}</span></label>;
   const replaced = problem ? [] : replacedBy(live, rule), first = problem ? [] : goingFirst(live, rule);
   const names = { propertyRef: options?.properties.find((p) => p.id === rule.propertyId)?.ref, categoryLabel: options?.categories.find((c) => c.key === rule.category)?.label };
   return (
@@ -79,7 +79,7 @@ function RuleFields({ form, set, withType, tried }) {
       </fieldset>
       {words && status?.ai === 'none' && <p className="muted small none">AI is off now, so this rule waits until it is on. Until then, these questions go to the team lead.</p>}
       {words && <Field label="The rule" hint="One full sentence. Name every condition."><textarea rows="2" maxLength={300} value={form.body} onChange={(e) => set({ body: e.target.value })} placeholder="For example: tenants may keep one small pet if the neighbours agree" /></Field>}
-      {withType && !words && <Field label="Type"><select value={form.type} onChange={(e) => set({ type: e.target.value, ...(e.target.value !== 'spending' && form.action === 'approve' && { action: 'main' }) })}>{Object.entries(TYPES).map(([key, t]) => <option key={key} value={key}>{t.many}</option>)}</select></Field>}
+      {withType && !words && <Field label="Type"><select value={form.type} onChange={(e) => set({ type: e.target.value, ...(e.target.value !== 'spending' && form.action === 'approve' && { action: 'lead' }) })}>{Object.entries(TYPES).map(([key, t]) => <option key={key} value={key}>{t.many}</option>)}</select></Field>}
       <div className={words ? undefined : 'two'}>
         <Field label="Property"><select value={form.propertyId} onChange={(e) => set({ propertyId: e.target.value })}><option value="">Any property</option>{options?.properties.map((p) => <option key={p.id} value={p.id}>{p.ref}, {p.address}</option>)}</select></Field>
         {!words && <Field label="Category"><select value={form.category} onChange={(e) => set({ category: e.target.value })}><option value="">Any category</option>{options?.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>}

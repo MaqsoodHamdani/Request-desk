@@ -9,7 +9,8 @@ import { readFileSync } from 'node:fs';
 // 6, 7: requests that need a check, how sure AI is, who checked.
 // 8: alerts cleared by hand.
 // 9: rules in plain words, and what AI said about them.
-const SCHEMA_VERSION = 9;
+// 12: staff emails and sessions, for signing in.
+const SCHEMA_VERSION = 12;
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 

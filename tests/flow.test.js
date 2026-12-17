@@ -1,7 +1,7 @@
 // The flows a reviewer walks through: retries, duplicates, hold, alerts, done.
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApp, ANA, JAVIER } from './helpers.js';
+import { startApp, ANA, JAVIER, CARMEN } from './helpers.js';
 import { SAMPLE_MESSAGES } from '../server/providers/messaging/sample-messages.js';
 
 const sample = (key) => {
@@ -285,12 +285,12 @@ describe('alerts', () => {
 
   test('alerts cleared by hand stay cleared, until another limit passes', async () => {
     const { open } = await alerts(app);
-    const r = await post(app, '/api/alerts/clear', { ids: open.map((a) => a.id) }, JAVIER);
+    const r = await post(app, '/api/alerts/clear', { ids: open.map((a) => a.id) }, CARMEN); // the lead: one is Ana's
     assert.equal(r.body.cleared, open.length);
     await post(app, '/api/demo/skip', { hours: 1 }); // checks the limits again
     const after = await alerts(app);
     assert.deepEqual(after.open.filter((a) => open.some((o) => o.request.id === a.request.id && o.type === a.type)), []);
-    assert.equal(after.cleared[0].clearedBy, 'Javier Ruiz');
+    assert.equal(after.cleared[0].clearedBy, 'Carmen López');
     const late = open.find((a) => a.type === 'not_started').request;
     assert.ok((await app.queue('?overdue=1')).items.some((i) => i.id === late.id)); // the request itself is still late
     await post(app, `/api/requests/${late.id}/level`, { level: 'emergency', reason: 'Getting worse' });

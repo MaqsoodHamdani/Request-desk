@@ -292,14 +292,15 @@ describe('acting on a request', () => {
     const toilet = await app.find('MAD-019'); // Javier's
     const asAna = await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: ANA }, staff: ANA });
     assert.equal(asAna.status, 403);
-    assert.match(asAna.body.error.message, /Only a lead/);
+    assert.match(asAna.body.error.message, /You can read it, not change it/);
     const asCarmen = await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: ANA }, staff: CARMEN });
     assert.equal(asCarmen.status, 200);
     const entry = asCarmen.body.activity.at(-1);
     assert.deepEqual([entry.type, entry.fromValue, entry.toValue, entry.actor.name], ['assigned', 'Javier Ruiz', 'Ana Costa', 'Carmen López']);
-    // Javier can no longer move it back; Ana can hand her own request on.
+    // Javier can no longer move it back. Ana can give her own back, but only the lead hands it to someone.
     assert.equal((await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: JAVIER }, staff: JAVIER })).status, 403);
-    assert.equal((await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: JAVIER }, staff: ANA })).status, 200);
+    assert.equal((await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: JAVIER }, staff: ANA })).status, 403);
+    assert.equal((await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: null }, staff: ANA })).status, 200);
   });
 
   test('assigning is not starting: only leaving New stops the start clock', async () => {

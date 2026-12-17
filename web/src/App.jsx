@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Refresh, api, getStaffId, setStaffId, useData } from './api.js';
+import { Refresh, api, useData } from './api.js';
 import { day, duration, longDay, time } from './format.js';
-import { AskFirst, Avatar, Icon, askFirst } from './ui.jsx';
+import { AskFirst, Avatar, Icon, Logo, askFirst } from './ui.jsx';
+import { Login } from './Login.jsx';
 import { Dashboard } from './Dashboard.jsx';
 import { Requests } from './Requests.jsx';
 import { RequestPage } from './RequestPage.jsx';
@@ -79,7 +80,18 @@ export function App() {
     look();
     return () => { clearInterval(changes); clearInterval(clock); document.removeEventListener('visibilitychange', onShow); };
   }, [refresh]);
-  return <Refresh.Provider value={value}><Shell refresh={refresh} /></Refresh.Provider>;
+  // Who is signed in. undefined: still asking; null: nobody, so the sign-in page shows.
+  const [who, setWho] = useState(undefined);
+  useEffect(() => {
+    api('GET', '/me').then(setWho, () => setWho(null));
+    const out = () => setWho(null);
+    window.addEventListener('signed-out', out);
+    return () => window.removeEventListener('signed-out', out);
+  }, []);
+  if (who === undefined) return null;
+  if (!who) return <Login onIn={setWho} />;
+  // A new key for each person: nothing the last one loaded stays on screen.
+  return <Refresh.Provider value={value}><Shell key={who.id} who={who} refresh={refresh} onOut={() => setWho(null)} /></Refresh.Provider>;
 }
 
 /** A popover, so it also shows above an open dialog. */
@@ -89,9 +101,8 @@ function Toast({ toast }) {
   return <p ref={ref} popover="manual" className={toast.bad ? 'bad' : ''}>{toast.text}</p>;
 }
 
-function Shell({ refresh }) {
+function Shell({ who, refresh, onOut }) {
   const route = useRoute();
-  const [staffId, setStaff] = useState(getStaffId);
   const [dialog, setDialog] = useState(null);
   const [toast, setToast] = useState(null);
   const [small, toggleSide] = useLook('side', 'small');
@@ -100,7 +111,7 @@ function Shell({ refresh }) {
   const { data: staff } = useData('/staff');
   // ponytail: loads done requests too, so every bubble has a count. Page the done ones once there are thousands.
   const { data: queue } = useData('/requests?status=all');
-  const me = staff?.find((s) => s.id === staffId) ?? staff?.[0];
+  const me = staff?.find((s) => s.id === who.id); // with away and covers
 
   useEffect(() => {
     if (!toast) return undefined;
@@ -144,7 +155,7 @@ function Shell({ refresh }) {
       <nav className="side" aria-label="Main">
         <div className="side-top">
         <a href="#/" className="brand">
-          <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2.5 28 9.5v13L16 29.5 4 22.5v-13z" fill="#2563EB" /><path d="M10 17c2-2 4-2 6 0s4 2 6 0M10 12.5c2-2 4-2 6 0s4 2 6 0" stroke="#FFF" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
+          <Logo />
           <span><strong>Atlântico</strong><small>Request desk</small></span>
         </a>
         <button type="button" className="quiet plain" aria-expanded={!small} aria-label="Menu names" title={small ? 'Show menu names' : 'Show only icons'} onClick={toggleSide}><Icon name="sidebar" size={18} /></button>
@@ -165,16 +176,15 @@ function Shell({ refresh }) {
           <button type="button" className="nav-item" title="Reset demo data" onClick={reset}><Icon name="reset" /><span className="nav-label">Reset demo data</span></button>
         </>}
         {!me ? <div className="acting" aria-hidden="true"><Bone w={36} h={36} r={18} /><Bone w={110} /></div> : (
-          <label className="acting" title={`Acting as ${me.name}`}>
+          <div className="acting" title={`Signed in as ${me.name}`}>
             <Avatar name={me.name} size={36} />
             <span>
-              <span className="sr">Acting as</span>
-              <select value={me.id} onChange={(e) => { setStaffId(e.target.value); setStaff(Number(e.target.value)); refresh(); }}>
-                {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
+              <span className="sr">Signed in as</span>
+              <strong className="el">{me.name}</strong>
               <small>{me.away ? `Back ${day(me.away.backAt)}` : me.role === 'lead' ? 'Team lead' : 'Coordinator'}</small>
             </span>
-          </label>
+            <button type="button" className="quiet plain sign-out" aria-label="Sign out" title="Sign out" onClick={async () => { await api('POST', '/logout').catch(() => {}); onOut(); }}><Icon name="logout" size={18} /></button>
+          </div>
         )}
       </nav>
 
@@ -198,7 +208,7 @@ function Shell({ refresh }) {
               : inList ? <Requests filters={readFilters(route.query)} items={items} me={me} staff={staff} now={now} />
               : route.page === 'request' ? <RequestPage key={route.id} id={route.id} me={me} staff={staff} now={now} act={act} />
               : route.page === 'decisions' ? <Decisions ai={status.ai} filters={readDecisionFilters(route.query)} me={me} now={now} act={act} />
-              : route.page === 'properties' ? <Properties filters={readPropertyFilters(route.query)} requests={items} me={me} staff={staff} now={now} act={act} />
+              : route.page === 'properties' ? <Properties filters={readPropertyFilters(route.query)} me={me} staff={staff} now={now} act={act} />
               : route.page === 'property' ? <PropertyPage key={route.id} id={route.id} me={me} staff={staff} act={act} />
               : route.page === 'vendors' ? <Vendors filters={readVendorFilters(route.query)} />
               : route.page === 'vendor' ? <VendorPage key={route.id} id={route.id} act={act} />
@@ -209,7 +219,12 @@ function Shell({ refresh }) {
         </main>
       </div>
 
-      {dialog === 'new' && <NewRequest onClose={() => setDialog(null)} onSaved={(id) => { setDialog(null); refresh(); location.hash = `#/request/${id}`; }} />}
+      {dialog === 'new' && <NewRequest onClose={() => setDialog(null)} onSaved={(r) => {
+        setDialog(null); refresh();
+        // Saved for a colleague who is away while someone else covers: it is theirs to see, not ours.
+        if (r.hidden) setToast({ text: `Saved as request #${r.id}. It went to ${r.assignee.name}, who looks after this property.` });
+        else location.hash = `#/request/${r.id}`;
+      }} />}
       {dialog === 'simulate' && <Simulate onClose={() => setDialog(null)} refresh={refresh} ai={status?.ai} />}
       <AskFirst />
       <div className="toasts" role="status" aria-live="polite">{toast && <Toast toast={toast} />}</div>

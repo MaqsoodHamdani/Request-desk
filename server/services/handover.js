@@ -14,6 +14,8 @@ export function makeHandover({ db, repos, clock }) {
     if (!to || to.id === from.id) throw badRequest('Choose a colleague to take over', 'toId');
     if (!requests && !properties) throw badRequest('Choose what to hand over');
     if (!mayMove(actor, from.id)) throw forbidden(`Only ${from.name} or a team lead can hand over ${from.name}'s work`);
+    // Giving requests to someone else is assigning them, and only the lead assigns to others.
+    if (requests && actor.role !== 'lead') throw forbidden('Only the team lead can hand requests to someone else');
 
     const log = (entry) => repos.activity.insert({ actorId: actor.id, createdAt: clock.now().toISOString(), ...entry });
     const done = { requests: 0, properties: 0, noBackup: 0 };

@@ -13,6 +13,9 @@ function clearAlerts(list, act) {
   act('POST', '/alerts/clear', { ids: list.map((a) => a.id) }, `${n} cleared`);
 }
 
+/** "Not started, 2 h past the limit", or for an answer AI gave: "Answered by AI, 10:15". */
+const alertWhen = (a, now) => (a.type === 'ai_answered' ? `${a.label}, ${when(a.createdAt, now)}` : `${a.label}, ${duration(new Date(now) - new Date(a.dueAt))} past the limit`);
+
 const Dismiss = ({ alert, act }) => (
   <button type="button" className="button dismiss" aria-label={`Dismiss alert #${alert.request.id}, ${alert.label}`} onClick={() => act('POST', '/alerts/clear', { ids: [alert.id] }, 'Alert dismissed')}>Dismiss</button>
 );
@@ -28,7 +31,7 @@ export function Alerts({ now, filters, requests, act }) {
   const why = (a) => <FoundIn row={alertRow(a, requests?.find((r) => r.id === a.request.id))} query={query} />;
   return (
     <>
-      <div><h1>Alerts</h1><p className="lead">Requests that passed a time limit. An alert clears itself when the request moves on, or you can clear it here.</p></div>
+      <div><h1>Alerts</h1><p className="lead">Requests that passed a time limit, and answers that AI gave from the rules. A late alert clears itself when the request moves on. You can clear any alert here.</p></div>
       <div className="filters" role="group" aria-label="Filter alerts">
         <Bubbles current={type} options={Object.entries(ALERTS).map(([key, label]) => ({ key, label, count: ofType(found, key).length, href: alertLink({ type: key, q }) }))} />
         <div className="filter-end"><SearchBox label="Search alerts" placeholder="Name, phone, address or #12" hint="Tenant, phone number, address, vendor, assignee or request number" value={q} count={open.length + cleared.length} onChange={(v) => location.replace(alertLink({ type, q: v }))} /></div>
@@ -39,8 +42,8 @@ export function Alerts({ now, filters, requests, act }) {
         {open.length ? (
           <ul className="rows">{open.map((a) => (
             <li key={a.id}>
-              <span className="row-icon late"><Icon name="bell" size={18} /></span>
-              <span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {mark(a.request.summary)}</a><span className="muted small">{mark(a.label)}, {duration(new Date(now) - new Date(a.dueAt))} past the limit. {a.request.assignee ? <>Assigned to {mark(a.request.assignee.name)}.</> : 'Nobody is assigned.'} {why(a)}</span></span>
+              <span className="row-icon late"><Icon name={a.type === 'ai_answered' ? 'check' : 'bell'} size={18} /></span>
+              <span className="row-main"><a className="strong" href={`#/request/${a.request.id}`}>#{a.request.id} {mark(a.request.summary)}</a><span className="muted small">{a.type === 'ai_answered' ? alertWhen(a, now) : <>{mark(a.label)}, {duration(new Date(now) - new Date(a.dueAt))} past the limit</>}. {a.request.assignee ? <>Assigned to {mark(a.request.assignee.name)}.</> : 'Nobody is assigned.'} {why(a)}</span></span>
               <span className="row-side"><Level level={a.request.level} /><Status request={a.request} /><span className="row-ref"><Tile property={a.request.property} />{a.request.property ? mark(a.request.property.ref) : 'No property'}</span><Dismiss alert={a} act={act} /></span>
             </li>
           ))}</ul>
@@ -83,7 +86,7 @@ export function AlertsBell({ count, now, act }) {
         {!recent ? <RowsSkeleton rows={4} what="alerts" /> : recent.length ? (
           <ul>{recent.map((a) => (
             <li key={a.id}><a href={`#/request/${a.request.id}`} onClick={close}>
-              <span><span className="el strong">#{a.request.id} {a.request.summary}</span><span className="el muted small">{a.label}, {duration(new Date(now) - new Date(a.dueAt))} past the limit</span></span>
+              <span><span className="el strong">#{a.request.id} {a.request.summary}</span><span className="el muted small">{alertWhen(a, now)}</span></span>
               <Level level={a.request.level} />
             </a><Dismiss alert={a} act={act} /></li>
           ))}</ul>

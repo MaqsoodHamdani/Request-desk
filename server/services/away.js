@@ -17,12 +17,15 @@ export function makeAway({ repos, clock }) {
 
   function staff() {
     const all = repos.staff.list();
+    // A number only, so everyone gets it: an employee's own list holds no colleague's requests to count.
+    const open = Map.groupBy(repos.requests.list('open'), (r) => r.assigneeId);
     const person = (id) => ({ id, name: all.find((s) => s.id === id).name });
     return all.map((s) => {
       const a = current(s.id);
       return {
         ...s, away: a ? { backAt: a.backAt, cover: person(standIn(s.id)) } : null,
         covers: all.filter((x) => covers(s.id, x.id)).map((x) => person(x.id)),
+        openRequests: open.get(s.id)?.length ?? 0,
       };
     });
   }

@@ -27,6 +27,7 @@ const PATHS = {
   sun: <><circle cx="12" cy="12" r="3.8" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" /></>,
   moon: <path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  logout: <path d="M14 4.5h4.5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H14M10 8l-4 4 4 4M6 12h9" />,
 };
 PATHS.in_person = PATHS.person;
 
@@ -65,6 +66,9 @@ export const FilterSelect = ({ label, value, off, options, onChange }) => (
     {(Array.isArray(options) ? options : Object.entries(options)).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
   </select>
 );
+
+/** The firm's mark, in the menu and on the sign-in page. */
+export const Logo = () => (<svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2.5 28 9.5v13L16 29.5 4 22.5v-13z" fill="#2563EB" /><path d="M10 17c2-2 4-2 6 0s4 2 6 0M10 12.5c2-2 4-2 6 0s4 2 6 0" stroke="#FFF" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>);
 
 export const Empty = ({ title, children }) => <div className="empty"><strong>{title}</strong><span>{children}</span></div>;
 /** Instead of a page whose data cannot be read. */

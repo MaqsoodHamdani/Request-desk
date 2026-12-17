@@ -22,7 +22,9 @@ Working list, started 2026-12-17. Not fixed yet, unless the state says so. "Seen
 | The only team lead is suddenly ill | Nobody else can mark them away, so no cover can be set | Seen, fix first |
 | Work is assigned or handed over to someone who is away | Allowed; handover gives no warning | Seen, fix first |
 | An unknown sender's request is linked by hand to an away person's property | Stays unassigned, so the cover doesn't get it by itself | Seen, fix first |
-| A tenant moves out and a new one moves in | Tenants can't be added or marked as moved out | Seen |
+| A tenant moves out and a new one moves in | Tenants can only be added with a new property, not later, and can't be marked as moved out | Seen |
+| A new tenant's phone or email already belongs to someone else | Saved anyway; messages go to the first match | Untested |
+| A tenant page, like the vendor page: add, edit, move a tenant to another of our homes, or mark them as moved out | Not built; tenants are only added with a new property | Planned |
 | Two tenants report the same problem and the reports are merged | Only in the first tenant's history | Seen |
 | A holiday next month | An absence starts when it is saved, so it can't be set ahead | Seen |
 | A note is out of date | Stays until someone removes it | Seen |
@@ -42,6 +44,7 @@ Working list, started 2026-12-17. Not fixed yet, unless the state says so. "Seen
 | An emergency needs money and nobody answers | It keeps waiting; an alert and an email go out, but nobody else may approve | Seen |
 | One job split over two requests | Each is checked on its own, so both can stay under a limit | Seen |
 | The team lead is away and the cover asks the question | Waits until the lead is back | Seen |
+| Many questions at once now that only the team lead answers | Everything without a rule waits for one person; the share on Decisions shows it | Seen |
 | A team lead asks a question | The lead can approve it themselves | Seen |
 | The owner can't be reached | No way to say so; it waits or is withdrawn | Seen |
 | Someone spends without asking, or the invoice is higher than approved | Not checked, by design | Seen |

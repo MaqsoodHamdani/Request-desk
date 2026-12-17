@@ -1,22 +1,20 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
-const STAFF_KEY = 'request-desk-staff';
-export const getStaffId = () => Number(localStorage.getItem(STAFF_KEY)) || 1;
-export const setStaffId = (id) => localStorage.setItem(STAFF_KEY, String(id));
-
 /** Calls the API. Throws an Error with a message to show as written, and `field` when one input is wrong. */
 export async function api(method, path, body) {
   let res;
   try {
     res = await fetch(`/api${path}`, {
       method,
-      headers: { 'content-type': 'application/json', 'x-staff-id': String(getStaffId()) },
+      headers: { 'content-type': 'application/json' }, // the session cookie goes by itself
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw Object.assign(new Error("Can't reach the server. Check that it is still running."), { offline: true });
   }
   const data = await res.json().catch(() => null);
+  // Signed out, or the session ended: the app shows the sign-in page. Signing in itself shows its own message.
+  if (res.status === 401 && path !== '/login') window.dispatchEvent(new Event('signed-out'));
   if (!res.ok) {
     throw Object.assign(new Error(data?.error?.message ?? 'Something went wrong. Try again.'), { status: res.status, field: data?.error?.field });
   }

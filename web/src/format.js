@@ -119,6 +119,7 @@ export function logText(e) {
   switch (e.type) {
     case 'note_added': return `Note${about}: ${e.note.body}`;
     case 'note_removed': return `Note removed${about}: ${e.note.body}`;
+    case 'property_added': return `Property added: ${to}`;
     case 'vendor_attached': return `Vendor attached: ${to}`;
     case 'vendor_detached': return `Vendor detached: ${from}`;
     case 'people_changed': return !from ? `${what} set to ${to}` : to ? `${what} changed from ${from} to ${to}` : `${what} removed: ${from}`;

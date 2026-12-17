@@ -118,7 +118,7 @@ export const narrowVendors = (items, { trade = 'any', q }) => {
 };
 
 // ---------- Decisions ----------
-export const DECISION_SHOW = { me: 'For me', waiting: 'All waiting', decided: 'Decided', rules: 'Rules' };
+export const DECISION_SHOW = { me: 'For me', waiting: 'All waiting', auto: 'Answered by rules and AI', decided: 'All decided', rules: 'Rules' };
 
 export function readDecisionFilters(query) {
   const p = new URLSearchParams(query);
@@ -142,7 +142,7 @@ export const narrowDecisions = (items, q) => {
 };
 
 // ---------- Alerts and outbox ----------
-export const ALERTS = { all: 'All', check: 'Priority not checked', not_started: 'Not started', on_hold: 'On hold too long', decision: 'Waiting for a decision', not_finished: 'Not finished' };
+export const ALERTS = { all: 'All', check: 'Priority not checked', not_started: 'Not started', on_hold: 'On hold too long', decision: 'Waiting for a decision', not_finished: 'Not finished', ai_answered: 'Answered by AI' };
 export const KIND = { alert: ['bell', 'Late alert'], done: ['check', 'Request done'], reply: ['send', 'Reply to tenant'] };
 
 export function readAlertFilters(query) {

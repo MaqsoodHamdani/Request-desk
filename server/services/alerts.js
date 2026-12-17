@@ -10,6 +10,7 @@ export const ALERT_LABEL = {
   on_hold: 'On hold too long',
   decision: 'Waiting for a decision',
   not_finished: 'Not finished',
+  ai_answered: 'Answered by AI',
 };
 const PROBLEM = {
   check: 'needs someone to check its priority',
@@ -37,7 +38,7 @@ function alertEmail(r, type, decision, cover) {
   };
 }
 
-export function makeAlerts({ db, repos, outbox, clock, away }) {
+export function makeAlerts({ db, repos, outbox, clock, away, access }) {
   /** @param {{notify?: boolean}} opts notify: false records alerts without emailing (sample data) */
   function check({ notify = true } = {}) {
     const now = clock.now();
@@ -54,6 +55,7 @@ export function makeAlerts({ db, repos, outbox, clock, away }) {
 
     tx(db, () => {
       for (const a of repos.alerts.open()) {
+        if (a.type === 'ai_answered') continue; // not a time limit: stays until someone has seen it
         const key = `${a.requestId}:${a.type}`;
         if (due.has(key)) due.delete(key); // already raised
         else repos.alerts.clear(a.id, nowIso);
@@ -67,7 +69,10 @@ export function makeAlerts({ db, repos, outbox, clock, away }) {
     });
   }
 
-  function list() {
+  /** Alerts on requests this person works on: their own, unassigned and covered ones. The lead gets all. */
+  const theirs = (staff) => (a) => access.access(staff, repos.requests.get(a.requestId)) === 'change';
+
+  function list(staff) {
     const view = (a) => {
       const r = repos.requests.get(a.requestId);
       return {
@@ -80,16 +85,16 @@ export function makeAlerts({ db, repos, outbox, clock, away }) {
       };
     };
     const byPriority = (a, b) => LEVELS.indexOf(a.request.level) - LEVELS.indexOf(b.request.level); // then longest late
-    return { open: repos.alerts.open().map(view).sort(byPriority), cleared: repos.alerts.cleared(20).map(view) };
+    return { open: repos.alerts.open().filter(theirs(staff)).map(view).sort(byPriority), cleared: repos.alerts.cleared(500).filter(theirs(staff)).slice(0, 20).map(view) }; // ponytail: an employee's 20 among the last 500
   }
 
   /** Staff have seen these. The requests themselves stay as late as they were. */
   function clear(ids, actor) {
     const now = clock.now().toISOString();
-    const wanted = repos.alerts.open().filter((a) => ids.includes(a.id));
+    const wanted = repos.alerts.open().filter((a) => ids.includes(a.id)).filter(theirs(actor));
     tx(db, () => wanted.forEach((a) => repos.alerts.clear(a.id, now, actor.id)));
     return { cleared: wanted.length };
   }
 
-  return { check, clear, list, openCount: () => repos.alerts.open().length };
+  return { check, clear, list, openCount: (staff) => repos.alerts.open().filter(theirs(staff)).length };
 }

@@ -37,7 +37,7 @@ export function Requests({ filters, items, me, staff, now }) {
         <div className="filters in-card" role="group" aria-label="Filter requests">
           <Bubbles current={show} options={Object.entries(SHOW).map(([key, s]) => ({ key, label: s.label, count: narrowed.filter(s.test).length, href: filterLink({ ...filters, show: key }) }))} />
           <div className="filter-end">
-            <FilterSelect label="Assignee" value={who} off="any" options={[...Object.entries(WHO), ...staff.map((s) => [String(s.id), s.name])]} onChange={(v) => go({ who: v })} />
+            <FilterSelect label="Assignee" value={who} off="any" options={[...Object.entries(WHO), ...(me.role === 'lead' ? staff : me.covers).map((s) => [String(s.id), s.name])]} onChange={(v) => go({ who: v })} />
             <FilterSelect label="Priority" value={priority} off="any" options={{ any: 'Any priority', ...LEVEL_LABEL, check: 'Needs a check' }} onChange={(v) => go({ priority: v })} />
             <FilterSelect label="Date received" value={date} off="any" options={DATES} onChange={(v) => go({ date: v })} />
             {date === 'custom' && <span className="dates">

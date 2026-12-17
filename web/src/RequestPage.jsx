@@ -22,6 +22,9 @@ export function RequestPage({ id, me, staff, now, act }) {
   if (!r) return error ? <div className="card"><p>{error.message}</p><a className="link" href={filterLink()}>Back to requests</a></div> : <RequestSkeleton />;
 
   const open = r.status !== 'closed';
+  // A colleague's started or done request is shown read only: the server refuses changes, so no buttons.
+  const canEdit = open && r.access === 'change';
+  const mine = r.assignee && (r.assignee.id === me.id || me.covers.some((s) => s.id === r.assignee.id));
   const asked = r.decisions.find((d) => d.status === 'waiting');
   const first = asked && 'Answer or withdraw the decision first';
   const patch = (body, done) => act('PATCH', `/requests/${r.id}`, body, done);
@@ -41,7 +44,7 @@ export function RequestPage({ id, me, staff, now, act }) {
           <h1 className="request-title">{r.summary}</h1>
           <div className="chips"><Level level={r.level} /><Status request={r} />{r.needsCheck && <span className="tag warn">Priority needs to be checked</span>}{asked && <span className="tag warn">Waiting for a decision</span>}{r.reportCount > 1 && <span className="tag">Reported {r.reportCount} times</span>}<span className="muted small">{CHANNEL_LABEL[r.channel]}, {when(r.receivedAt, now)}</span></div>
         </div>
-        {open && (
+        {canEdit && (
           <div className="actions">
             <button type="button" className="button" onClick={() => setDialog('priority')}>Change priority</button>
             <button type="button" className={`button${r.status === 'new' || asked ? '' : ' primary'}`} disabled={Boolean(asked)} title={first} onClick={() => setDialog('done')}><Icon name="check" size={15} />Mark as done</button>
@@ -49,7 +52,8 @@ export function RequestPage({ id, me, staff, now, act }) {
         )}
       </div>
 
-      {r.needsCheck && (
+      {r.access === 'read' && <div className="banner"><Icon name="person" size={18} /><p><strong>Assigned to {r.assignee?.name ?? 'nobody'}, read only.</strong> You can see what is happening here, but only {r.assignee?.name.split(' ')[0] ?? 'they'} or the team lead can change it.</p></div>}
+      {r.needsCheck && canEdit && (
         <div className="banner">
           <Icon name="warning" size={18} />
           <p><strong>Priority needs to be checked.</strong> The app chose {LEVEL_LABEL[r.level]} but is not sure. Read the message, then confirm it or change it.</p>
@@ -57,7 +61,7 @@ export function RequestPage({ id, me, staff, now, act }) {
           <button type="button" className="button" onClick={() => setDialog('priority')}>Change priority</button>
         </div>
       )}
-      {open && !r.property && (
+      {canEdit && !r.property && (
         <div className="banner">
           <Icon name="building" size={18} />
           <p><strong>No property matched.</strong> {r.suggested.length ? `The message names an address: ${r.suggested.map((x) => `${x.ref}, ${x.address}`).join('; ')}. Is this the one?` : `${r.sender ? 'The sender is not in the tenant list. ' : ''}Choose the property so its notes and history show here.`}</p>
@@ -65,7 +69,7 @@ export function RequestPage({ id, me, staff, now, act }) {
           <button type="button" className={`button${r.suggested.length ? '' : ' primary'}`} disabled={Boolean(asked)} title={first} onClick={() => setDialog({ pick: null })}>{r.suggested.length ? 'Choose another' : 'Link a property'}</button>
         </div>
       )}
-      {r.duplicateOf && (
+      {r.duplicateOf && canEdit && (
         <div className="banner">
           <Icon name="copy" size={18} />
           <p><strong>Possible duplicate of <a href={`#/request/${r.duplicateOf}`}>#{r.duplicateOf}</a>.</strong> {r.property && r.category !== 'general' ? 'That request is open for the same kind of problem at this property.' : 'The same person has that request open.'}</p>
@@ -78,7 +82,7 @@ export function RequestPage({ id, me, staff, now, act }) {
       {r.closedBefore && !r.duplicateOf && <div className="banner"><Icon name="clock" size={18} /><p><strong>This may be about <a href={`#/request/${r.closedBefore.id}`}>#{r.closedBefore.id}</a>, {r.closedBefore.summary}.</strong> The same person reported it, and it was marked as done {when(r.closedBefore.closedAt, now)}.</p></div>}
       {asked && <div className="banner"><Icon name="fork" size={18} /><p><strong>{asked.ownerMustAgree ? 'The owner must agree.' : `Waiting for ${anyOf(asked.sentTo)}.`}</strong> {asked.ownerMustAgree && `${anyOf(asked.sentTo)} asks the owner and records the answer below. `}Until there is an answer, the request can't be marked as done, and its property and category can't change.</p></div>}
       {late.length > 0 && <div className="banner late-banner"><Icon name="bell" size={18} /><p><strong>Late:</strong> {late.map((a) => a.label.toLowerCase()).join(', ')}. The limit passed {when(late[0].dueAt, now)}.</p></div>}
-      {open && !asked && r.askAgain && <div className="banner"><Icon name="fork" size={18} /><p><strong>{euros(r.approvedCents)} was approved before the property or category changed.</strong> Other rules may apply now. Ask again for the same total to check.</p></div>}
+      {canEdit && !asked && r.askAgain && <div className="banner"><Icon name="fork" size={18} /><p><strong>{euros(r.approvedCents)} was approved before the property or category changed.</strong> Other rules may apply now. Ask again for the same total to check.</p></div>}
       {r.mergedInto && <div className="banner"><Icon name="copy" size={18} /><p>This report was merged into <a href={`#/request/${r.mergedInto}`}>request #{r.mergedInto}</a>.</p></div>}
 
       <div className="grid start">
@@ -90,7 +94,7 @@ export function RequestPage({ id, me, staff, now, act }) {
               <div className="report" key={m.id}><span className="muted small">Also reported {when(m.receivedAt, now)} by {contact(m.from) || 'someone'}, {channelWord(m.channel)}, <a href={`#/request/${m.id}`}>#{m.id}</a></span><p>{m.text}</p></div>
             ))}
           </section>
-          <RequestDecisions decisions={r.decisions} open={open} me={me} now={now} act={act} onAnswer={(d, answer) => setDialog({ d, answer })} />
+          <RequestDecisions decisions={r.decisions} open={canEdit} me={me} now={now} act={act} onAnswer={(d, answer) => setDialog({ d, answer })} />
           {r.resolutionNote && <section className="card"><h2>What was done</h2><p className="message">{r.resolutionNote}</p></section>}
           <FixedBefore jobs={r.knowledge?.fixedBefore ?? []} />
           <div className="same-height">
@@ -105,7 +109,7 @@ export function RequestPage({ id, me, staff, now, act }) {
 
         <div className="span4 stack">
           {open && <DueCard r={r} now={now} />}
-          {open && (
+          {canEdit && (
             <section className="card controls">
               <h2>Handle it</h2>
               {r.status === 'new' && <button type="button" className="button primary" onClick={start}>Start work</button>}
@@ -117,9 +121,20 @@ export function RequestPage({ id, me, staff, now, act }) {
                 <option value="waiting:tenant">On hold: waiting for tenant</option>
                 <option value="waiting:other">On hold: other reason</option>
               </Select>
-              <Select label="Assignee" value={r.assignee?.id ?? ''} onChange={(v) => patch({ assigneeId: v ? Number(v) : null }, 'Assignee changed')}>
-                <option value="">Unassigned</option>{staff.map((s) => <option key={s.id} value={s.id}>{staffOption(s)}</option>)}
-              </Select>
+              {me.role === 'lead' ? (
+                <Select label="Assignee" value={r.assignee?.id ?? ''} onChange={(v) => patch({ assigneeId: v ? Number(v) : null }, 'Assignee changed')}>
+                  <option value="">Unassigned</option>{staff.map((s) => <option key={s.id} value={s.id}>{staffOption(s)}</option>)}
+                </Select>
+              ) : (
+                // Only the team lead hands work to someone else: an employee takes it or gives it back.
+                <div className="field"><span className="field-label">Assignee</span>
+                  <div className="assignee-row">
+                    <span>{r.assignee?.name ?? 'Nobody yet'}</span>
+                    {!r.assignee && <button type="button" className="button" onClick={() => patch({ assigneeId: me.id }, 'Assigned to you')}>Assign to me</button>}
+                    {mine && <button type="button" className="button" onClick={() => patch({ assigneeId: null }, 'Given back. Anyone can take it now')}>Give back</button>}
+                  </div>
+                </div>
+              )}
               {assigneeAway && <p className="muted small none">{awayText(assigneeAway)}</p>}
               <Select label="Vendor" value={r.contractor?.id ?? ''} onChange={(v) => patch({ contractorId: v ? Number(v) : null }, 'Vendor changed')}>
                 <option value="">None yet</option><VendorOptions vendors={options?.contractors ?? []} here={r.knowledge?.vendorIds ?? []} />
@@ -130,7 +145,7 @@ export function RequestPage({ id, me, staff, now, act }) {
             </section>
           )}
           <section className="card">
-            <div className="with-tile"><Tile property={r.property} /><div><h2>{r.property ? <a className="strong" href={`#/property/${r.property.id}`}>{r.property.ref}</a> : 'No property matched'}</h2><span className="muted small">{r.property ? `Property, ${r.property.city}` : r.sender ? `${contact(r.sender)} is not in the tenant list` : 'Nobody chose one yet'}</span></div>{open && r.property && <button type="button" className="link push" disabled={Boolean(asked)} title={first} onClick={() => setDialog({ pick: null })}>Change</button>}</div>
+            <div className="with-tile"><Tile property={r.property} /><div><h2>{r.property ? <a className="strong" href={`#/property/${r.property.id}`}>{r.property.ref}</a> : 'No property matched'}</h2><span className="muted small">{r.property ? `Property, ${r.property.city}` : r.sender ? `${contact(r.sender)} is not in the tenant list` : 'Nobody chose one yet'}</span></div>{canEdit && r.property && <button type="button" className="link push" disabled={Boolean(asked)} title={first} onClick={() => setDialog({ pick: null })}>Change</button>}</div>
             {r.property ? (
               <dl className="facts">
                 <dt>Address</dt><dd>{r.property.address}</dd>

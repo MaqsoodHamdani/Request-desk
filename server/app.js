@@ -17,6 +17,8 @@ import { makeAway } from './services/away.js';
 import { makeAlerts } from './services/alerts.js';
 import { makeOutbox } from './services/outbox.js';
 import { makeClock } from './services/clock.js';
+import { makeAuth, SESSION_HOURS } from './services/auth.js';
+import { makeAccess } from './services/access.js';
 import { AppError, badRequest, unauthorized, notFound } from './services/errors.js';
 import { LEVELS } from './domain/weights.js';
 import { isCategory, CATEGORIES } from './domain/categories.js';
@@ -50,6 +52,30 @@ function id(v, field, { nullable = true } = {}) {
   return v;
 }
 
+const optional = (v, field, label, max = 1000) => text(v ?? '', field, { min: 0, max, label }) || null;
+function propertyInput(b) {
+  if (!Array.isArray(b.tenants) || b.tenants.length > 10) throw badRequest('Send up to 10 tenants', 'tenants');
+  if (!Array.isArray(b.vendorIds)) throw badRequest('Send the vendors', 'vendorIds');
+  return {
+    ref: text(b.ref, 'ref', { max: 20, label: 'The reference' }).toUpperCase(),
+    address: text(b.address, 'address', { max: 200, label: 'The address' }),
+    city: text(b.city, 'city', { max: 80, label: 'The city' }),
+    country: oneOf(b.country, ['PT', 'ES'], 'country', 'The country'),
+    mainStaffId: id(b.mainStaffId, 'mainStaffId'), backupStaffId: id(b.backupStaffId, 'backupStaffId'),
+    ...Object.fromEntries(Object.entries(FACTS).map(([k, label]) => [k, optional(b[k], k, label)])),
+    tenants: b.tenants.map((t, i) => ({
+      fullName: text(t?.fullName, `tenants.${i}.fullName`, { max: 120, label: 'The name' }),
+      phone: optional(t.phone, `tenants.${i}.phone`, 'The phone number', 30),
+      email: optional(t.email, `tenants.${i}.email`, 'The email', 200),
+      language: oneOf(t.language, ['en', 'pt', 'es'], `tenants.${i}.language`, 'The language'),
+      priority: t.priority === true,
+      priorityReason: optional(t.priorityReason, `tenants.${i}.priorityReason`, 'The reason', 200),
+    })),
+    vendorIds: [...new Set(b.vendorIds.map((v) => id(v, 'vendorIds', { nullable: false })))],
+    note: optional(b.note, 'note', 'A note'), invoicing: optional(b.invoicing, 'invoicing', 'An invoicing exception'),
+  };
+}
+
 /** What a note says and what kind it is. Who or what it is about comes separately. */
 const noteInput = (n) => ({
   type: oneOf(n.type, NOTE_TYPES, 'type', 'What the note is about'),
@@ -80,7 +106,7 @@ const ruleInput = (r) => {
 // ---------- Wiring ----------
 /**
  * @param {{db: import('node:sqlite').DatabaseSync, llm: object, messaging: Record<string, object>, mail: object,
- *          config: {demoMode: boolean, llmTimeoutMs: number, reviewerEmail: string},
+ *          config: {demoMode: boolean, llmTimeoutMs: number, reviewerEmail: string, loginPassword?: string},
  *          now?: () => Date}} deps
  * @returns {((req, res) => Promise<void>) & {tick: () => Promise<void>}} tick: check limits and send waiting messages
  */
@@ -89,15 +115,17 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const clock = makeClock({ repos, base: now });
   const outbox = makeOutbox({ repos, messaging, mail, config, clock });
   const away = makeAway({ repos, clock });
-  const alerts = makeAlerts({ db, repos, outbox, clock, away });
+  const access = makeAccess({ away });
+  const alerts = makeAlerts({ db, repos, outbox, clock, away, access });
   const triage = makeTriage({ repos, llm, llmTimeoutMs: config.llmTimeoutMs });
   const intake = makeIntake({ db, repos, triage, clock, away });
-  const properties = makeProperties({ db, repos, clock });
+  const properties = makeProperties({ db, repos, clock, access });
   const notes = makeNotes({ repos, clock });
   const handover = makeHandover({ db, repos, clock });
   const vendors = makeVendors({ repos });
   const decisions = makeDecisions({ db, repos, clock, properties, away, llm, llmTimeoutMs: config.llmTimeoutMs });
-  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away });
+  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access });
+  const auth = makeAuth({ repos, password: config.loginPassword ?? 'demo' });
 
   /** Runs after every change and every 30 seconds. Never fails the request that caused it. */
   function tick() {
@@ -113,16 +141,31 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   };
   const reqId = (p) => id(Number(p.id), 'id', { nullable: false });
 
-  on('GET', '/api/health', () => ({ ok: true }));
+  // { open: true }: no need to be signed in. Every other route needs a person.
+  on('GET', '/api/health', () => ({ ok: true }), { open: true });
+
+  // ---------- Signing in ----------
+  const COOKIE = 'session';
+  const cookie = (value, maxAge) => `${COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+  const publicStaff = (s) => ({ id: s.id, name: s.name, email: s.email, role: s.role });
+  on('POST', '/api/login', ({ body }) => {
+    const { token, staff } = auth.login(body.email, body.password);
+    return { status: 200, body: publicStaff(staff), headers: { 'set-cookie': cookie(token, SESSION_HOURS * 3600) } };
+  }, { open: true });
+  on('POST', '/api/logout', ({ req }) => {
+    auth.logout(tokenOf(req));
+    return { status: 204, body: undefined, headers: { 'set-cookie': cookie('', 0) } };
+  }, { open: true });
+  on('GET', '/api/me', ({ staff }) => publicStaff(staff));
 
   /** Small enough to ask every second: open pages read everything again when `rev` changes, and reload when `build` does. */
   let rev = 0;
-  on('GET', '/api/changes', () => ({ rev, build: statSync(join(DIST, 'index.html'), { throwIfNoEntry: false })?.mtimeMs ?? null }));
+  on('GET', '/api/changes', () => ({ rev, build: statSync(join(DIST, 'index.html'), { throwIfNoEntry: false })?.mtimeMs ?? null }), { open: true });
 
   on('GET', '/api/status', ({ staff }) => ({
     now: clock.now().toISOString(),
     skippedMs: clock.offset(),
-    openAlerts: alerts.openCount(),
+    openAlerts: alerts.openCount(staff),
     decisionsForMe: decisions.countFor(staff),
     ai: llm.name,
     mail: mail.name,
@@ -133,10 +176,14 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   on('GET', '/api/staff', () => away.staff());
   on('POST', '/api/staff/:id/away', ({ params, body, staff }) => away.set(reqId(params), {
     coverId: id(body.coverId, 'coverId'), backAt: text(body.backAt, 'backAt', { max: 30, label: 'The first day back' }),
-  }, staff), { write: true });
-  on('DELETE', '/api/staff/:id/away', ({ params, staff }) => away.end(reqId(params), staff), { write: true });
-  on('GET', '/api/missed', ({ staff }) => away.missed(staff));
-  on('POST', '/api/missed/seen', ({ staff }) => away.seen(staff), { write: true });
+  }, staff));
+  on('DELETE', '/api/staff/:id/away', ({ params, staff }) => away.end(reqId(params), staff));
+  // What changed while away, without a colleague's requests this person can't see.
+  on('GET', '/api/missed', ({ staff }) => {
+    const m = away.missed(staff);
+    return m && { ...m, changes: m.changes.filter((c) => access.access(staff, repos.requests.get(c.request.id)) !== 'none') };
+  });
+  on('POST', '/api/missed/seen', ({ staff }) => away.seen(staff));
 
   /** Choices for the forms. */
   on('GET', '/api/options', () => ({
@@ -146,19 +193,22 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     categories: Object.entries(CATEGORIES).map(([key, c]) => ({ key, label: c.label })),
   }));
 
-  on('GET', '/api/alerts', () => alerts.list());
+  on('GET', '/api/alerts', ({ staff }) => alerts.list(staff));
   on('POST', '/api/alerts/clear', ({ body, staff }) => {
     if (!Array.isArray(body.ids)) throw badRequest('Send the alerts to clear', 'ids');
     return alerts.clear(body.ids, staff);
-  }, { write: true });
-  on('GET', '/api/outbox', () => outbox.list());
-  on('GET', '/api/activity', () => repos.activity.recent(30));
+  });
+  // Messages and the team log about requests this person works on. Messages about no request stay.
+  const theirs = (staff, requestId) => !requestId || access.access(staff, repos.requests.get(requestId)) === 'change';
+  on('GET', '/api/outbox', ({ staff }) => outbox.list().filter((m) => theirs(staff, m.requestId)));
+  // ponytail: reads 300 to find 30 of this person's. Filter in SQL once the log is large.
+  on('GET', '/api/activity', ({ staff }) => repos.activity.recent(300).filter((a) => access.access(staff, a) === 'change').slice(0, 30));
 
-  on('GET', '/api/requests', ({ query }) => requests.list({
+  on('GET', '/api/requests', ({ query, staff }) => requests.list({
     status: oneOf(query.get('status') ?? 'open', ['open', 'closed', 'all'], 'status'),
     assignee: query.get('assignee') ?? undefined,
     overdue: query.get('overdue') === '1',
-  }));
+  }, staff));
 
   on('POST', '/api/requests', async ({ body, staff }) => {
     const { requestId: newId } = await intake.create({
@@ -167,10 +217,13 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
       propertyId: id(body.propertyId, 'propertyId'),
       tenantId: id(body.tenantId, 'tenantId'),
     }, staff);
-    return { status: 201, body: requests.get(newId) };
-  }, { write: true });
+    // It may have gone to a colleague who is away and covered by someone else: say it was saved, show no more.
+    const saved = repos.requests.get(newId);
+    if (access.access(staff, saved) === 'none') return { status: 201, body: { id: newId, hidden: true, assignee: { id: saved.assigneeId, name: saved.assigneeName } } };
+    return { status: 201, body: requests.get(newId, staff) };
+  });
 
-  on('GET', '/api/requests/:id', ({ params }) => requests.get(reqId(params)));
+  on('GET', '/api/requests/:id', ({ params, staff }) => requests.get(reqId(params), staff));
 
   on('PATCH', '/api/requests/:id', ({ params, body, staff }) => {
     const allowed = ['status', 'holdReason', 'assigneeId', 'contractorId', 'propertyId', 'tenantId', 'category', 'rememberSender'];
@@ -183,16 +236,16 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     if ('rememberSender' in patch) oneOf(patch.rememberSender, [true, false], 'rememberSender');
     for (const k of ['assigneeId', 'contractorId', 'propertyId', 'tenantId']) if (k in patch) id(patch[k], k);
     return requests.update(reqId(params), patch, staff);
-  }, { write: true });
+  }, { request: true });
 
   on('POST', '/api/requests/:id/level', ({ params, body, staff }) => requests.changeLevel(reqId(params), {
     level: oneOf(body.level, LEVELS, 'level', 'Level'),
     reason: text(body.reason, 'reason', { min: 5, max: 500, label: 'A reason for changing the level' }),
-  }, staff), { write: true });
+  }, staff), { request: true });
 
-  on('POST', '/api/requests/:id/checked', ({ params, staff }) => requests.confirmLevel(reqId(params), staff), { write: true });
-  on('POST', '/api/requests/:id/merge', ({ params, staff }) => requests.merge(reqId(params), staff), { write: true });
-  on('POST', '/api/requests/:id/not-duplicate', ({ params, staff }) => requests.notDuplicate(reqId(params), staff), { write: true });
+  on('POST', '/api/requests/:id/checked', ({ params, staff }) => requests.confirmLevel(reqId(params), staff), { request: true });
+  on('POST', '/api/requests/:id/merge', ({ params, staff }) => requests.merge(reqId(params), staff), { request: true });
+  on('POST', '/api/requests/:id/not-duplicate', ({ params, staff }) => requests.notDuplicate(reqId(params), staff), { request: true });
 
   on('POST', '/api/requests/:id/close', ({ params, body, staff }) => {
     const edited = body.replies ?? {};
@@ -203,10 +256,10 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
       note: text(body.note, 'note', { min: 3, max: 1000, label: 'A note on what was done' }), replies,
       learned: body.learned ? noteInput(body.learned) : null,
     }, staff);
-  }, { write: true });
+  }, { request: true });
 
   // ---------- Decisions and the rules for them ----------
-  on('GET', '/api/decisions', () => decisions.list());
+  on('GET', '/api/decisions', ({ staff }) => decisions.list(staff));
   on('POST', '/api/requests/:id/decisions', async ({ params, body, staff }) => ({
     status: 201,
     body: await decisions.ask(reqId(params), {
@@ -214,45 +267,48 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
       question: text(body.question, 'question', { min: 3, max: 1000, label: 'What you need decided' }),
       costCents: cents(body.costCents, 'costCents'),
     }, staff),
-  }), { write: true });
+  }), { request: true });
   on('POST', '/api/decisions/:id/answer', ({ params, body, staff }) => decisions.answer(reqId(params), {
     answer: oneOf(body.answer, ['approved', 'declined'], 'answer', 'The answer'),
     reason: text(body.reason, 'reason', { min: 3, max: 1000, label: 'A reason' }),
     rule: body.rule ? ruleInput(body.rule) : null,
-  }, staff), { write: true });
-  on('POST', '/api/decisions/:id/withdraw', ({ params, staff }) => decisions.withdraw(reqId(params), staff), { write: true });
-  on('POST', '/api/decisions/:id/reopen', ({ params, staff }) => decisions.reopen(reqId(params), staff), { write: true });
-  on('POST', '/api/decisions/:id/example', ({ params, body, staff }) => decisions.setExample(reqId(params), body.use === true, staff), { write: true });
+  }, staff));
+  // Like any change to the request: not once the lead has given it to someone else.
+  const onTheirRequest = (staff, decisionId) => access.mustChange(staff, repos.requests.get(repos.decisions.get(decisionId)?.requestId));
+  on('POST', '/api/decisions/:id/withdraw', ({ params, staff }) => (onTheirRequest(staff, reqId(params)), decisions.withdraw(reqId(params), staff)));
+  on('POST', '/api/decisions/:id/reopen', ({ params, staff }) => (onTheirRequest(staff, reqId(params)), decisions.reopen(reqId(params), staff)));
+  on('POST', '/api/decisions/:id/example', ({ params, body, staff }) => decisions.setExample(reqId(params), body.use === true, staff));
   on('GET', '/api/rules', () => decisions.rules());
-  on('POST', '/api/rules', ({ body, staff }) => ({ status: 201, body: decisions.addRule(ruleInput(body), staff) }), { write: true });
-  on('DELETE', '/api/rules/:id', ({ params, staff }) => decisions.removeRule(reqId(params), staff), { write: true });
+  on('POST', '/api/rules', ({ body, staff }) => ({ status: 201, body: decisions.addRule(ruleInput(body), staff) }));
+  on('DELETE', '/api/rules/:id', ({ params, staff }) => decisions.removeRule(reqId(params), staff));
 
   // ---------- What the firm knows ----------
   on('GET', '/api/properties', () => properties.list());
-  on('GET', '/api/properties/:id', ({ params }) => properties.get(reqId(params)));
+  on('POST', '/api/properties', ({ body, staff }) => ({ status: 201, body: properties.create(propertyInput(body), staff) }));
+  on('GET', '/api/properties/:id', ({ params, staff }) => properties.get(reqId(params), staff));
   on('PATCH', '/api/properties/:id', ({ params, body, staff }) => {
     const patch = {};
     for (const k of ['mainStaffId', 'backupStaffId']) if (k in body) patch[k] = id(body[k], k);
     for (const k of Object.keys(FACTS)) if (k in body) patch[k] = text(body[k] ?? '', k, { min: 0, max: 1000, label: FACTS[k] }) || null;
     if (!Object.keys(patch).length) throw badRequest('Send something to change');
     return properties.update(reqId(params), patch, staff);
-  }, { write: true });
+  });
   on('POST', '/api/properties/:id/vendors', ({ params, body, staff }) =>
-    properties.attach(reqId(params), id(body.vendorId, 'vendorId', { nullable: false }), staff), { write: true });
+    properties.attach(reqId(params), id(body.vendorId, 'vendorId', { nullable: false }), staff));
   on('DELETE', '/api/properties/:id/vendors/:vendorId', ({ params, staff }) =>
-    properties.detach(reqId(params), id(Number(params.vendorId), 'vendorId', { nullable: false }), staff), { write: true });
+    properties.detach(reqId(params), id(Number(params.vendorId), 'vendorId', { nullable: false }), staff));
 
   on('POST', '/api/handover', ({ body, staff }) => handover({
     fromId: id(body.fromId, 'fromId'), toId: id(body.toId, 'toId'), requests: body.requests === true, properties: body.properties === true,
-  }, staff), { write: true });
+  }, staff));
 
   on('POST', '/api/notes', ({ body, staff }) => ({
     status: 201,
     body: notes.add({
       ...noteInput(body), propertyId: id(body.propertyId, 'propertyId'), tenantId: id(body.tenantId, 'tenantId'), vendorId: id(body.vendorId, 'vendorId'),
     }, staff),
-  }), { write: true });
-  on('DELETE', '/api/notes/:id', ({ params, staff }) => notes.remove(reqId(params), staff), { write: true });
+  }));
+  on('DELETE', '/api/notes/:id', ({ params, staff }) => notes.remove(reqId(params), staff));
 
   const vendorInput = (body) => ({
     name: text(body.name, 'name', { max: 100, label: 'A name' }),
@@ -261,15 +317,15 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     phone: text(body.phone ?? '', 'phone', { min: 0, max: 50, label: 'The phone number' }) || null,
     email: text(body.email ?? '', 'email', { min: 0, max: 200, label: 'The email' }) || null,
   });
-  on('POST', '/api/vendors', ({ body }) => ({ status: 201, body: vendors.add(vendorInput(body)) }), { write: true });
+  on('POST', '/api/vendors', ({ body }) => ({ status: 201, body: vendors.add(vendorInput(body)) }));
   on('PATCH', '/api/vendors/:id', ({ params, body }) => {
     const vendorId = reqId(params);
     return vendors.update(vendorId, vendorInput({ ...vendors.get(vendorId), ...body }));
-  }, { write: true });
+  });
   on('GET', '/api/vendors', () => vendors.list());
   on('GET', '/api/vendors/:id', ({ params }) => vendors.get(reqId(params)));
 
-  // Webhook: real channels cannot send X-Staff-Id, so this route does not require it.
+  // Webhook: real channels cannot sign in. Each channel checks its own signature instead.
   on('POST', '/api/inbound/:channel', async ({ params, req, body, rawBody }) => {
     const channel = Object.hasOwn(messaging, params.channel) ? messaging[params.channel] : null;
     if (!channel) throw notFound(`No channel called "${params.channel}"`);
@@ -285,14 +341,14 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     for (const msg of messages) results.push(await intake.createFromMessage(msg));
     // Always 200, also for a repeat: an error would make the sender try again.
     return { results };
-  });
+  }, { open: true, webhook: true });
 
   if (config.demoMode) {
     on('GET', '/api/demo/messages', () => SAMPLE_MESSAGES);
-    on('POST', '/api/demo/reset', async () => { await seed(db, now()); }, { write: true });
+    on('POST', '/api/demo/reset', async () => { await seed(db, now()); });
     on('POST', '/api/demo/skip', ({ body }) => {
       clock.skip(oneOf(body.hours, SKIP_HOURS, 'hours') * 3600_000);
-    }, { write: true });
+    });
   }
 
   // ---------- Request handling ----------
@@ -316,20 +372,24 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     }
   }
 
-  function currentStaff(req, write) {
-    const header = req.headers['x-staff-id'];
-    if (header === undefined) {
-      if (write) throw unauthorized('Choose who you are acting as before making changes');
-      return null;
+  function tokenOf(req) {
+    for (const part of (req.headers.cookie ?? '').split(';')) {
+      const [k, ...v] = part.trim().split('=');
+      if (k === COOKIE) return v.join('=');
     }
-    const staff = repos.staff.get(Number(header));
-    if (!staff) throw unauthorized('Unknown staff member in X-Staff-Id');
+    return null;
+  }
+
+  /** The signed-in person. */
+  function currentStaff(req) {
+    const staff = auth.staffFor(tokenOf(req));
+    if (!staff) throw unauthorized('Sign in to continue');
     return staff;
   }
 
-  const send = (res, status, body) => {
-    if (body === undefined) { res.writeHead(status === 200 ? 204 : status).end(); return; }
-    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(body));
+  const send = (res, status, body, headers = {}) => {
+    if (body === undefined) { res.writeHead(status === 200 ? 204 : status, headers).end(); return; }
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers }).end(JSON.stringify(body));
   };
 
   /** The built React app. */
@@ -366,7 +426,16 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
       const route = routes.find((r) => r.method === req.method && (match = r.re.exec(url.pathname)));
       if (!route) throw notFound('No such endpoint');
       const params = Object.fromEntries(route.keys.map((k, i) => [k, decodeURIComponent(match[i + 1])]));
-      const staff = currentStaff(req, route.write);
+      // Open routes need nobody, so the once-a-second poll costs no database work.
+      const staff = route.open ? null : currentStaff(req);
+      // A form on another site (or another localhost port) can POST with the cookie but can't send JSON.
+      // Only POST: a browser won't send PATCH or DELETE to another origin without this server's permission.
+      // Webhooks are exempt: services call them, not browsers, and they check a signature instead.
+      if (req.method === 'POST' && !route.webhook && !/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
+        throw new AppError(415, 'unsupported', 'Send the request as JSON');
+      }
+      // Changing a request: only one the person may change. Merge also checks the original.
+      if (route.request) access.mustChange(staff, repos.requests.get(reqId(params)));
       const { raw, body } = ['POST', 'PATCH', 'PUT'].includes(req.method) ? await readBody(req) : { raw: '', body: {} };
       const out = await route.handler({ params, query: url.searchParams, body, rawBody: raw, staff, req });
       if (req.method !== 'GET') {
@@ -374,7 +443,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
         const sending = tick();
         if (mail.name === 'simulated') await sending; // a real mail server may be slow: don't make people wait
       }
-      if (out && typeof out === 'object' && 'status' in out && 'body' in out) send(res, out.status, out.body);
+      if (out && typeof out === 'object' && 'status' in out && 'body' in out) send(res, out.status, out.body, out.headers);
       else send(res, 200, out);
     } catch (err) {
       if (!req.complete) res.setHeader('connection', 'close'); // the rest of the body was not read

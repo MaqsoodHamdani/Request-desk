@@ -39,4 +39,6 @@ export const config = {
   smtpUrl,
   mailFrom: (env.MAIL_FROM || '').trim(),
   demoMode: (env.DEMO_MODE ?? '1') !== '0',
+  // ponytail: one password for every account, enough for a demo. Per-person passwords before real use.
+  loginPassword: env.LOGIN_PASSWORD || 'demo',
 };
