@@ -3,3 +3,11 @@ dist/
 .env
 *.sqlite
 *.sqlite-*
+
+# Not code: design mockups, working notes and tool folders stay on this computer
+design/
+docs/superpowers/
+docs/edge-cases.md
+.taste-skill/
+.superpowers/
+Part_B.pdf
