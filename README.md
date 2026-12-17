@@ -19,7 +19,7 @@ Open http://localhost:3000. Sample data is created on the first start: 50 proper
 
 ## Walkthrough (about 10 minutes)
 
-Sign in as **Ana Costa**, a coordinator: on the sign-in page, click her name under **Demo accounts** and then **Sign in**. Every account uses the password `demo`. To act as someone else, click **Sign out** (bottom left, beside the name) and sign in as them.
+Sign in as **Ana Costa**, a coordinator: on the sign-in page, click her name under **Demo accounts** and then **Sign in**. Every account uses the password `demo`. To act as someone else, click **Sign out** (bottom left, beside the name) and sign in as them. A browser keeps one sign-in for every tab, so to see two people side by side, open the second one in a private window.
 
 Who sees what:
 

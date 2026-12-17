@@ -85,8 +85,11 @@ export function App() {
   useEffect(() => {
     api('GET', '/me').then(setWho, () => setWho(null));
     const out = () => setWho(null);
+    // Another tab may have signed in as someone else: the browser keeps one sign-in for the site.
+    const recheck = () => api('GET', '/me').then((p) => setWho((w) => (w?.id === p.id ? w : p)), () => {});
     window.addEventListener('signed-out', out);
-    return () => window.removeEventListener('signed-out', out);
+    window.addEventListener('focus', recheck);
+    return () => { window.removeEventListener('signed-out', out); window.removeEventListener('focus', recheck); };
   }, []);
   if (who === undefined) return null;
   if (!who) return <Login onIn={setWho} />;
