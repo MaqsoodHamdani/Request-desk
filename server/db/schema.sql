@@ -100,24 +100,29 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 
 -- What the app does with a decision without asking the team lead. An empty property, category or amount means any.
+-- `body` is a rule in plain words: AI finds the questions it fits, so it has no type.
 CREATE TABLE IF NOT EXISTS rules (
   id          INTEGER PRIMARY KEY,
-  type        TEXT NOT NULL CHECK (type IN ('spending', 'exception', 'vendor_conflict', 'tenant_dispute')),
+  type        TEXT CHECK (type IN ('spending', 'exception', 'vendor_conflict', 'tenant_dispute')),
+  body        TEXT,
   property_id INTEGER REFERENCES properties(id),
   category    TEXT,
   over_cents  INTEGER,
   up_to_cents INTEGER,
-  action      TEXT NOT NULL CHECK (action IN ('approve', 'main', 'owner', 'lead')),
+  action      TEXT NOT NULL CHECK (action IN ('approve', 'tell', 'main', 'owner', 'lead')),
   created_by  INTEGER REFERENCES staff(id),
   created_at  TEXT NOT NULL,
   removed_at  TEXT,
   removed_by  INTEGER REFERENCES staff(id),
-  CHECK (action <> 'approve' OR (type = 'spending' AND up_to_cents IS NOT NULL)),
-  CHECK (type = 'spending' OR (over_cents IS NULL AND up_to_cents IS NULL))
+  CHECK ((body IS NULL) = (type IS NOT NULL)),
+  CHECK (body IS NOT NULL OR action <> 'approve' OR (type = 'spending' AND up_to_cents IS NOT NULL)),
+  CHECK (body IS NOT NULL OR type = 'spending' OR (over_cents IS NULL AND up_to_cents IS NULL)),
+  CHECK (body IS NOT NULL OR action <> 'tell')
 );
 
 -- cost_cents is the total for the request. `facts` holds how things were when it was asked.
 -- answered_as: by a rule, as the property's main person or backup, or as the team lead.
+-- told: a rule in plain words says what to do. ai_rule_id: the rule AI chose, and ai_confidence how sure it was that it chose right.
 CREATE TABLE IF NOT EXISTS decisions (
   id          INTEGER PRIMARY KEY,
   request_id  INTEGER NOT NULL REFERENCES requests(id),
@@ -126,9 +131,11 @@ CREATE TABLE IF NOT EXISTS decisions (
   cost_cents  INTEGER CHECK (cost_cents > 0),
   facts       TEXT NOT NULL,
   rule_id     INTEGER REFERENCES rules(id),
+  ai_rule_id  INTEGER REFERENCES rules(id),
+  ai_confidence INTEGER CHECK (ai_confidence BETWEEN 0 AND 100),
   asked_by    INTEGER NOT NULL REFERENCES staff(id),
   asked_at    TEXT NOT NULL,
-  status      TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'approved', 'declined', 'withdrawn')),
+  status      TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'approved', 'declined', 'told', 'withdrawn')),
   answered_by INTEGER REFERENCES staff(id),
   answered_as TEXT CHECK (answered_as IN ('rule', 'main', 'lead')),
   answered_at TEXT,
@@ -165,7 +172,7 @@ CREATE TABLE IF NOT EXISTS activity (
                                            'assigned', 'contractor_set', 'linked', 'closed',
                                            'duplicate_flagged', 'duplicate_dismissed', 'merged', 'replied',
                                            'people_changed', 'fact_changed', 'vendor_attached', 'vendor_detached',
-                                           'decision_asked', 'decision_answered', 'decision_withdrawn')),
+                                           'decision_asked', 'decision_answered', 'decision_withdrawn', 'decision_reopened')),
   from_value TEXT,
   to_value   TEXT,
   reason     TEXT,

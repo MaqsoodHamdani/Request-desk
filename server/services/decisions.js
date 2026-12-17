@@ -1,10 +1,13 @@
 // Decisions that someone other than the person handling a request has to make.
 // Rules answer or direct the common ones. The rest go to the team lead, with similar past decisions.
+// AI only finds which rule in plain words fits a question. What happens then is the rule's, and amounts are checked here.
 import { tx } from '../db/connection.js';
 import { CATEGORIES } from '../domain/categories.js';
-import { TYPES, answerers, euros, pickRule, replacedBy, ruleProblem, ruleText } from '../domain/decisions.js';
+import { ACTIONS, TYPES, answerers, euros, forAi, replacedBy, ruleProblem, ruleText, settle } from '../domain/decisions.js';
 import { isPast, limits } from '../domain/targets.js';
-import { LEVELS } from '../domain/weights.js';
+import { withoutPersonalData } from '../domain/text.js';
+import { CONFIDENCE_LIMIT, LEVELS } from '../domain/weights.js';
+import { askAi } from './ai.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
 
 const DAY = 24 * 3600_000;
@@ -22,13 +25,15 @@ function inCommon(a, b) {
   return { count: same.length, text: same.join(', ').replace(/^s/, 'S') };
 }
 
-export function makeDecisions({ db, repos, clock, properties, away }) {
+export function makeDecisions({ db, repos, clock, properties, away, llm, llmTimeoutMs = 5000 }) {
   const toRule = (r) => ({
-    id: r.id, type: r.type, propertyId: r.propertyId, category: r.category, overCents: r.overCents, upToCents: r.upToCents, action: r.action,
+    id: r.id, type: r.type, body: r.body, propertyId: r.propertyId, category: r.category, overCents: r.overCents, upToCents: r.upToCents, action: r.action,
     text: ruleText(r, { propertyRef: r.propertyRef, categoryLabel: CATEGORIES[r.category]?.label }),
     addedBy: person(r.createdBy, r.creatorName), addedAt: r.createdAt, handled: r.handled,
     ...(r.removedAt && { removedBy: person(r.removedBy, r.removerName), removedAt: r.removedAt }),
   });
+
+  const ruleOf = (id) => toRule(repos.rules.get(id));
 
   function mustGet(id) {
     const d = repos.decisions.get(id);
@@ -37,7 +42,7 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
   }
   function mustWait(d) {
     if (d.status === 'waiting') return;
-    const what = { approved: 'already approved', declined: 'already declined', withdrawn: 'withdrawn' }[d.status];
+    const what = { approved: 'already approved', declined: 'already declined', told: 'already answered', withdrawn: 'withdrawn' }[d.status];
     throw conflict(`This decision was ${what} by ${d.answererName ?? 'a rule'}`);
   }
 
@@ -72,7 +77,7 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
       askAgain: counted.some((d) => d.facts.property !== request.propertyRef || d.facts.category !== request.category),
     };
   }
-  const declinedBefore = (request) => [request, ...repos.requests.mergedInto(request.id)].some((r) => repos.decisions.hasDeclinedSpending(r.id));
+  const declinedBefore = (request) => [request, ...repos.requests.mergedInto(request.id)].some((r) => repos.decisions.hasDeclined(r.id, 'spending'));
 
   function view(d) {
     return {
@@ -80,7 +85,9 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
       askedBy: person(d.askedBy, d.askerName), askedAt: d.askedAt,
       answeredBy: person(d.answeredBy, d.answererName), byOwner: byOwner(d), answeredAs: d.answeredAs, answeredAt: d.answeredAt, reason: d.reason,
       isExample: Boolean(d.isExample), declinedBefore: d.facts.declinedBefore,
-      rule: d.ruleId ? { id: d.ruleId, action: d.ruleAction, text: toRule(repos.rules.get(d.ruleId)).text } : null,
+      rule: d.ruleId ? { id: d.ruleId, action: d.ruleAction, text: ruleOf(d.ruleId).text, body: ruleOf(d.ruleId).body } : null,
+      // The rule in plain words that AI chose, and whether it was sure enough to follow it.
+      ai: d.aiRuleId ? { rule: ruleOf(d.aiRuleId).text, confidence: d.aiConfidence, sure: d.aiConfidence >= CONFIDENCE_LIMIT, followed: d.aiRuleId === d.ruleId } : null,
       sentTo: d.status !== 'waiting' ? [] : sentTo(d).to.map(({ id, forId }) => ({ ...person(id, repos.staff.get(id).name), ...(id !== forId && { for: repos.staff.get(forId).name }) })),
       request: {
         id: d.requestId, summary: d.summary, level: d.level, status: d.requestStatus, category: d.category, categoryLabel: CATEGORIES[d.category]?.label ?? d.category,
@@ -138,8 +145,8 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
 
   const log = (requestId, actorId, entry) => repos.activity.insert({ requestId, actorId, createdAt: clock.now().toISOString(), ...entry });
 
-  /** @param {{type: string, question: string, costCents: number|null}} input costCents is the total for the request */
-  function ask(requestId, { type, question, costCents }, actor) {
+  /** The request as it is now, and what the rules look at. Throws when this can't be asked. */
+  function mayAsk(requestId, { type, costCents }) {
     const r = repos.requests.get(requestId);
     if (!r) throw notFound('That request does not exist');
     if (r.status === 'closed') throw conflict('This request is closed and can no longer be changed');
@@ -151,9 +158,39 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
         throw badRequest(`${euros(approvedCents)} is already approved for this request. ${askAgain ? 'Ask for at least that total' : 'Ask only if the total is higher'}`, 'costCents');
       }
     }
-    const declined = type === 'spending' && declinedBefore(r);
-    const rule = pickRule(repos.rules.live(), { type, propertyId: r.propertyId, category: r.category, costCents, declinedBefore: declined });
-    const byRule = rule?.action === 'approve';
+    const declined = declinedBefore(r);
+    return {
+      r, approvedCents, declined: type === 'spending' && declined,
+      c: { type, propertyId: r.propertyId, category: r.category, costCents, declinedBefore: Boolean(costCents) && declined, saidNo: repos.decisions.hasDeclined(requestId, type) },
+    };
+  }
+
+  /** Which rule in plain words fits, if any. Null without such rules, or when AI is off, slow or wrong: then only the exact rules count. */
+  async function readRules({ r, c }, question) {
+    const rules = forAi(repos.rules.live(), c);
+    if (!rules.length) return null;
+    const clean = (text) => withoutPersonalData(text, r.tenantName);
+    const out = await askAi(() => llm.chooseRule({
+      question: clean(question), cost: c.costCents ? euros(c.costCents) : null, about: `${CATEGORIES[r.category]?.label ?? r.category}: ${clean(r.summary)}`, today: clock.now().toISOString().slice(0, 10),
+      rules: rules.map((x) => ({ body: x.body, then: ACTIONS[x.action] })),
+    }), llmTimeoutMs * 2, (o) => (o.rule === null || Boolean(rules[o.rule])) && o.confidence >= 0 && o.confidence <= 100);
+    if (out?.failure) console.warn(`AI could not read the rules: ${out.failure}`);
+    return !out || out.failure || out.rule === null ? null : { ruleId: rules[out.rule].id, confidence: Math.round(out.confidence) };
+  }
+
+  /** @param {{type: string, question: string, costCents: number|null}} input costCents is the total for the request */
+  async function ask(requestId, input, actor) {
+    const { type, question, costCents } = input;
+    const ai = await readRules(mayAsk(requestId, input), question);
+    // Look again: the request or the rules may have changed while AI was answering.
+    const { r, c, approvedCents, declined } = mayAsk(requestId, input);
+    const live = repos.rules.live();
+    const chosen = ai && forAi(live, c).find((x) => x.id === ai.ruleId);
+    const sure = chosen && ai.confidence >= CONFIDENCE_LIMIT;
+    // Not sure whether a rule applies: the team lead decides, even if an exact rule would have said yes.
+    const rule = chosen && !sure ? null : settle(live, c, chosen || null);
+    const status = { approve: 'approved', tell: 'told' }[rule?.action] ?? 'waiting';
+    const byRule = status !== 'waiting';
     const nowIso = clock.now().toISOString();
     // As things are now: these can't be worked out later, and an AI would learn from them.
     const facts = {
@@ -164,8 +201,8 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
 
     const id = tx(db, () => {
       const newId = repos.decisions.insert({
-        requestId, type, question, costCents, facts, ruleId: rule?.id ?? null, askedBy: actor.id, askedAt: nowIso,
-        ...(byRule ? { status: 'approved', answeredAs: 'rule', answeredAt: nowIso } : { status: 'waiting' }),
+        requestId, type, question, costCents, facts, ruleId: rule?.id ?? null, ...(chosen && { aiRuleId: chosen.id, aiConfidence: ai.confidence }), askedBy: actor.id, askedAt: nowIso,
+        status, ...(byRule && { answeredAs: 'rule', answeredAt: nowIso }),
       });
       // Asking is starting work on it.
       if (r.status === 'new') {
@@ -174,7 +211,7 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
       } else if (!r.assigneeId) repos.requests.update(requestId, { assigneeId: actor.id });
       if (!r.assigneeId) log(requestId, actor.id, { type: 'assigned', toValue: actor.name });
       log(requestId, actor.id, { type: 'decision_asked', toValue: title({ type, costCents }), reason: question });
-      if (byRule) log(requestId, null, { type: 'decision_answered', fromValue: title({ type, costCents }), toValue: 'approved', reason: `Rule: ${toRule(repos.rules.get(rule.id)).text}` });
+      if (byRule) log(requestId, null, { type: 'decision_answered', fromValue: title({ type, costCents }), toValue: status, reason: `Rule: ${ruleOf(rule.id).text}${rule === chosen ? `. AI was ${ai.confidence}% sure that it fits` : ''}` });
       return newId;
     });
     return one(mustGet(id));
@@ -190,7 +227,7 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
       throw forbidden(`Only ${[...to.map((x) => repos.staff.get(x.id)).filter((s) => !isLead(s)).map((s) => s.name), 'a team lead'].join(', ').replace(/, ([^,]*)$/, ' or $1')} can answer this`);
     }
     if (rule && d.ruleAction === 'owner') throw badRequest('The owner is asked every time, so this can\'t become a rule', 'rule');
-    if (rule && rule.type !== d.type) throw badRequest('The rule must be about the same type of decision', 'rule');
+    if (rule && !rule.body && rule.type !== d.type) throw badRequest('The rule must be about the same type of decision', 'rule');
     tx(db, () => {
       repos.decisions.update(id, { status, reason, answeredBy: actor.id, answeredAs: !lead && ids.includes(actor.id) ? 'main' : 'lead', answeredAt: clock.now().toISOString() });
       log(d.requestId, actor.id, { type: 'decision_answered', fromValue: title(d), toValue: d.ruleAction === 'owner' ? `owner_${status}` : status, reason });
@@ -208,6 +245,24 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
       log(d.requestId, actor.id, { type: 'decision_withdrawn', toValue: title(d) });
     });
     return view(mustGet(id));
+  }
+
+  /**
+   * The rule did not fit, or the answer was a mistake: the team lead answers it instead. Whoever asked may do this
+   * after a rule answered; a lead always. The property's owner still can't be skipped.
+   */
+  function reopen(id, actor) {
+    const d = mustGet(id);
+    const asker = d.askedBy === actor.id || away.covers(actor.id, d.askedBy);
+    if (!isLead(actor) && !(asker && d.answeredAs === 'rule')) throw forbidden('Only a team lead can take back an answer');
+    if (!['approved', 'declined', 'told'].includes(d.status)) throw conflict('There is no answer to take back');
+    if (d.requestStatus === 'closed') throw conflict('This request is closed and can no longer be changed');
+    if (repos.decisions.ofRequest(d.requestId)[0].id !== d.id) throw conflict('A newer decision was asked on this request. Take back that one first');
+    tx(db, () => {
+      repos.decisions.update(id, { status: 'waiting', ruleId: d.ruleAction === 'owner' ? d.ruleId : null, answeredBy: null, answeredAs: null, answeredAt: null, reason: null, askedAt: clock.now().toISOString() });
+      log(d.requestId, actor.id, { type: 'decision_reopened', fromValue: d.status, toValue: title(d), reason: d.reason });
+    });
+    return one(mustGet(id));
   }
 
   /** Policy changes: an old decision can stop being shown as similar, without losing it. */
@@ -240,5 +295,5 @@ export function makeDecisions({ db, repos, clock, properties, away }) {
   }
   const rules = () => ({ rules: repos.rules.live().map(toRule), removed: repos.rules.removed().map(toRule) });
 
-  return { list, countFor, forRequest, ask, answer, withdraw, setExample, rules, addRule, removeRule };
+  return { list, countFor, forRequest, ask, answer, withdraw, reopen, setExample, rules, addRule, removeRule };
 }

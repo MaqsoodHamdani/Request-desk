@@ -13,7 +13,7 @@ const isFor = (d, me) => d.sentTo.some((s) => s.id === me.id);
 const isLead = (me) => me.role === 'lead';
 const Answer = ({ status }) => <span className={`tag answer-${status}`}>{ANSWER_LABEL[status]}</span>;
 
-export function Decisions({ filters, me, now, act }) {
+export function Decisions({ filters, me, now, act, ai }) {
   const { data, error } = useData('/decisions');
   const { data: ruleData } = useData('/rules');
   // Kept here, not in the card: the card goes away when a colleague answers first, and typed text must not.
@@ -36,7 +36,7 @@ export function Decisions({ filters, me, now, act }) {
         </div>
       </div>
 
-      {show === 'rules' ? <Rules {...ruleData} me={me} act={act} />
+      {show === 'rules' ? <Rules {...ruleData} me={me} act={act} ai={ai} />
         : show === 'decided' ? <Decided rows={decided} me={me} act={act} query={readQuery(q)} searching={Boolean(q.trim())} />
         : lists[show].length ? lists[show].map((d) => <DecisionCard key={d.id} d={d} me={me} now={now} act={act} query={readQuery(q)} onAnswer={(x, answer) => setDialog({ d: x, answer })} />)
         : <section className="card flush">{q.trim() ? <Empty title="No matches">No waiting decision matches this search.</Empty>
@@ -90,7 +90,7 @@ function Question({ d, me, now, act, mark = (text) => text, onAnswer }) {
     <>
       <h2 className="question">{d.costCents && <span className="n">{euros(d.costCents)} </span>}{mark(d.question)}</h2>
       <p className="muted small">
-        <span className="tag">{mark(d.typeLabel)}</span> Asked by {d.askedBy.name}, {ago(d.askedAt, now)}. {d.rule ? `Rule: ${d.rule.text}.` : d.declinedBefore ? 'Spending on this request was declined before, so no rule applies.' : 'No rule covers this.'}{' '}
+        <span className="tag">{mark(d.typeLabel)}</span> Asked by {d.askedBy.name}, {ago(d.askedAt, now)}. {d.rule ? `Rule: ${d.rule.text}.` : d.ai && !d.ai.sure ? `AI was only ${d.ai.confidence}% sure that this rule fits: ${d.ai.rule}.` : d.declinedBefore ? 'Spending on this request was declined before, so no rule applies.' : 'No rule clearly fits.'}{' '}
         <span className={d.overdue ? 'late' : ''}>{d.overdue ? `Late by ${duration(new Date(now) - new Date(d.dueAt))}.` : `Answer by ${when(d.dueAt, now)}.`}</span>
       </p>
       {(d.approvedCents > 0 || d.invoicing.length > 0) && (
@@ -124,8 +124,11 @@ function Question({ d, me, now, act, mark = (text) => text, onAnswer }) {
 }
 
 /** On the request page: the waiting one with its buttons, then the earlier ones. */
-export function RequestDecisions({ decisions, me, now, act, onAnswer }) {
+export function RequestDecisions({ decisions, open, me, now, act, onAnswer }) {
   const waiting = decisions.find((d) => d.status === 'waiting'), rest = decisions.filter((d) => d !== waiting);
+  const asked = (d) => d.askedBy.id === me.id || me.covers.some((s) => s.id === d.askedBy.id);
+  const canTakeBack = (d) => open && d === decisions[0] && ['approved', 'declined', 'told'].includes(d.status) && (isLead(me) || (asked(d) && d.answeredAs === 'rule'));
+  const takeBack = async (d) => { if (await askFirst({ title: isLead(me) ? 'Take back this answer?' : 'Ask the team lead instead?', quote: d.question, text: 'The decision waits again until a person answers it. The log keeps the first answer.', button: isLead(me) ? 'Take back' : 'Ask the team lead' })) act('POST', `/decisions/${d.id}/reopen`, {}, 'The decision waits for an answer again'); };
   return (
     <>
       {waiting && <section className="card" aria-label="Waiting for a decision"><Question d={waiting} me={me} now={now} act={act} onAnswer={onAnswer} /></section>}
@@ -136,7 +139,9 @@ export function RequestDecisions({ decisions, me, now, act, onAnswer }) {
             <li key={d.id}>
               <span><span className="note-body">{d.costCents && <b className="n">{euros(d.costCents)} </b>}{d.question}</span>
                 {d.reason && <span className="block">“{d.reason}”</span>}
-                <span className="muted small block">{d.typeLabel}, asked by {d.askedBy.name}. {d.answeredAs === 'rule' ? `Rule: ${d.rule.text}` : answeredBy(d)}, {when(d.answeredAt, now)}</span></span>
+                {d.status === 'told' && <span className="block rule-says">The rule says: {d.rule.body}.</span>}
+                <span className="muted small block">{d.typeLabel}, asked by {d.askedBy.name}. {d.status === 'told' ? 'Answered by a rule' : d.answeredAs === 'rule' ? `Rule: ${d.rule.text}` : answeredBy(d)}, {when(d.answeredAt, now)}{d.ai?.followed && `. AI was ${d.ai.confidence}% sure that this rule fits`}</span>
+                {canTakeBack(d) && <button type="button" className="link" onClick={() => takeBack(d)}>{isLead(me) ? 'Take back this answer' : 'This rule doesn\'t fit, ask the team lead'}</button>}</span>
               <Answer status={d.status} />
             </li>
           ))}</ul>
@@ -172,15 +177,16 @@ function Decided({ rows, me, act, query, searching }) {
   );
 }
 
-function Rules({ rules, removed, me, act }) {
+function Rules({ rules, removed, me, act, ai }) {
   const remove = async (r) => { if (await askFirst({ title: 'Remove this rule?', quote: r.text, text: 'It stays on record. Decisions already asked are not affected.', button: 'Remove' })) act('DELETE', `/rules/${r.id}`, undefined, 'Rule removed'); };
   return (
     <>
       <section className="card flush">
-        <div className="card-head log-head"><h2>Rules</h2><span className="muted small">An owner rule goes first, then the most specific one. Without a rule, the team lead decides.</span></div>
+        <div className="card-head log-head"><h2>Rules</h2><span className="muted small">The owner goes first, then rules in your own words, then rules by type and amount. If none clearly fits, the team lead decides.</span></div>
+        {ai === 'none' && rules.some((r) => r.body) && <p className="elsewhere">AI is off, so rules in your own words are not used now.</p>}
         {rules.length ? <ul className="rows">{rules.map((r) => (
           <li key={r.id}>
-            <span className="row-main"><span className="strong">{r.text}</span><span className="muted small">Added by {r.addedBy.name}, {date(r.addedAt)}. Used {r.handled === 1 ? 'once' : `${r.handled} times`}.</span></span>
+            <span className="row-main"><span className="strong">{r.text}</span><span className="muted small">Added by {r.addedBy.name}, {date(r.addedAt)}. {r.body && 'Read by AI. '}Used {r.handled === 1 ? 'once' : `${r.handled} times`}.</span></span>
             {isLead(me) && <button type="button" className="quiet" aria-label={`Remove rule: ${r.text}`} title="Remove rule" onClick={() => remove(r)}><Icon name="close" size={14} /></button>}
           </li>
         ))}</ul> : <Empty title="No rules yet">Every decision goes to the team lead.</Empty>}

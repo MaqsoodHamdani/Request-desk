@@ -92,12 +92,13 @@ export function activityText(a) {
       const owner = a.toValue.startsWith('owner_') && OWNER_SAID[a.toValue.slice(6)];
       return `${owner ? `${owner}${by && `, recorded${by}`}` : `${ANSWER_LABEL[a.toValue]}${by}`}: ${a.fromValue}. ${a.reason}`;
     }
+    case 'decision_reopened': return `${a.fromValue === 'told' ? 'Answer' : ANSWER_LABEL[a.fromValue]} taken back${by}: ${a.toValue}. The team lead decides`;
     case 'decision_withdrawn': return `Decision withdrawn${by}: ${a.toValue}`;
     default: return a.type;
   }
 }
 
-export const ANSWER_LABEL = { waiting: 'Waiting', approved: 'Approved', declined: 'Declined', withdrawn: 'Withdrawn' };
+export const ANSWER_LABEL = { waiting: 'Waiting', approved: 'Approved', declined: 'Declined', told: 'Follow the rule', withdrawn: 'Withdrawn' };
 const OWNER_SAID = { approved: 'Owner agreed', declined: 'Owner said no' };
 /** Who answered a decision. For the owner's answer: what they said, and who wrote it down. */
 export const answeredBy = (d) => (d.byOwner ? `${OWNER_SAID[d.status]}, recorded by ${d.answeredBy.name}` : d.answeredBy?.name ?? 'Rule');

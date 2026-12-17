@@ -33,6 +33,23 @@ describe('AI contract', () => {
     });
   }
 
+  test('choosing a rule: its place in the list, or null for none', async () => {
+    const rules = [{ body: 'Tenants may paint the walls white', then: 'approve automatically' }, { body: 'Lost keys are paid by the tenant', then: 'staff follow the rule' }];
+    const q = { question: 'She lost her keys. Who pays?', cost: '€20', about: 'Locks: lost keys', rules };
+    assert.deepEqual(await makeMockLlm().chooseRule(q), { rule: 1, confidence: 90 });
+    let sent;
+    const stub = (out) => makeAnthropicLlm({ apiKey: 'x', fetchImpl: async (url, init) => { sent = JSON.parse(init.body); return fakeFetch(reply(out))(); } });
+    const fits = { rule: '2', conditions: 'all met', outcome: 'fits', confidence: '85%' };
+    assert.deepEqual(await stub(fits).chooseRule(q), { rule: 1, confidence: 85 });
+    assert.deepEqual(await stub({ ...fits, conditions: 'one is broken' }).chooseRule(q), { rule: 1, confidence: 40 });
+    assert.deepEqual(await stub({ ...fits, outcome: 'does not fit' }).chooseRule(q), { rule: 1, confidence: 40 });
+    assert.deepEqual(sent.output_config.format.schema.properties.rule.enum, ['none', '1', '2']);
+    assert.match(sent.messages[0].content, /2\. Lost keys are paid by the tenant -> staff follow the rule[^]*Total cost: €20/);
+    assert.deepEqual(await stub({ ...fits, rule: 'none', confidence: '95%' }).chooseRule(q), { rule: null, confidence: 95 });
+    await assert.rejects(stub({ ...fits, rule: '3' }).chooseRule(q), { code: 'invalid_response' });
+    await assert.rejects(noneLlm.chooseRule(q), { code: 'not_configured' });
+  });
+
   test('the mock knows every sample message', async () => {
     for (const m of SAMPLE_MESSAGES.filter((s) => s.text)) {
       const out = await makeMockLlm().analyse({ text: m.text, ...ask });

@@ -31,6 +31,13 @@ export function findNear(toks, pattern, span = 8) {
 
 export const hasNear = (toks, pattern) => findNear(toks, pattern).length > 0;
 
+/** For AI: the tenant's name, email addresses and phone numbers are taken out. @param {string|null} name */
+export function withoutPersonalData(text, name = null) {
+  const parts = (name ?? '').split(/\s+/).filter((w) => w.length > 2).map((w) => w.replace(/[^\p{L}]/gu, '')).filter(Boolean);
+  const out = String(text).replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[email]').replace(/\+?\d(?:[\s.-]?\d){8,}/g, '[phone]');
+  return parts.length ? out.replace(new RegExp(`(?<!\\p{L})(?:${parts.join('|')})(?!\\p{L})`, 'giu'), '[tenant]').replace(/\[tenant\](?:\s+\[tenant\])+/g, '[tenant]') : out;
+}
+
 /** First 90 characters, cut at a word boundary. */
 export function shortSummary(text, max = 90) {
   const t = String(text).replace(/\s+/g, ' ').trim();

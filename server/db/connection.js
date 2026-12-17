@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 // 4, 5: decisions and rules.
 // 6, 7: requests that need a check, how sure AI is, who checked.
 // 8: alerts cleared by hand.
-const SCHEMA_VERSION = 8;
+// 9: rules in plain words, and what AI said about them.
+const SCHEMA_VERSION = 9;
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 

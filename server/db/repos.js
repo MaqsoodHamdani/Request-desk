@@ -277,14 +277,14 @@ export function makeRepos(db) {
       /** Answered by a person and still a good example. */
       precedents: (type, exceptId) => all(`${DECISION_SELECT} WHERE d.type = ? AND d.id <> ? AND d.answered_as IN ('main', 'lead') AND d.is_example = 1`, type, exceptId).map(toDecision),
       lastApproved: (requestId) => toDecision(one("SELECT cost_cents, answered_at, facts FROM decisions WHERE request_id = ? AND type = 'spending' AND status = 'approved' ORDER BY answered_at DESC, id DESC LIMIT 1", requestId)),
-      hasDeclinedSpending: (requestId) => Boolean(one("SELECT 1 AS found FROM decisions WHERE request_id = ? AND type = 'spending' AND status = 'declined'", requestId)),
+      hasDeclined: (requestId, type) => Boolean(one("SELECT 1 AS found FROM decisions WHERE request_id = ? AND type = ? AND status = 'declined'", requestId, type)),
       countBy: (from, to) => all('SELECT answered_as, COUNT(*) AS n FROM decisions WHERE answered_as IS NOT NULL AND answered_at > ? AND answered_at <= ? GROUP BY answered_as', from, to),
     },
     rules: {
       insert: (r) => insert(db, 'rules', r),
       update: (id, patch) => update(db, 'rules', id, patch),
       get: (id) => one(`${RULE_SELECT} WHERE u.id = ?`, id),
-      live: () => all(`${RULE_SELECT} WHERE u.removed_at IS NULL ORDER BY u.type = 'spending' DESC, u.type, p.ref, u.category, u.over_cents, u.id`),
+      live: () => all(`${RULE_SELECT} WHERE u.removed_at IS NULL ORDER BY u.body IS NOT NULL DESC, u.type = 'spending' DESC, u.type, p.ref, u.category, u.over_cents, u.id`),
       removed: () => all(`${RULE_SELECT} WHERE u.removed_at IS NOT NULL ORDER BY u.removed_at DESC, u.id DESC`),
     },
     alerts: {

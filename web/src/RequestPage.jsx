@@ -90,7 +90,7 @@ export function RequestPage({ id, me, staff, now, act }) {
               <div className="report" key={m.id}><span className="muted small">Also reported {when(m.receivedAt, now)} by {contact(m.from) || 'someone'}, {channelWord(m.channel)}, <a href={`#/request/${m.id}`}>#{m.id}</a></span><p>{m.text}</p></div>
             ))}
           </section>
-          <RequestDecisions decisions={r.decisions} me={me} now={now} act={act} onAnswer={(d, answer) => setDialog({ d, answer })} />
+          <RequestDecisions decisions={r.decisions} open={open} me={me} now={now} act={act} onAnswer={(d, answer) => setDialog({ d, answer })} />
           {r.resolutionNote && <section className="card"><h2>What was done</h2><p className="message">{r.resolutionNote}</p></section>}
           <FixedBefore jobs={r.knowledge?.fixedBefore ?? []} />
           <div className="same-height">

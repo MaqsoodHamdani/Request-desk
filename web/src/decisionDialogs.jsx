@@ -23,7 +23,7 @@ export function AskDecision({ r, me, onClose, act }) {
     : costCents < r.approvedCents || (costCents === r.approvedCents && !r.askAgain)
       ? `${euros(r.approvedCents)} is already approved. ${r.askAgain ? 'Ask for at least that total.' : 'Ask only if the total is higher.'}` : null;
 
-  const result = (d) => (d.status === 'approved' ? `Approved by a rule: ${d.rule.text}`
+  const result = (d) => (d.status === 'told' ? `The rule says: ${d.rule.body}` : d.status === 'approved' ? `Approved by a rule: ${d.rule.text}`
     : d.ownerMustAgree && d.sentTo.some((s) => s.id === me.id) ? 'The owner must agree. Ask them, then record the answer here.' : `Sent to ${anyOf(d.sentTo)}`);
   async function save() {
     setTried(true);
@@ -33,7 +33,7 @@ export function AskDecision({ r, me, onClose, act }) {
     else setBusy(false);
   }
   return (
-    <Dialog title="Ask for a decision" subtitle={`#${r.id}, ${r.summary}`} onClose={onClose} onSubmit={save} footer={<Footer onClose={onClose} busy={busy}>Ask</Footer>}>
+    <Dialog title="Ask for a decision" subtitle={`#${r.id}, ${r.summary}`} onClose={onClose} onSubmit={save} footer={<Footer onClose={onClose} busy={busy}>{busy ? 'Checking the rules…' : 'Ask'}</Footer>}>
       <fieldset className="levels kinds">
         <legend className="field-label">What is it about?</legend>
         {Object.entries(TYPES).map(([key, t]) => (
@@ -53,7 +53,7 @@ export function AskDecision({ r, me, onClose, act }) {
 }
 
 /** What the form holds, as the server wants it. */
-const toRule = (f) => ({
+const toRule = (f) => (f.words ? { body: f.body.trim(), propertyId: Number(f.propertyId) || null, upToCents: toCents(f.upTo), action: f.action } : {
   type: f.type, propertyId: Number(f.propertyId) || null, category: f.category || null,
   overCents: f.type === 'spending' ? toCents(f.over) : null, upToCents: f.type === 'spending' ? toCents(f.upTo) : null, action: f.action,
 });
@@ -62,24 +62,33 @@ const capital = (s) => s[0].toUpperCase() + s.slice(1);
 /** The fields of a rule, and below them what it will do, what it replaces and what still goes first. */
 function RuleFields({ form, set, withType, tried }) {
   const { data: options } = useData('/options');
+  const { data: status } = useData('/status');
   const { data } = useData('/rules');
   const rule = toRule(form), live = data?.rules ?? [];
-  const spending = form.type === 'spending';
+  const { words } = form, spending = words || form.type === 'spending';
   const problem = ruleProblem(rule);
+  const kind = (on, title, note) => <label className="choice"><span><input type="radio" name="kind" checked={words === on} onChange={() => set({ words: on, action: on ? 'tell' : 'main' })} />{title}</span><span className="muted small">{note}</span></label>;
   const replaced = problem ? [] : replacedBy(live, rule), first = problem ? [] : goingFirst(live, rule);
   const names = { propertyRef: options?.properties.find((p) => p.id === rule.propertyId)?.ref, categoryLabel: options?.categories.find((c) => c.key === rule.category)?.label };
   return (
     <>
-      {withType && <Field label="Type"><select value={form.type} onChange={(e) => set({ type: e.target.value, ...(e.target.value !== 'spending' && form.action === 'approve' && { action: 'main' }) })}>{Object.entries(TYPES).map(([key, t]) => <option key={key} value={key}>{t.many}</option>)}</select></Field>}
-      <div className="two">
+      <fieldset className="levels pair">
+        <legend className="field-label">How do you want to write it?</legend>
+        {kind(true, 'In your own words', 'AI finds the questions it fits.')}
+        {kind(false, 'By type and amount', 'Works without AI.')}
+      </fieldset>
+      {words && status?.ai === 'none' && <p className="muted small none">AI is off now, so this rule waits until it is on. Until then, these questions go to the team lead.</p>}
+      {words && <Field label="The rule" hint="One full sentence. Name every condition."><textarea rows="2" maxLength={300} value={form.body} onChange={(e) => set({ body: e.target.value })} placeholder="For example: tenants may keep one small pet if the neighbours agree" /></Field>}
+      {withType && !words && <Field label="Type"><select value={form.type} onChange={(e) => set({ type: e.target.value, ...(e.target.value !== 'spending' && form.action === 'approve' && { action: 'main' }) })}>{Object.entries(TYPES).map(([key, t]) => <option key={key} value={key}>{t.many}</option>)}</select></Field>}
+      <div className={words ? undefined : 'two'}>
         <Field label="Property"><select value={form.propertyId} onChange={(e) => set({ propertyId: e.target.value })}><option value="">Any property</option>{options?.properties.map((p) => <option key={p.id} value={p.id}>{p.ref}, {p.address}</option>)}</select></Field>
-        <Field label="Category"><select value={form.category} onChange={(e) => set({ category: e.target.value })}><option value="">Any category</option>{options?.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
+        {!words && <Field label="Category"><select value={form.category} onChange={(e) => set({ category: e.target.value })}><option value="">Any category</option>{options?.categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>}
       </div>
-      {spending && <div className="two">
-        <Field label="Over, in euros (optional)"><Euro value={form.over} onChange={(e) => set({ over: e.target.value })} /></Field>
-        <Field label={form.action === 'approve' ? 'Up to, in euros' : 'Up to, in euros (optional)'}><Euro value={form.upTo} onChange={(e) => set({ upTo: e.target.value })} /></Field>
+      {spending && <div className={words ? undefined : 'two'}>
+        {!words && <Field label="Over, in euros (optional)"><Euro value={form.over} onChange={(e) => set({ over: e.target.value })} /></Field>}
+        <Field hint={words ? 'Above this, the team lead decides. Empty: the usual spending rules apply to the cost.' : undefined} label={!words && form.action === 'approve' ? 'Up to, in euros' : 'Up to, in euros (optional)'}><Euro value={form.upTo} onChange={(e) => set({ upTo: e.target.value })} /></Field>
       </div>}
-      <Field label="What happens?"><select value={form.action} onChange={(e) => set({ action: e.target.value })}>{Object.entries(ACTIONS).filter(([key]) => spending || key !== 'approve').map(([key, text]) => <option key={key} value={key}>{capital(text)}</option>)}</select></Field>
+      <Field label="What happens?"><select value={form.action} onChange={(e) => set({ action: e.target.value })}>{Object.entries(ACTIONS).filter(([key]) => (key === 'tell' ? words : spending || key !== 'approve')).map(([key, text]) => <option key={key} value={key}>{capital(text)}</option>)}</select></Field>
       {problem ? tried && <Problem>{problem}.</Problem> : options && (
         <div className="rule-text" role="status">
           <p className="strong">{ruleText(rule, names)}</p>
@@ -92,7 +101,7 @@ function RuleFields({ form, set, withType, tried }) {
 }
 
 export function AddRule({ onClose, act }) {
-  const [form, setForm] = useState({ type: 'spending', propertyId: '', category: '', over: '', upTo: '', action: 'approve' });
+  const [form, setForm] = useState({ words: true, body: '', type: 'spending', propertyId: '', category: '', over: '', upTo: '', action: 'tell' });
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   async function save() {
@@ -116,7 +125,7 @@ export function AnswerDecision({ d, answer, me, onClose, act }) {
   const [reason, setReason] = useState('');
   const [asRule, setAsRule] = useState(false);
   const [form, setForm] = useState({
-    type: d.type, propertyId: String(d.request.property?.id ?? ''), category: d.request.category, over: '', upTo: auto ? String(d.costCents / 100) : '', action: auto ? 'approve' : 'main',
+    words: !auto, body: '', type: d.type, propertyId: String(d.request.property?.id ?? ''), category: d.request.category, over: '', upTo: auto ? String(d.costCents / 100) : '', action: auto ? 'approve' : 'tell',
   });
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);

@@ -229,6 +229,11 @@ const RULES = {
   small: [31, { type: 'spending', upToCents: 20000, action: 'approve' }],
   middle: [31, { type: 'spending', overCents: 20000, upToCents: 50000, action: 'main' }],
   owner: [31, { type: 'spending', ref: 'LIS-014', overCents: 20000, upToCents: 100000, action: 'owner' }],
+  // In plain words, for AI. Newer than every sample answer, so none of those was given by them.
+  paint: [1, { body: 'Tenants may paint the walls if they use white, and we check it before they leave', action: 'approve' }],
+  guarantee: [1, { body: 'We don\'t pay a vendor to come back when their own repair fails within six months', action: 'tell' }],
+  keys: [1, { body: 'A tenant who loses keys or an entry card pays for the new ones', action: 'tell' }],
+  instalments: [1, { body: 'One month\'s rent may be paid in two parts if the tenant always paid on time', action: 'main' }],
 };
 
 // [property, category, message, what was done, days ago, asked by, type, cost in euros, question, rule, answer, answered by, reason]
@@ -374,7 +379,7 @@ function seedBase(db, repos, now) {
 
   const ruleIds = {};
   for (const [key, [daysAgo, { ref, ...rule }]] of Object.entries(RULES)) {
-    const id = repos.rules.insert({ ...rule, propertyId: propIdByRef[ref] ?? null, createdBy: CARMEN, createdAt: at(daysAgo * DAY) });
+    const id = repos.rules.insert({ type: null, ...rule, propertyId: propIdByRef[ref] ?? null, createdBy: CARMEN, createdAt: at(daysAgo * DAY) });
     ruleIds[key] = { id, text: ruleText({ overCents: null, upToCents: null, ...rule }, { propertyRef: ref, categoryLabel: CATEGORIES[rule.category]?.label }) };
   }
   for (const [ref, body, authorId, daysAgo] of SEED_NOTES) {

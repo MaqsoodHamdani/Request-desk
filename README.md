@@ -4,7 +4,7 @@ A working prototype for property management firms in Portugal and Spain. It cove
 
 - **Triage degradation under load (problem 4).** Tenant messages arrive through a webhook, get ranked by urgency, and are followed until they are done. Requests are handled by priority, not by who saw them first. Late ones raise alerts.
 - **Knowledge concentrated in individuals (problem 2).** Each property has a page with its quirks, tenants, vendors, invoicing exceptions, people and a full log. That knowledge appears on the request being handled, and finishing a request adds to it. When someone is away or leaves, their work is handed over in one step.
-- **Decision concentration at leadership (problem 1).** Staff ask for a decision from the request they are on. Rules set by the team lead answer the common ones or send them to the right person. The rest reach the team lead with the facts and similar past decisions, and an answer can become a rule.
+- **Decision concentration at leadership (problem 1).** Staff ask for a decision from the request they are on. Rules set by the team lead answer the common ones or send them to the right person. AI can read rules written in plain words, but it never decides by itself. The rest reach the team lead with the facts and similar past decisions, and an answer can become a rule.
 
 ## Start it
 
@@ -15,7 +15,7 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000. Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 4 rules and 25 decisions.
+Open http://localhost:3000. Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 8 rules and 25 decisions.
 
 ## Walkthrough (about 10 minutes)
 
@@ -38,6 +38,13 @@ Use **Simulate message** in the sidebar. It plays the part of WhatsApp or email 
 4. **The same question does not come back.** Switch to **Ana Costa**, open "El radiador del cuarto de invitados no calienta" and ask for €580. The new rule approves it.
 5. **Some decisions belong to the owner.** Open Marta Silva's request, "No heating since last night", and ask for €250. At this property the owner must agree, so Ana records the owner's answer with **Owner agreed**.
 6. **See the effect.** On **Decisions**, the line at the top shows what share the team lead still answers. **Rules** lists every rule and how often it was used.
+
+**With AI on**, rules written in plain words work too. Set a key, or `LLM_PROVIDER=mock` to try it without one (see [Optional settings](#optional-settings)). On any open request with no decision waiting, choose **Exception** and ask:
+
+- "The tenant would like to paint the bedroom white. Is that all right?" It is approved at once, and the page names the rule and how sure AI was.
+- "The tenant wants to paint the bedroom dark green. Is that all right?" The rule asks for white, so it goes to Carmen.
+
+If a rule was used wrongly, click **This rule doesn't fit, ask the team lead**.
 
 ### Part 3: knowledge that stays when people leave (3 minutes)
 
@@ -72,8 +79,8 @@ Copy `.env.example` to `.env`, fill in what you want, and restart.
 
 | Setting | What it does | Without it |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | AI ranks every new message and says how sure it is | Keyword rules rank them |
-| `LLM_PROVIDER=mock` | Shows the AI step without a key, for the sample messages only | |
+| `ANTHROPIC_API_KEY` | AI ranks every new message, and finds the plain-word rule that fits a decision. It says how sure it is | Keyword rules rank messages. Only rules by type and amount apply |
+| `LLM_PROVIDER=mock` | Shows the AI steps without a key. It ranks only the sample messages, and finds rules by shared words | |
 | `REVIEWER_EMAIL` and `SMTP_URL` | Sends you a real email when a request is late or done | Emails appear in Outbox, marked Simulated |
 
 `SMTP_URL` is the mail account that does the sending. For Gmail, create an app password and use `smtps://you%40gmail.com:app-password@smtp.gmail.com`.
@@ -108,16 +115,26 @@ Staff can change any priority with a reason. Every change is logged.
 
 ## How a decision is made
 
-A decision is about **spending**, an **exception**, a **vendor conflict** or a **tenant dispute**. A rule says what happens with one type, at one or all properties, for one or all categories, and for a range of amounts:
+A decision is about **spending**, an **exception**, a **vendor conflict** or a **tenant dispute**. The team lead writes rules in two ways:
+
+- **By type and amount**: one type, at one or all properties, for one or all categories, and for a range of amounts. These work without AI.
+- **In plain words**: "Tenants may paint the walls if they use white". AI reads the question and picks the rule that fits.
 
 | The rule says | What happens |
 |---|---|
-| Approve automatically | Approved at once. Only for spending, and only up to an amount. |
+| Approve automatically | Approved at once. By type and amount: only for spending, and only up to an amount. |
+| Staff follow the rule | The answer is the rule's own words, shown at once. Only for rules in plain words. |
 | Main person decides | The property's main person or backup answers, but never the one who asked. |
 | Owner must agree | They ask the owner and record the answer. No other rule can skip this. |
 | Team lead decides, or no rule fits | The team lead answers. |
 
-- The most specific rule wins. A new rule replaces an older one for the same case.
+- The order is: the owner's rules, rules in plain words, rules by type and amount, then the team lead.
+- AI returns only which rule fits and how sure it is. Below 70%, or when a condition of the rule is broken or not mentioned, the rule is not used. If no rule by type and amount fits either, the team lead answers.
+- The app checks amounts, not AI. A cost on any type of decision follows the spending rules, unless the plain-word rule names its own limit.
+- If AI is off, fails or takes longer than 10 seconds, only the rules by type and amount apply.
+- The tenant's name, email addresses and phone numbers are taken out of the question before AI reads it.
+- The person who asked can send a rule's answer on to the team lead. A team lead can take back any answer. The log keeps both.
+- Among rules by type and amount, the most specific wins, and a new one replaces an older one for the same case.
 - The cost is always the total for the request, so a job can't be split to stay under a limit. After a decline, no later spending on that request is approved automatically.
 - Rules never decline anything. Only the team lead changes rules.
 - The app does not stop anyone from going ahead without asking.

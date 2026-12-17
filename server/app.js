@@ -64,6 +64,12 @@ function cents(v, field) {
 }
 const ruleInput = (r) => {
   if (r === null || typeof r !== 'object') throw badRequest('A rule must be an object', 'rule');
+  if (r.body != null) {
+    return {
+      body: text(r.body, 'body', { min: 10, max: 300, label: 'The rule' }).replace(/\s+/g, ' ').replace(/\.$/, ''), type: null, category: null, overCents: null,
+      propertyId: id(r.propertyId, 'propertyId'), upToCents: cents(r.upToCents, 'upToCents'), action: oneOf(r.action, Object.keys(ACTIONS), 'action', 'What to do'),
+    };
+  }
   if (r.category != null && !isCategory(r.category)) throw badRequest('That category does not exist', 'category');
   return {
     type: oneOf(r.type, Object.keys(DECISION_TYPES), 'type', 'Type'), propertyId: id(r.propertyId, 'propertyId'), category: r.category ?? null,
@@ -90,7 +96,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const notes = makeNotes({ repos, clock });
   const handover = makeHandover({ db, repos, clock });
   const vendors = makeVendors({ repos });
-  const decisions = makeDecisions({ db, repos, clock, properties, away });
+  const decisions = makeDecisions({ db, repos, clock, properties, away, llm, llmTimeoutMs: config.llmTimeoutMs });
   const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away });
 
   /** Runs after every change and every 30 seconds. Never fails the request that caused it. */
@@ -201,9 +207,9 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
 
   // ---------- Decisions and the rules for them ----------
   on('GET', '/api/decisions', () => decisions.list());
-  on('POST', '/api/requests/:id/decisions', ({ params, body, staff }) => ({
+  on('POST', '/api/requests/:id/decisions', async ({ params, body, staff }) => ({
     status: 201,
-    body: decisions.ask(reqId(params), {
+    body: await decisions.ask(reqId(params), {
       type: oneOf(body.type, Object.keys(DECISION_TYPES), 'type', 'Type'),
       question: text(body.question, 'question', { min: 3, max: 1000, label: 'What you need decided' }),
       costCents: cents(body.costCents, 'costCents'),
@@ -215,6 +221,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     rule: body.rule ? ruleInput(body.rule) : null,
   }, staff), { write: true });
   on('POST', '/api/decisions/:id/withdraw', ({ params, staff }) => decisions.withdraw(reqId(params), staff), { write: true });
+  on('POST', '/api/decisions/:id/reopen', ({ params, staff }) => decisions.reopen(reqId(params), staff), { write: true });
   on('POST', '/api/decisions/:id/example', ({ params, body, staff }) => decisions.setExample(reqId(params), body.use === true, staff), { write: true });
   on('GET', '/api/rules', () => decisions.rules());
   on('POST', '/api/rules', ({ body, staff }) => ({ status: 201, body: decisions.addRule(ruleInput(body), staff) }), { write: true });

@@ -9,6 +9,7 @@ export const TYPES = {
 };
 export const ACTIONS = {
   approve: 'approve automatically',
+  tell: 'staff follow the rule',
   main: 'main person decides',
   owner: 'owner must agree',
   lead: 'team lead decides',
@@ -19,8 +20,9 @@ export const MAX_CENTS = 100_000_000;
 export const euros = (cents) => `€${(cents / 100).toLocaleString('en-GB', cents % 100 ? { minimumFractionDigits: 2 } : {})}`;
 
 /**
- * @typedef {{id?: number, type: string, propertyId: number|null, category: string|null,
- *            overCents: number|null, upToCents: number|null, action: string}} Rule  null means any
+ * @typedef {{id?: number, type: string|null, body?: string|null, propertyId: number|null, category: string|null,
+ *            overCents: number|null, upToCents: number|null, action: string}} Rule  null means any.
+ *   With a body, the rule is written in plain words: it has no type or category, and AI finds the questions it fits.
  */
 
 const rank = (r) => (r.propertyId ? 2 : 0) + (r.category ? 1 : 0);
@@ -46,10 +48,36 @@ export function pickRule(rules, c) {
   return fits.sort((a, b) => isOwner(b) - isOwner(a) || rank(b) - rank(a) || b.id - a.id)[0] ?? null;
 }
 
+/** Above the limit of an owner rule here: the team lead answers, whatever other rules say. */
+const overOwnerLimit = (rules, c) => rules.some((r) => isOwner(r) && !r.body && r.type === 'spending' && meet(r.category, c.category)
+  && (r.propertyId === null || r.propertyId === c.propertyId) && c.costCents > ceiling(r));
+/** Money follows the spending rules, whatever type was chosen. undefined: the question has no cost. */
+const forMoney = (rules, c) => (c.costCents ? pickRule(rules, { ...c, type: 'spending' }) : undefined);
+
+/** The written rules AI may choose from. None when the owner must be asked, or when a person said no before. */
+export function forAi(rules, c) {
+  if (c.saidNo || c.declinedBefore || overOwnerLimit(rules, c) || [pickRule(rules, c), forMoney(rules, c)].some((r) => r && isOwner(r))) return [];
+  return rules.filter((r) => r.body && (r.propertyId === null || r.propertyId === c.propertyId));
+}
+
+const STRICT = { tell: 0, approve: 1, main: 2, lead: 3, owner: 4 };
+const stricter = (a, b) => (b !== undefined && STRICT[b?.action ?? 'lead'] > STRICT[a?.action ?? 'lead'] ? b : a);
+
+/**
+ * The rule that counts in the end, or null: then the team lead answers. AI only names a written rule; the amounts are checked here.
+ * @param {Rule|null} written the rule AI is sure about
+ */
+export function settle(rules, c, written = null) {
+  const money = forMoney(rules, c);
+  if (!written) return stricter(pickRule(rules, c), money);
+  if (written.upToCents !== null) return c.costCents && c.costCents <= written.upToCents ? written : null;
+  return written.action === 'tell' ? written : stricter(written, money); // no limit of its own: the usual amounts apply
+}
+
 const overlap = (a, b) => a.type === b.type && floor(a) < ceiling(b) && floor(b) < ceiling(a);
 
 /** Live rules that a new one takes the place of: the same scope, and some of the same amounts. */
-export const replacedBy = (rules, draft) => rules.filter((r) => overlap(r, draft)
+export const replacedBy = (rules, draft) => (draft.body ? [] : rules).filter((r) => overlap(r, draft)
   && r.propertyId === draft.propertyId && r.category === draft.category && isOwner(r) === isOwner(draft));
 
 /** Live rules that still win over a new one in some cases. */
@@ -67,7 +95,9 @@ export function answerers(action, property, askedById) {
 }
 
 /** Why a rule can't be saved, or null. */
-export function ruleProblem({ type, overCents, upToCents, action }) {
+export function ruleProblem({ type, body = null, overCents, upToCents, action }) {
+  if (body !== null) return body.trim().length < 10 ? 'Write the rule in a full sentence' : null;
+  if (action === 'tell') return 'Only a rule in your own words can tell staff what to do';
   if (type !== 'spending') {
     if (action === 'approve') return 'Only spending can be approved automatically';
     if (overCents !== null || upToCents !== null) return 'Only spending rules have amounts';
@@ -79,7 +109,11 @@ export function ruleProblem({ type, overCents, upToCents, action }) {
 }
 
 /** "Spending up to €200 at any property: approve automatically" */
-export function ruleText({ type, overCents, upToCents, action }, { propertyRef, categoryLabel }) {
+export function ruleText({ type, body, overCents, upToCents, action }, { propertyRef, categoryLabel }) {
+  if (body) {
+    const scope = [propertyRef && `at ${propertyRef}`, upToCents && `up to ${euros(upToCents)}`].filter(Boolean).join(', ');
+    return `“${body}”${scope && ` (${scope})`}: ${ACTIONS[action]}`;
+  }
   return [
     TYPES[type].many, categoryLabel && `(${categoryLabel})`,
     overCents && `over ${euros(overCents)}`, upToCents && `up to ${euros(upToCents)}`,

@@ -197,7 +197,7 @@ function Shell({ refresh }) {
             route.page === 'dashboard' ? <Dashboard items={items} me={me} now={now} act={act} onSimulate={() => setDialog('simulate')} />
               : inList ? <Requests filters={readFilters(route.query)} items={items} me={me} staff={staff} now={now} />
               : route.page === 'request' ? <RequestPage key={route.id} id={route.id} me={me} staff={staff} now={now} act={act} />
-              : route.page === 'decisions' ? <Decisions filters={readDecisionFilters(route.query)} me={me} now={now} act={act} />
+              : route.page === 'decisions' ? <Decisions ai={status.ai} filters={readDecisionFilters(route.query)} me={me} now={now} act={act} />
               : route.page === 'properties' ? <Properties filters={readPropertyFilters(route.query)} requests={items} me={me} staff={staff} now={now} act={act} />
               : route.page === 'property' ? <PropertyPage key={route.id} id={route.id} me={me} staff={staff} act={act} />
               : route.page === 'vendors' ? <Vendors filters={readVendorFilters(route.query)} />

@@ -8,6 +8,7 @@ import { detectHazard } from '../domain/safety-rules.js';
 import { matchCategory, CATEGORY_KEYS, isCategory } from '../domain/categories.js';
 import { score } from '../domain/scoring.js';
 import { shortSummary } from '../domain/text.js';
+import { askAi } from './ai.js';
 import { CONFIDENCE_LIMIT, LEVELS, REPEAT_WINDOW_DAYS } from '../domain/weights.js';
 
 const DAY = 86400_000;
@@ -18,23 +19,9 @@ export const RULES_ONLY_NOTE = 'Ranked by keyword rules (AI unavailable)';
 export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
   /** @returns {Promise<{level, category, confidence} | {failure: string} | null>} null = no AI configured */
   async function analyse(input) {
-    let timer;
-    try {
-      const out = await Promise.race([
-        llm.analyse({ ...input, categories: CATEGORY_KEYS, levels: LEVELS }),
-        new Promise((_, reject) => {
-          timer = setTimeout(() => reject(Object.assign(new Error('timed out'), { code: 'timeout' })), llmTimeoutMs);
-        }),
-      ]);
-      if (!out || !LEVELS.includes(out.level) || !isCategory(out.category)
-        || !(out.confidence >= 0 && out.confidence <= 100)) return { failure: 'invalid_response' };
-      return { ...out, confidence: Math.round(out.confidence) };
-    } catch (err) {
-      if (err?.code === 'not_configured') return null;
-      return { failure: err?.code || 'error' };
-    } finally {
-      clearTimeout(timer);
-    }
+    const out = await askAi(() => llm.analyse({ ...input, categories: CATEGORY_KEYS, levels: LEVELS }), llmTimeoutMs,
+      (o) => LEVELS.includes(o.level) && isCategory(o.category) && o.confidence >= 0 && o.confidence <= 100);
+    return !out || out.failure ? out : { ...out, confidence: Math.round(out.confidence) };
   }
 
   function repeatDaysAgo({ propertyId, category, receivedAt, excludeId = null }) {

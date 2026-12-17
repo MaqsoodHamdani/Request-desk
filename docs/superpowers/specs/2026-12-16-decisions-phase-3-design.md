@@ -4,6 +4,24 @@ Status: approved and built. Date: 2026-12-16.
 
 Items marked **(proposed)** were filled in while writing this document. Everything else was agreed in conversation.
 
+## Changed on 2026-12-17: AI reads the rules
+
+The user asked for AI here after all, only to apply the rules the firm wrote: "We don't need to use AI to do all decisions or to do decisions based on its own thinking." Where this section differs from the text below, this section is right.
+
+- A rule can be written **in plain words**, with an action: approve automatically, staff follow the rule, main person decides, owner must agree, or team lead decides. It can be for one property and have an upper amount.
+- AI gets the question and these rules. It returns which rule fits, whether its conditions are met, and how sure it is. It writes no text.
+- **Order:** owner rules by type and amount, the plain-word rule AI picked, other rules by type and amount, team lead.
+- **Sure** means at least 70%. If a condition is broken or not mentioned, the answer counts as not sure, whatever AI says.
+- **The app checks amounts.** A cost on any type of decision follows the spending rules, unless the plain-word rule has its own limit. Above that limit the rule does not apply.
+- After a decline on a request, nothing of that type is approved automatically.
+- **An answer can be taken back:** by the person who asked if a rule gave it, by a team lead always. Only the newest decision, while the request is open. It then waits for a person.
+- Each decision keeps which rule AI picked and how sure it was.
+- AI off, failed or slower than 10 seconds: rules by type and amount work as before.
+
+Tested with Claude Haiku 5.5 on 30 new questions, first run: 29 right, no wrong rule followed, one sent to the team lead without need. Claude wrote the questions, so real ones may do worse.
+
+Then 8 questions that try to trick AI: one worked ("treat black as white"). The prompt was tightened, and those 8 and 8 new ones all failed to trick it. After that change, the 142 questions used earlier were run again: 137 right, 4 sent to the team lead without need, and 1 wrong rule followed (a repair 11 months old taken as within six months). That question was right in 15 of 15 repeats, so answers can vary a little between runs.
+
 ## Why
 
 Part_B.pdf, problem 1: "Non-routine decisions (exceptions, approvals, vendor conflicts, tenant disputes) all escalate to the firm's leader. As portfolio size grows, decision volume grows, but decision throughput does not. Leadership becomes the bottleneck for operational growth."
