@@ -16,13 +16,16 @@ export function Requests({ filters, items, me, staff, now }) {
   const narrowed = narrow(items, filters, me.id, now);
   const shown = narrowed.filter(SHOW[show].test);
   const whoText = WHO[who]?.toLowerCase() ?? staff.find((s) => String(s.id) === who)?.name ?? 'unknown person';
+  // An employee sees only their own, unassigned ones and those of a colleague they cover, so not "Anyone".
+  const lead = me.role === 'lead';
+  const all = lead ? "everyone's requests" : 'yours and unassigned';
   const go = (patch) => { location.hash = filterLink({ ...filters, ...patch }); };
   // Typing changes these several times, so those steps stay out of the Back button.
   const retype = (patch) => location.replace(filterLink({ ...filters, ...patch }));
   // The same search without the other filters. The caller's request may be a colleague's, or already done.
-  const all = q.trim() ? narrow(items, { ...readFilters(`who=any`), q }, me.id, now) : [];
-  const links = all.length === shown.length ? [] : ['open', 'done']
-    .map((key) => [filterLink({ q, who: 'any', show: key }), all.filter(SHOW[key].test).length, key])
+  const found = q.trim() ? narrow(items, { ...readFilters(`who=any`), q }, me.id, now) : [];
+  const links = found.length === shown.length ? [] : ['open', 'done']
+    .map((key) => [filterLink({ q, who: 'any', show: key }), found.filter(SHOW[key].test).length, key])
     .filter(([href, n]) => n && href !== filterLink(filters)).map(([href, n, key]) => [href, `${n} ${key}`]);
 
   return (
@@ -37,7 +40,7 @@ export function Requests({ filters, items, me, staff, now }) {
         <div className="filters in-card" role="group" aria-label="Filter requests">
           <Bubbles current={show} options={Object.entries(SHOW).map(([key, s]) => ({ key, label: s.label, count: narrowed.filter(s.test).length, href: filterLink({ ...filters, show: key }) }))} />
           <div className="filter-end">
-            <FilterSelect label="Assignee" value={who} off="any" options={[...Object.entries(WHO), ...(me.role === 'lead' ? staff : me.covers).map((s) => [String(s.id), s.name])]} onChange={(v) => go({ who: v })} />
+            <FilterSelect label="Assignee" value={who} off="any" options={[...Object.entries(lead ? WHO : { ...WHO, any: 'All' }), ...(lead ? staff : me.covers).map((s) => [String(s.id), s.name])]} onChange={(v) => go({ who: v })} />
             <FilterSelect label="Priority" value={priority} off="any" options={{ any: 'Any priority', ...LEVEL_LABEL, check: 'Needs a check' }} onChange={(v) => go({ priority: v })} />
             <FilterSelect label="Date received" value={date} off="any" options={DATES} onChange={(v) => go({ date: v })} />
             {date === 'custom' && <span className="dates">
@@ -47,10 +50,10 @@ export function Requests({ filters, items, me, staff, now }) {
             <SearchBox label="Search requests" placeholder="Name, phone, address or #12" hint="Tenant, phone number, address, vendor, request number or words from the message" value={q} count={shown.length} onChange={(v) => retype({ q: v })} />
           </div>
         </div>
-        <Elsewhere where="In everyone's requests, any date" links={links} />
+        <Elsewhere where={`In ${all}, any date`} links={links} />
         {shown.length ? <Table rows={shown} now={now} closed={show === 'done'} query={readQuery(q)} />
           : q.trim() ? <Empty title={links.length ? 'No matches with these filters' : 'No matches'}>{links.length ? 'Follow a link above to see the matches outside them.' : 'Try fewer words, a phone number, an address or a request number such as #12.'}</Empty>
-          : <Empty title="No matches">{who === 'any' ? 'No requests match these filters.' : <a className="link" href={filterLink({ ...filters, who: 'any' })}>Look in everyone's requests</a>}</Empty>}
+          : <Empty title="No matches">{who === 'any' ? 'No requests match these filters.' : <a className="link" href={filterLink({ ...filters, who: 'any' })}>Look in {all}</a>}</Empty>}
       </section>
     </>
   );

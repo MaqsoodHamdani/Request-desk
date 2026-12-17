@@ -2,13 +2,6 @@ import { useState } from 'react';
 import { api } from './api.js';
 import { Field, Logo, Problem } from './ui.jsx';
 
-// The sample accounts, shown so a reviewer can try both roles without asking anyone.
-const DEMO = [
-  ['carmen@desk.test', 'Carmen López', 'Team lead: sees and assigns everything'],
-  ['ana@desk.test', 'Ana Costa', 'Coordinator: sees her own and unassigned work'],
-  ['javier@desk.test', 'Javier Ruiz', 'Coordinator'],
-];
-
 /** Shown while nobody is signed in. The address stays, so after signing in the same page opens. */
 export function Login({ onIn }) {
   const [email, setEmail] = useState('');
@@ -40,18 +33,14 @@ export function Login({ onIn }) {
         </Field>
         {error && <Problem>{error}</Problem>}
         <button type="submit" className="button primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        {/* The sample accounts, so a reviewer can try both roles without asking anyone. */}
         <section className="demo-accounts" aria-labelledby="demo-title">
           <h2 id="demo-title">Demo accounts</h2>
-          <p className="muted small">Every account uses the password <code>demo</code>. Choose one to fill it in.</p>
-          <ul>
-            {DEMO.map(([address, name, role]) => (
-              <li key={address}>
-                <button type="button" className="demo-account" onClick={() => { setEmail(address); setPassword('demo'); setError(null); }}>
-                  <strong>{name}</strong><span className="muted small">{address}. {role}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <dl>
+            <dt>Team lead</dt><dd><code>carmen@desk.test</code></dd>
+            <dt>Employees</dt><dd><code>ana@desk.test</code>, <code>javier@desk.test</code></dd>
+            <dt>Password</dt><dd><code>demo</code></dd>
+          </dl>
         </section>
       </form>
     </main>

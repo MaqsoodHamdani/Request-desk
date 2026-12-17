@@ -58,12 +58,12 @@ h2 { margin: 0; font-size: 15px; font-weight: 700; }
 .login-card h1 { margin: 4px 0 0; font-size: 22px; }
 .login-card > .button { height: 42px; }
 .demo-accounts { border-top: 1px solid var(--line); padding-top: 16px; }
-.demo-accounts h2 { margin: 0 0 4px; font-size: 14px; }
-.demo-accounts p { margin: 0 0 10px; }
-.demo-accounts ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.demo-account { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); text-align: left; }
+.demo-accounts h2 { margin: 0 0 8px; font-size: 14px; }
+.demo-accounts dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
+.demo-accounts dt { color: var(--muted); }
+.demo-accounts dd { margin: 0; }
+.demo-accounts code { user-select: all; }
 .assignee-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; font-size: 13px; font-weight: 600; }
-.demo-account:hover { background: var(--hover); border-color: var(--field); }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 28px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .top-title { margin: 0; font-size: 18px; font-weight: 700; }
