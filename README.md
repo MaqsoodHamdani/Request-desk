@@ -94,8 +94,6 @@ Each outside service sits behind a small interface, described at the top of its 
 
 Properties, tenants and vendors are sample data. All access to them goes through `server/db/repos.js`, which is where a firm's property system would connect.
 
-The limits of this demo, and the trade-offs behind them, are in the [scope document](docs/scope.md#limits-of-the-demo).
-
 ## Code
 
 ```
