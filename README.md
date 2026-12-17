@@ -94,6 +94,10 @@ Each outside service sits behind a small interface, described at the top of its 
 
 Properties, tenants and vendors are sample data. All access to them goes through `server/db/repos.js`, which is where a firm's property system would connect.
 
+## Deploy on Vercel
+
+Import the repository in Vercel and deploy. No settings are needed: `vercel.json` builds the screens and runs the server as one function (`api/index.js`). Vercel keeps the database in a temporary folder, so it goes back to the sample data whenever Vercel starts the app fresh, for example after a quiet spell.
+
 ## Code
 
 ```

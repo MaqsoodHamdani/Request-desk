@@ -146,15 +146,16 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
 
   // ---------- Signing in ----------
   const COOKIE = 'session';
-  const cookie = (value, maxAge) => `${COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+  // Secure behind HTTPS. The host's proxy says so; faking the header only hides the cookie from yourself on plain http.
+  const cookie = (req, value, maxAge) => `${COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''}`;
   const publicStaff = (s) => ({ id: s.id, name: s.name, email: s.email, role: s.role });
-  on('POST', '/api/login', ({ body }) => {
+  on('POST', '/api/login', ({ body, req }) => {
     const { token, staff } = auth.login(body.email, body.password);
-    return { status: 200, body: publicStaff(staff), headers: { 'set-cookie': cookie(token, SESSION_HOURS * 3600) } };
+    return { status: 200, body: publicStaff(staff), headers: { 'set-cookie': cookie(req, token, SESSION_HOURS * 3600) } };
   }, { open: true });
   on('POST', '/api/logout', ({ req }) => {
     auth.logout(tokenOf(req));
-    return { status: 204, body: undefined, headers: { 'set-cookie': cookie('', 0) } };
+    return { status: 204, body: undefined, headers: { 'set-cookie': cookie(req, '', 0) } };
   }, { open: true });
   on('GET', '/api/me', ({ staff }) => publicStaff(staff));
 

@@ -1,5 +1,7 @@
 // Reads and checks environment variables, with safe defaults. No .env is needed.
 import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 
@@ -30,7 +32,8 @@ if (smtpUrl && !reviewerEmail) console.warn('SMTP_URL is set but REVIEWER_EMAIL 
 export const config = {
   port: Number(env.PORT) || 3000,
   host: env.HOST || '127.0.0.1',
-  dbFile: env.DB_FILE || 'data.sqlite',
+  // Vercel can only write to its temporary folder.
+  dbFile: env.DB_FILE || (env.VERCEL ? join(tmpdir(), 'data.sqlite') : 'data.sqlite'),
   llmProvider,
   anthropicApiKey: apiKey,
   mockLlmMode: oneOf('MOCK_LLM_MODE', ['ok', 'slow', 'error', 'junk'], 'ok'),

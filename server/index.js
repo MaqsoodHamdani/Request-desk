@@ -1,20 +1,9 @@
 // npm start: open (and if empty, seed) the database, then serve on one port.
 import { createServer } from 'node:http';
 import { config } from './config.js';
-import { openDb } from './db/connection.js';
-import { seed } from './db/seed.js';
-import { createApp } from './app.js';
-import { createLlm } from './providers/llm/index.js';
-import { createMessaging } from './providers/messaging/index.js';
-import { createMail } from './providers/mail/index.js';
+import { boot } from './boot.js';
 
-const db = openDb(config.dbFile);
-if (!db.prepare('SELECT COUNT(*) AS n FROM staff').get().n) {
-  await seed(db);
-  console.log(`Created and seeded ${config.dbFile}`);
-}
-
-const handle = createApp({ db, config, llm: createLlm(config), messaging: createMessaging(), mail: createMail(config) });
+const handle = await boot();
 handle.tick();
 setInterval(handle.tick, 30_000);
 

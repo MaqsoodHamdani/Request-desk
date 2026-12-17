@@ -32,6 +32,12 @@ describe('signing in', () => {
     assert.deepEqual({ name: me.body.name, role: me.body.role, email: me.body.email }, { name: 'Ana Costa', role: 'coordinator', email: 'ana@desk.test' });
   });
 
+  test('behind HTTPS (a host such as Vercel) the cookie is also Secure, when signing in and out', async () => {
+    const over = (path, body) => fetch(app.base + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-proto': 'https' }, body: JSON.stringify(body) });
+    assert.match((await over('/api/login', { email: 'ana@desk.test', password: 'demo' })).headers.get('set-cookie'), /; Secure$/);
+    assert.match((await over('/api/logout', {})).headers.get('set-cookie'), /; Secure$/);
+  });
+
   test('only a hash of the token is stored', async () => {
     const b = browser(app.base);
     await b.call('POST', '/api/login', { email: 'javier@desk.test', password: 'demo' });
