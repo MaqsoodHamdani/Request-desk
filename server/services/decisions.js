@@ -10,7 +10,6 @@ import { CONFIDENCE_LIMIT, LEVELS } from '../domain/weights.js';
 import { askAi } from './ai.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
 
-const DAY = 24 * 3600_000;
 const person = (id, name) => (id ? { id, name } : null);
 const isLead = (staff) => staff.role === 'lead';
 /** The owner answered, and `answeredBy` only wrote it down. */
@@ -25,7 +24,7 @@ function inCommon(a, b) {
   return { count: same.length, text: same.join(', ').replace(/^s/, 'S') };
 }
 
-export function makeDecisions({ db, repos, clock, properties, away, llm, llmTimeoutMs = 5000 }) {
+export function makeDecisions({ db, repos, clock, properties, away, modes, llm, llmTimeoutMs = 5000 }) {
   const toRule = (r) => ({
     id: r.id, type: r.type, body: r.body, propertyId: r.propertyId, category: r.category, overCents: r.overCents, upToCents: r.upToCents, action: r.action,
     text: ruleText(r, { propertyRef: r.propertyRef, categoryLabel: CATEGORIES[r.category]?.label }),
@@ -122,7 +121,7 @@ export function makeDecisions({ db, repos, clock, properties, away, llm, llmTime
   function list(staff) {
     const now = clock.now();
     const theirs = (d) => isLead(staff) || d.askedBy === staff.id || d.answeredBy === staff.id || (d.status === 'waiting' && isFor(d, staff));
-    const back = (days) => new Date(now - days * DAY).toISOString();
+    const span = modes.compare();
     const numbers = (from, to) => {
       const n = { rule: 0, owner: 0, lead: 0, ...Object.fromEntries(repos.decisions.countBy(from, to).map((r) => [r.answeredAs, r.n])) };
       return { ...n, total: n.rule + n.owner + n.lead };
@@ -132,7 +131,8 @@ export function makeDecisions({ db, repos, clock, properties, away, llm, llmTime
         || LEVELS.indexOf(a.request.level) - LEVELS.indexOf(b.request.level) || a.askedAt.localeCompare(b.askedAt)),
       // ponytail: sends every decided one, like Requests does. Page them once there are thousands.
       decided: repos.decisions.decided().filter(theirs).map(view),
-      numbers: { now: numbers(back(30), now.toISOString()), before: numbers(back(60), back(30)) },
+      numbers: { now: numbers(span.now.from, span.now.to), before: numbers(span.before.from, span.before.to) },
+      periods: { now: span.now.label, before: span.before.label },
     };
   }
 

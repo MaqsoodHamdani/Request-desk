@@ -34,6 +34,9 @@ const isWeekend = (wall) => [0, 6].includes(new Date(wall).getUTCDay());
 const settings = (mode) => MODES[mode] ?? MODES.standard;
 
 /** The date ('YYYY-MM-DD') in the property's timezone at an instant. */
+/** The instant a day ('YYYY-MM-DD') starts in the property's timezone. */
+export const dayStart = (day, country) => new Date(fromWall(Date.parse(`${day}T00:00:00Z`), zoneFor(country))).toISOString();
+
 export const localDate = (at, country) => new Date(toWall(new Date(at).getTime(), zoneFor(country))).toISOString().slice(0, 10);
 
 /**

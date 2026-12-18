@@ -141,3 +141,39 @@ describe('operating modes: through the app', () => {
     assert.deepEqual((await app.call('GET', '/api/status')).body.mode, { mode: 'peak', label: 'Peak', until: '2026-12-31' });
   });
 });
+
+describe('operating modes: the team lead\'s share compares like with like', () => {
+  // NOW is 15 Dec 2026, 10:00 UTC, which is 10:00 in Lisbon.
+  let app;
+  beforeEach(async () => { app = await startApp(); });
+  afterEach(() => app.close());
+
+  const pastPeriod = (mode, startsOn, endsOn) => app.db.prepare('INSERT INTO mode_periods (mode, starts_on, ends_on, created_at) VALUES (?, ?, ?, ?)').run(mode, startsOn, endsOn, '2026-01-01T00:00:00Z');
+  const counted = (from, to) => app.db.prepare('SELECT COUNT(*) AS n FROM decisions WHERE answered_as IS NOT NULL AND answered_at > ? AND answered_at <= ?').get(from, to).n;
+  const decisions = async () => (await app.call('GET', '/api/decisions', { staff: CARMEN })).body;
+
+  test('on the standard settings: the last 30 days against the 30 days before', async () => {
+    const d = await decisions();
+    assert.deepEqual(d.periods, { now: 'Last 30 days', before: 'the 30 days before' });
+  });
+
+  test('in Peak: since Peak started, against the last Peak', async () => {
+    pastPeriod('peak', '2026-10-01', '2026-12-05');
+    await app.call('POST', '/api/modes/periods', { body: { mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
+    const d = await decisions();
+    assert.deepEqual(d.periods, { now: 'Since Peak started on 15 Dec 2026', before: 'the last Peak, 1 Oct 2026 to 5 Dec 2026' });
+    // Lisbon is UTC+1 on 1 Oct and UTC+0 in December.
+    const before = counted('2026-09-30T23:00:00.000Z', '2026-12-06T00:00:00.000Z');
+    assert.ok(before > 0);
+    assert.equal(d.numbers.before.total, before);
+    assert.equal(d.numbers.now.total, counted('2026-12-15T00:00:00.000Z', '2026-12-15T10:00:00.000Z'));
+  });
+
+  test('in Peak with no earlier Peak: against the 30 days before it started', async () => {
+    pastPeriod('quiet', '2026-10-01', '2026-12-05'); // a different mode does not count
+    await app.call('POST', '/api/modes/periods', { body: { mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
+    const d = await decisions();
+    assert.equal(d.periods.before, 'the 30 days before Peak started');
+    assert.equal(d.numbers.before.total, counted('2026-11-15T00:00:00.000Z', '2026-12-15T00:00:00.000Z'));
+  });
+});

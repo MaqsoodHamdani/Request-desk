@@ -27,7 +27,7 @@ export function Decisions({ filters, me, now, act, ai }) {
   return (
     <>
       <div><h1>Decisions</h1><p className="lead">Questions that someone else has to answer. Rules settle the common ones, so only the rest wait here.</p></div>
-      <Numbers {...data.numbers} />
+      <Numbers {...data.numbers} periods={data.periods} />
       <div className="filters" role="group" aria-label="Filter decisions">
         <Bubbles current={show} options={Object.entries(DECISION_SHOW).map(([key, label]) => ({ key, label, count: count(key), href: decisionLink({ show: key, q }) }))} />
         <div className="filter-end">
@@ -49,15 +49,15 @@ export function Decisions({ filters, me, now, act, ai }) {
   );
 }
 
-/** Is the leader still the bottleneck? Their share now, and in the 30 days before. */
-function Numbers({ now, before }) {
+/** Is the leader still the bottleneck? Their share now, against the same kind of time before: a season against the last one like it. */
+function Numbers({ now, before, periods }) {
   const share = (n) => Math.round((n.lead / n.total) * 100);
-  if (!now.total) return <section className="card strip"><p>No decisions in the last 30 days.</p></section>;
+  if (!now.total) return <section className="card strip"><p>No decisions yet. {periods.now}.</p></section>;
   const change = before.total ? share(now) - share(before) : 0;
   return (
-    <section className="card strip" aria-label="The last 30 days">
-      <p><strong className="n share">{share(now)}%</strong> answered by the team lead{change !== 0 && <span className="muted">, {change < 0 ? 'down' : 'up'} from {share(before)}% in the 30 days before</span>}</p>
-      <p className="muted small n">Last 30 days: {now.total} {now.total === 1 ? 'decision' : 'decisions'}. {now.rule} by rules and AI, {now.owner} by owners, {now.lead} by the team lead.</p>
+    <section className="card strip" aria-label={periods.now}>
+      <p><strong className="n share">{share(now)}%</strong> answered by the team lead{change !== 0 && <span className="muted">, {change < 0 ? 'down' : 'up'} from {share(before)}% in {periods.before}</span>}</p>
+      <p className="muted small n">{periods.now}: {now.total} {now.total === 1 ? 'decision' : 'decisions'}. {now.rule} by rules and AI, {now.owner} by owners, {now.lead} by the team lead.</p>
     </section>
   );
 }

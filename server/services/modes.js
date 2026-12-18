@@ -1,13 +1,14 @@
 // Operating modes: the team lead plans Peak and Quiet periods ahead, and sees what each switch changes.
 // A request keeps the mode it arrived in (see intake), so nothing here moves an open request.
 import { MODES } from '../domain/weights.js';
-import { localDate } from '../domain/targets.js';
+import { dayStart, localDate } from '../domain/targets.js';
 import { badRequest, forbidden, notFound } from './errors.js';
 
 const DAY = 86400_000;
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const shown = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 /** The settings a person reads, in the order they read them. Emergency and Urgent never change, so they are not listed. */
 function describe(name) {
@@ -79,5 +80,31 @@ export function makeModes({ repos, clock }) {
     return { removed: id };
   }
 
-  return { current, overview, addPeriod, removePeriod };
+  /**
+   * Which stretches of time to compare, so a season is measured against the same season.
+   * In a planned mode: since it started (30 days at most), against the last period of the same mode,
+   * or the 30 days before it started when there was none. Otherwise the last 30 days against the 30 before.
+   * @returns {{now: {from: string, to: string, label: string}, before: {from: string, to: string, label: string}}}
+   */
+  function compare() {
+    const nowIso = clock.now().toISOString();
+    const back = (iso, days) => new Date(Date.parse(iso) - days * DAY).toISOString();
+    const periods = repos.modePeriods.list();
+    const period = periodOn(periods, today());
+    if (!period) {
+      return { now: { from: back(nowIso, 30), to: nowIso, label: 'Last 30 days' }, before: { from: back(nowIso, 60), to: back(nowIso, 30), label: 'the 30 days before' } };
+    }
+    const { label } = MODES[period.mode];
+    const started = dayStart(period.startsOn, 'PT');
+    const now = started > back(nowIso, 30)
+      ? { from: started, to: nowIso, label: `Since ${label} started on ${shown(period.startsOn)}` }
+      : { from: back(nowIso, 30), to: nowIso, label: `Last 30 days of ${label}` };
+    const last = periods.filter((p) => p.mode === period.mode && p.endsOn < period.startsOn).at(-1);
+    const before = last
+      ? { from: dayStart(last.startsOn, 'PT'), to: dayStart(addDays(last.endsOn, 1), 'PT'), label: `the last ${label}, ${shown(last.startsOn)} to ${shown(last.endsOn)}` }
+      : { from: back(started, 30), to: started, label: `the 30 days before ${label} started` };
+    return { now, before };
+  }
+
+  return { current, overview, addPeriod, removePeriod, compare };
 }

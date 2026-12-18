@@ -123,9 +123,9 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const properties = makeProperties({ db, repos, clock, access });
   const notes = makeNotes({ repos, clock });
   const handover = makeHandover({ db, repos, clock });
-  const modes = makeModes({ repos, clock });
   const vendors = makeVendors({ repos });
-  const decisions = makeDecisions({ db, repos, clock, properties, away, llm, llmTimeoutMs: config.llmTimeoutMs });
+  const modes = makeModes({ repos, clock });
+  const decisions = makeDecisions({ db, repos, clock, properties, away, modes, llm, llmTimeoutMs: config.llmTimeoutMs });
   const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access });
   const auth = makeAuth({ repos, password: config.loginPassword ?? 'demo' });
 
