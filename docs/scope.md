@@ -47,7 +47,7 @@ The three feed each other. Closing a request writes knowledge, and that knowledg
 
 ## 2. The problem we did not build: activity without progress (problem 3)
 
-**Why not.** It doesn't meet the request page. It is about work that isn't requests, and needs a second kind of work and a weekly rhythm we couldn't show in ten minutes. The design below is not built or tested.
+**Why not.** Time. We chose depth on three connected problems over a thin pass on four, and problem 3 sits furthest from the request page they share. It builds on what already exists: the activity log, absences and decisions supply most of its inputs. What it adds is a second kind of work beside requests and a weekly rhythm, and its thresholds need a few weeks of a firm's real data to tune. The design below is ready to build, but not built or tested.
 
 **Goal.** Forward-looking work gets an owner and protected time. Each week, the leader can see what moved the firm forward, without timesheets.
 
@@ -106,7 +106,7 @@ No new outside services are needed.
 - **Each person sees only work they can act on.** Employees see their own requests, unassigned ones, and a colleague's while covering. The exception is the property page, which shows colleagues' work there read only, because that is the knowledge problem 2 must share.
 - **Setup in under 5 minutes.** Node's own HTTP server, SQLite and `fetch` instead of Express and an AI SDK. Besides those: React, Vite and nodemailer.
 
-### Decisions we changed along the way
+### Decisions we reversed
 
 | First position | Final | Why |
 |---|---|---|
@@ -114,33 +114,27 @@ No new outside services are needed.
 | AI also returns a summary and a reason | Priority, category and confidence only | Accuracy didn't change over 144 messages, and it uses fewer tokens |
 | Unsure requests wait for a person | Ranked at once at the higher priority, and flagged | Holding a message back is the failure problem 4 describes |
 | No AI in decisions | AI picks among the team lead's plain-word rules | Rules by type and amount can't express "white paint only". On 30 new questions AI picked right 29 times, and after hardening 0 of 16 attempts to trick it worked. |
-| The main person answers some decisions | Only the team lead; staff record the owner's answer | Routing a question from a main person to their own backup was confusing, and the brief names the leader |
-| No absence feature | A colleague covers until the first day back | The brief names absence and leave, not only resignation |
-| No sign-in; anyone acts as anyone | Sign-in, with each person seeing their own share | Showing each employee only their share needs to know who they are |
-
 The test messages were written for testing, not taken from real tenants, so accuracy on real messages may be lower.
 
 ### What we cut
 
-- **Real WhatsApp and email, and sending to tenants.** These need accounts and approval, and add no product behaviour. The interfaces are ready for them.
-- **Word matching in place of AI for plain-word rules.** In our test it approved "paint the walls black instead of white" under a white-paint rule. Sending the question to the team lead is safer than a wrong approval.
-- **Tenant and vendor portals.** Tenants prefer to send a message, and each portal is a product of its own.
-- **Invoices and payments.** Only invoicing exceptions are kept, as knowledge.
-- **AI in knowledge**, such as generated notes or a chat assistant.
-- **Learning from past decisions.** Each decision keeps the facts, the answer and the reason, so this can come later. The first step would be AI suggesting an answer from similar past decisions, with the team lead confirming. We would show the model past examples rather than fine-tune it: a firm has too few unusual decisions to train on.
-- **Per-person passwords, password reset, single sign-on.**
-- **Public holidays** (working days skip weekends only), and **planning an absence ahead**.
+- **Merging duplicates automatically.** The app flags a likely duplicate, and a person merges it. A wrong merge would hide a tenant's second problem, which costs more than a minute of a person's time.
+- **Tenant and vendor portals.** Tenants already message the firm by WhatsApp and email, and each portal is a product of its own.
+- **Invoices and payments.** That is the accounting system's job. Only invoicing exceptions are kept, as knowledge.
+- **AI in knowledge**, such as generated notes or a chat assistant. Knowledge is only useful if it is right. Notes come from the person who did the work; a generated note can sound right and be wrong.
+- **Word matching as a fallback for plain-word rules.** In our test it approved "paint the walls black instead of white" under a white-paint rule. Sending the question to the team lead is slower, but safe.
+- **Learning from past decisions.** Each decision already keeps its facts, answer and reason, so the data is building up. Suggesting answers from it is worth doing once there is enough history to trust.
 
 ### What we would change next
 
-1. If the only team lead is suddenly ill, nobody else can mark them away, so decisions stall. Let a second person set a cover.
-2. Work can be handed to someone who is away, with no warning. Warn, or send it to their cover.
-3. A request linked by hand to an away person's property stays unassigned. Send it to the cover.
-4. Public holidays count as working days, so Normal and Low limits run out early. This needs a calendar per country and region.
-5. Tenants can't move out or move to another home. This needs a tenant page.
-6. Emergency spending waits as long as nobody answers. Name a second approver for small amounts.
-7. One job split over two requests can stay under a spending limit twice.
-8. Plain-word rules that are vague or contradict each other aren't flagged when written.
+In order of impact:
+
+1. **Calibrate the AI on the firm's own policy.** Today's priorities, danger words and decision rules are our assumptions, not the firm's. We would start with a working session with the team lead to collect the real rules: what counts as urgent, who approves what, and each owner's exceptions. Then we rewrite the rules and prompts, add examples from the firm's past requests and decisions, and score the result on a labelled set of their messages before switching it on. Fine-tuning comes in only if prompting stops improving and there is enough labelled data.
+2. **Remove single points of failure in approvals.** A sick team lead stalls every decision, and emergency spending waits on one person. Let a second person set a cover, and name a second approver for small emergency amounts.
+3. **Complete cover routing.** Work handed to someone who is away, or a request linked by hand to their property, should go to their cover, not sit with them or stay unassigned.
+4. **Harden the rules.** Check spending limits across linked requests, so one job split in two can't pass under a limit twice. Flag plain-word rules that are vague or contradict each other when they are written.
+5. **Regional calendars.** Public holidays count as working days, so Normal and Low targets run out early. This needs a calendar per country and region.
+6. **Tenant lifecycle.** Moving in, moving out and moving between homes need a tenant page.
 
 ## 4. What deploying this for a firm would take
 
