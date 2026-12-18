@@ -1,7 +1,7 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { dueAt, finishDueAt, limits, modeAt } from '../server/domain/targets.js';
-import { startApp, ANA, CARMEN } from './helpers.js';
+import { startApp, ANA, JAVIER, CARMEN } from './helpers.js';
 
 const PEAK = [{ mode: 'peak', startsOn: '2027-06-01', endsOn: '2027-08-31' }];
 
@@ -175,5 +175,136 @@ describe('operating modes: the team lead\'s share compares like with like', () =
     const d = await decisions();
     assert.equal(d.periods.before, 'the 30 days before Peak started');
     assert.equal(d.numbers.before.total, counted('2026-11-15T00:00:00.000Z', '2026-12-15T00:00:00.000Z'));
+  });
+});
+
+describe('operating modes: seasonal staff', () => {
+  // Rui Santos (4) is a seasonal coordinator in the sample data. NOW is Tuesday 15 Dec 2026.
+  const RUI = 4;
+  let app;
+  beforeEach(async () => { app = await startApp(); });
+  afterEach(() => app.close());
+
+  const lastDay = (who, endsOn, staff = CARMEN) => app.call('PATCH', `/api/staff/${who}`, { body: { endsOn }, staff });
+  const handOver = (fromId, toId, what = { properties: true }) => app.call('POST', '/api/handover', { body: { fromId, toId, ...what }, staff: CARMEN });
+  const skipDays = async (n) => { for (let i = 0; i < n; i++) await app.call('POST', '/api/demo/skip', { body: { hours: 24 }, staff: CARMEN }); };
+  const people = () => app.db.prepare('SELECT id, ref, main_staff_id AS main, backup_staff_id AS backup FROM properties ORDER BY id').all();
+  const peopleOf = (who) => people().filter((p) => p.main === who || p.backup === who);
+  const changesAt = (ids) => app.db.prepare(`SELECT COUNT(*) AS n FROM activity WHERE type = 'people_changed' AND property_id IN (${ids.join(',')})`).get().n;
+
+  test('properties handed to a seasonal person go back the day after their last day', async () => {
+    assert.equal((await lastDay(RUI, '2026-12-16')).status, 200);
+    const javiers = peopleOf(JAVIER);
+    assert.equal((await handOver(JAVIER, RUI)).status, 200);
+    assert.equal(peopleOf(JAVIER).length, 0);
+
+    await skipDays(1); // 16 Dec: Rui's last day, still his
+    assert.equal(peopleOf(RUI).length, javiers.length);
+    await skipDays(1); // 17 Dec: back with Javier, in the same places
+    assert.deepEqual(peopleOf(JAVIER), javiers);
+    assert.equal(peopleOf(RUI).length, 0);
+  });
+
+  test('running the return again changes nothing more', async () => {
+    await lastDay(RUI, '2026-12-15');
+    const ids = peopleOf(JAVIER).map((p) => p.id);
+    await handOver(JAVIER, RUI);
+    await skipDays(1);
+    const after = changesAt(ids);
+    await skipDays(1);
+    await app.call('POST', '/api/demo/skip', { body: { hours: 1 }, staff: CARMEN });
+    assert.equal(changesAt(ids), after);
+  });
+
+  test('a property moved by hand in the meantime is left alone', async () => {
+    await lastDay(RUI, '2026-12-15');
+    const [p] = peopleOf(JAVIER).filter((x) => x.main === JAVIER);
+    await handOver(JAVIER, RUI);
+    assert.equal((await app.call('PATCH', `/api/properties/${p.id}`, { body: { mainStaffId: ANA }, staff: CARMEN })).status, 200);
+    await skipDays(1);
+    assert.equal(people().find((x) => x.id === p.id).main, ANA);
+  });
+
+  test('when the person it returns to has left too, the property goes to the team lead and says so', async () => {
+    await lastDay(JAVIER, '2026-12-15');
+    await lastDay(RUI, '2026-12-16');
+    const mains = peopleOf(JAVIER).filter((x) => x.main === JAVIER).map((x) => x.id);
+    await handOver(JAVIER, RUI);
+    await skipDays(2);
+    for (const id of mains) assert.equal(people().find((x) => x.id === id).main, CARMEN);
+    assert.equal(peopleOf(RUI).length + peopleOf(JAVIER).length, 0);
+    const why = app.db.prepare("SELECT reason FROM activity WHERE type = 'people_changed' AND property_id = ? ORDER BY id DESC LIMIT 1").get(mains[0]).reason;
+    assert.match(why, /team lead/);
+  });
+
+  test('open requests go back with the properties', async () => {
+    await lastDay(RUI, '2026-12-15');
+    const open = app.db.prepare("SELECT id FROM requests WHERE assignee_id = ? AND status <> 'closed'").all(JAVIER).map((r) => r.id);
+    assert.ok(open.length);
+    await handOver(JAVIER, RUI, { properties: true, requests: true });
+    await skipDays(1);
+    for (const id of open) assert.equal((await app.detail(id)).assignee?.id, JAVIER);
+  });
+
+  test('a seasonal person cannot sign in after their last day', async () => {
+    await lastDay(RUI, '2026-12-15');
+    const login = () => fetch(`${app.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'rui@desk.test', password: 'demo' }) });
+    const res = await login();
+    assert.equal(res.status, 200);
+    const cookie = res.headers.get('set-cookie').split(';')[0];
+    await skipDays(1);
+    assert.equal((await login()).status, 401);
+    assert.equal((await fetch(`${app.base}/api/me`, { headers: { cookie } })).status, 401);
+  });
+
+  test('only the team lead sets a last day, not for a team lead and not in the past', async () => {
+    assert.equal((await lastDay(RUI, '2026-12-20', ANA)).status, 403);
+    assert.equal((await lastDay(CARMEN, '2026-12-20')).status, 400);
+    assert.equal((await lastDay(RUI, '2026-12-14')).status, 400);
+    assert.equal((await lastDay(RUI, null)).status, 200); // stays on
+  });
+
+  test('the Modes page lists who leaves and where each property goes back', async () => {
+    await lastDay(RUI, '2026-12-20');
+    await handOver(JAVIER, RUI);
+    const { staffEnding } = (await app.call('GET', '/api/modes')).body;
+    const rui = staffEnding.find((s) => s.name === 'Rui Santos');
+    assert.equal(rui.endsOn, '2026-12-20');
+    assert.equal(rui.returns.length, peopleOf(RUI).length);
+    assert.ok(rui.returns.every((r) => r.to === 'Javier Ruiz'));
+  });
+});
+
+describe('operating modes: rules by mode', () => {
+  let app;
+  beforeEach(async () => { app = await startApp(); });
+  afterEach(() => app.close());
+
+  const ask = async () => {
+    const r = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-007') }, staff: CARMEN })).body;
+    return (await app.call('POST', `/api/requests/${r.id}/decisions`, { body: { type: 'spending', question: 'Replace the fan', costCents: 70000 }, staff: CARMEN })).body;
+  };
+
+  test('a rule limited to Peak applies only while Peak is in force', async () => {
+    const rule = await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve', mode: 'peak' }, staff: CARMEN });
+    assert.equal(rule.status, 201);
+    assert.match(rule.body.text, /Peak only/);
+    assert.equal((await ask()).status, 'waiting');
+    await app.call('POST', '/api/modes/periods', { body: { mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
+    assert.equal((await ask()).status, 'approved');
+  });
+
+  test('a rule for one mode does not replace the same rule for every mode', async () => {
+    const always = (await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve' }, staff: CARMEN })).body;
+    const quiet = (await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve', mode: 'quiet' }, staff: CARMEN })).body;
+    const live = (await app.call('GET', '/api/rules')).body.rules.map((r) => r.id);
+    assert.ok(live.includes(always.id) && live.includes(quiet.id));
+  });
+
+  test('each switch lists the rules it turns on and off', async () => {
+    const { body: rule } = await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve', mode: 'quiet' }, staff: CARMEN });
+    const [toQuiet, back] = (await app.call('GET', '/api/modes')).body.switches;
+    assert.deepEqual(toQuiet.rulesOn, [rule.text]);
+    assert.deepEqual(back.rulesOff, [rule.text]);
   });
 });

@@ -16,7 +16,7 @@ const person = (id, name) => (id ? { id, name } : null);
 export const people = (p) => ({ main: person(p.mainStaffId, p.mainName), backup: person(p.backupStaffId, p.backupName) });
 const groupBy = (rows, key) => Map.groupBy(rows, (r) => r[key]);
 
-export function makeProperties({ db, repos, clock, access }) {
+export function makeProperties({ db, repos, clock, access, seasons }) {
   function mustGet(id) {
     const p = repos.properties.get(id);
     if (!p) throw notFound('That property does not exist');
@@ -157,6 +157,7 @@ export function makeProperties({ db, repos, clock, access }) {
       if (!(key in patch) || patch[key] === p[key]) continue;
       const to = patch[key] === null ? null : repos.staff.get(patch[key]);
       if (patch[key] !== null && !to) throw badRequest('That staff member does not exist', key);
+      if (to && !seasons.active(to)) throw badRequest(`${to.name}'s last day has passed`, key);
       if (!mayMove(actor, p[key])) throw forbidden(`Only ${p[nameKey]} or a team lead can change this`);
       changes[key] = patch[key];
       entries.push({ type: 'people_changed', fromValue: p[nameKey], toValue: to?.name ?? null, reason: label });
@@ -173,6 +174,9 @@ export function makeProperties({ db, repos, clock, access }) {
     tx(db, () => {
       repos.properties.update(id, changes);
       for (const e of entries) record(id, actor, e);
+      for (const [key, role] of [['mainStaffId', 'main'], ['backupStaffId', 'backup']]) {
+        if (changes[key]) seasons.lend({ propertyId: id, role }, p[key], changes[key]);
+      }
     });
     return get(id, actor);
   }

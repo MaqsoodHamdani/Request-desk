@@ -2,11 +2,13 @@
 // A request keeps the mode it arrived in (see intake), so nothing here moves an open request.
 import { MODES } from '../domain/weights.js';
 import { dayStart, localDate } from '../domain/targets.js';
+import { ruleText } from '../domain/decisions.js';
+import { CATEGORIES } from '../domain/categories.js';
 import { badRequest, forbidden, notFound } from './errors.js';
 
 const DAY = 86400_000;
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
-const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v;
+export const isDay = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && addDays(v, 0) === v;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const shown = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -23,7 +25,7 @@ function describe(name) {
   ].map(([setting, value]) => ({ setting, value }));
 }
 
-export function makeModes({ repos, clock }) {
+export function makeModes({ repos, clock, seasons }) {
   // ponytail: the header and the switch list use the Lisbon date. Requests use their own property's timezone.
   const today = () => localDate(clock.now(), 'PT');
   const periodOn = (periods, day) => periods.find((p) => p.startsOn <= day && day <= p.endsOn) ?? null;
@@ -39,6 +41,9 @@ export function makeModes({ repos, clock }) {
   function overview() {
     const periods = repos.modePeriods.list();
     const now = today();
+    const rules = repos.rules.live().filter((r) => r.mode);
+    const textOf = (r) => ruleText(r, { propertyRef: r.propertyRef, categoryLabel: CATEGORIES[r.category]?.label });
+    const rulesFor = (mode) => rules.filter((r) => r.mode === mode).map(textOf);
     const days = [...new Set(periods.flatMap((p) => [p.startsOn, addDays(p.endsOn, 1)]))].filter((d) => d > now).sort();
     const switches = days.flatMap((on) => {
       const from = modeOn(periods, addDays(on, -1)), to = modeOn(periods, on);
@@ -46,7 +51,7 @@ export function makeModes({ repos, clock }) {
       const before = describe(from), after = describe(to);
       const changes = after.filter((a, i) => a.value !== before[i].value)
         .map((a, i) => ({ setting: a.setting, before: before.find((b) => b.setting === a.setting).value, after: a.value }));
-      return [{ on, from, fromLabel: MODES[from].label, to, toLabel: MODES[to].label, changes }];
+      return [{ on, from, fromLabel: MODES[from].label, to, toLabel: MODES[to].label, changes, rulesOn: rulesFor(to), rulesOff: rulesFor(from) }];
     });
     return {
       current: current(),
@@ -56,6 +61,7 @@ export function makeModes({ repos, clock }) {
         createdBy: p.createdByName, current: p.startsOn <= now && now <= p.endsOn,
       })),
       switches,
+      staffEnding: seasons.ending(),
     };
   }
 

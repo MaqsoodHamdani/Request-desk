@@ -4,7 +4,7 @@
 import { tx } from '../db/connection.js';
 import { CATEGORIES } from '../domain/categories.js';
 import { ACTIONS, TYPES, answerers, euros, forAi, replacedBy, ruleProblem, ruleText, settle } from '../domain/decisions.js';
-import { isPast, limits } from '../domain/targets.js';
+import { isPast, limits, modeAt } from '../domain/targets.js';
 import { withoutPersonalData } from '../domain/text.js';
 import { CONFIDENCE_LIMIT, LEVELS } from '../domain/weights.js';
 import { askAi } from './ai.js';
@@ -25,8 +25,13 @@ function inCommon(a, b) {
 }
 
 export function makeDecisions({ db, repos, clock, properties, away, modes, llm, llmTimeoutMs = 5000 }) {
+  /** Rules in force now at this request's property: a rule for one operating mode counts only while it is in force there. */
+  const liveFor = (r) => {
+    const mode = modeAt(repos.modePeriods.list(), clock.now(), r.propertyCountry);
+    return repos.rules.live().filter((x) => !x.mode || x.mode === mode);
+  };
   const toRule = (r) => ({
-    id: r.id, type: r.type, body: r.body, propertyId: r.propertyId, category: r.category, overCents: r.overCents, upToCents: r.upToCents, action: r.action,
+    id: r.id, type: r.type, body: r.body, propertyId: r.propertyId, category: r.category, overCents: r.overCents, upToCents: r.upToCents, action: r.action, mode: r.mode,
     text: ruleText(r, { propertyRef: r.propertyRef, categoryLabel: CATEGORIES[r.category]?.label }),
     addedBy: person(r.createdBy, r.creatorName), addedAt: r.createdAt, handled: r.handled,
     ...(r.removedAt && { removedBy: person(r.removedBy, r.removerName), removedAt: r.removedAt }),
@@ -169,7 +174,7 @@ export function makeDecisions({ db, repos, clock, properties, away, modes, llm, 
 
   /** Which rule in plain words fits, if any. Null without such rules, or when AI is off, slow or wrong: then only the exact rules count. */
   async function readRules({ r, c }, question) {
-    const rules = forAi(repos.rules.live(), c);
+    const rules = forAi(liveFor(r), c);
     if (!rules.length) return null;
     const clean = (text) => withoutPersonalData(text, r.tenantName);
     const out = await askAi(() => llm.chooseRule({
@@ -186,7 +191,7 @@ export function makeDecisions({ db, repos, clock, properties, away, modes, llm, 
     const ai = await readRules(mayAsk(requestId, input), question);
     // Look again: the request or the rules may have changed while AI was answering.
     const { r, c, approvedCents, declined } = mayAsk(requestId, input);
-    const live = repos.rules.live();
+    const live = liveFor(r);
     const chosen = ai && forAi(live, c).find((x) => x.id === ai.ruleId);
     const sure = chosen && ai.confidence >= CONFIDENCE_LIMIT;
     // Not sure whether a rule applies: the team lead decides, even if an exact rule would have said yes.

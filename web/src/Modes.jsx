@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react';
 import { Refresh, api, useData } from './api.js';
-import { date } from './format.js';
+import { date, plural } from './format.js';
 import { RequestsSkeleton } from './skeletons.jsx';
 import { Dialog, Empty, Field, Icon, NotLoaded, Problem, askFirst } from './ui.jsx';
 
@@ -12,7 +12,7 @@ export function Modes({ me, act }) {
   const [planning, setPlanning] = useState(false);
   if (!data) return error ? <NotLoaded error={error} /> : <RequestsSkeleton what="modes" />;
   const lead = me.role === 'lead';
-  const { current, switches, periods, modes } = data;
+  const { current, switches, periods, modes, staffEnding } = data;
 
   async function remove(p) {
     const yes = await askFirst({ title: `Remove ${p.label}, ${day(p.startsOn)} to ${day(p.endsOn)}?`, text: 'Requests that arrived during it keep its time limits. New requests use whatever mode is in force.', button: 'Remove period' });
@@ -43,6 +43,8 @@ export function Modes({ me, act }) {
               <thead><tr><th scope="col">What changes for new requests</th><th scope="col">{s.fromLabel}</th><th scope="col">{s.toLabel}</th></tr></thead>
               <tbody>{s.changes.map((c) => <tr key={c.setting}><th scope="row">{c.setting}</th><td className="n">{c.before}</td><td className="n strong">{c.after}</td></tr>)}</tbody>
             </table>
+            {s.rulesOn.length > 0 && <p className="small">Rules that start to apply: {s.rulesOn.join('; ')}</p>}
+            {s.rulesOff.length > 0 && <p className="small">Rules that stop: {s.rulesOff.join('; ')}</p>}
           </div>
         )) : <Empty title="No switches planned">The firm stays on {current.label} until a period is planned.</Empty>}
       </section>
@@ -66,6 +68,8 @@ export function Modes({ me, act }) {
           </div>
         ) : <Empty title="No periods">Every day runs on the standard settings.</Empty>}
       </section>
+
+      <Seasonal ending={staffEnding} lead={lead} act={act} />
 
       <section className="card flush" aria-labelledby="settings-title">
         <div className="card-head"><h2 id="settings-title">Settings by mode</h2><span className="muted small">Starting values, to tune with the firm</span></div>
@@ -110,5 +114,48 @@ function PlanPeriod({ onClose }) {
       </div>
       {error && !['mode', 'startsOn', 'endsOn'].includes(error.field) && <Problem>{error.message}</Problem>}
     </Dialog>
+  );
+}
+
+/** Seasonal staff: their last day, and where what they were given goes back the day after. */
+function Seasonal({ ending, lead, act }) {
+  const { data: staff } = useData('/staff');
+  const [form, setForm] = useState({ id: '', endsOn: '' });
+  const choices = (staff ?? []).filter((s) => s.role !== 'lead');
+  async function save() {
+    const who = choices.find((s) => s.id === Number(form.id));
+    if (await act('PATCH', `/staff/${form.id}`, { endsOn: form.endsOn }, `${who.name}'s last day is set`)) setForm({ id: '', endsOn: '' });
+  }
+  const remove = (s) => act('PATCH', `/staff/${s.id}`, { endsOn: null }, `${s.name} stays on`);
+  return (
+    <section className="card" aria-labelledby="seasonal-title">
+      <h2 id="seasonal-title">Seasonal staff</h2>
+      <p className="muted small">Work handed to a seasonal person goes back to whoever had it the day after their last day. After that day they can no longer sign in.</p>
+      {ending.length ? ending.map((s) => (
+        <div className="mode-switch" key={s.id}>
+          <h3>{s.name}, last day {day(s.endsOn)}{lead && <button type="button" className="button small-button" onClick={() => remove(s)}>Stays on</button>}</h3>
+          {s.returns.length || s.requests ? (
+            <ul className="small">
+              {[...Map.groupBy(s.returns, (r) => r.to)].map(([to, rs]) => (
+                <li key={to}>
+                  <details>
+                    <summary>Back to {to}: {plural(rs.length, 'property', 'properties')} ({['Main person', 'Backup'].map((role) => [role, rs.filter((r) => r.role === role).length]).filter(([, n]) => n).map(([role, n]) => `${n} as ${role.toLowerCase()}`).join(', ')})</summary>
+                    {rs.map((r) => r.ref).join(', ')}
+                  </details>
+                </li>
+              ))}
+              {s.requests > 0 && <li>{plural(s.requests, 'open request')}: back to whoever handed them over</li>}
+            </ul>
+          ) : <p className="muted small">Nothing handed over yet.</p>}
+        </div>
+      )) : <p className="muted">Nobody has a last day set.</p>}
+      {lead && (
+        <form className="two" onSubmit={(e) => { e.preventDefault(); save(); }}>
+          <Field label="Person"><select required value={form.id} onChange={(e) => setForm({ ...form, id: e.target.value })}><option value="">Choose someone</option>{choices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+          <Field label="Last day"><input type="date" required value={form.endsOn} onChange={(e) => setForm({ ...form, endsOn: e.target.value })} /></Field>
+          <button type="submit" className="button start">Set last day</button>
+        </form>
+      )}
+    </section>
   );
 }

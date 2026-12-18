@@ -106,7 +106,7 @@ export const answeredBy = (d) => (d.byOwner ? `${OWNER_SAID[d.status]}, recorded
 /** "Ana Costa or Javier Ruiz (for Carmen López)" */
 export const anyOf = (people) => people.map((p) => (p.for ? `${p.name} (for ${p.for})` : p.name)).join(' or ');
 /** "Ana Costa" in a list of staff to choose from. */
-export const staffOption = (s) => (s.away ? `${s.name} (away)` : s.name);
+export const staffOption = (s) => (s.away ? `${s.name} (away)` : s.endsOn ? `${s.name} (until ${date(`${s.endsOn}T12:00:00Z`)})` : s.name);
 /** "Away, back on 24 Dec 2026. Javier Ruiz covers." */
 export const awayText = ({ backAt, cover }) => `Away, back on ${date(backAt)}. ${cover.name} covers.`;
 

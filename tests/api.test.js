@@ -347,7 +347,7 @@ describe('acting on a request', () => {
 
   test('staff list for the acting-as switch', async () => {
     const r = await app.call('GET', '/api/staff');
-    assert.deepEqual(r.body.map((s) => [s.name, s.role]), [['Ana Costa', 'coordinator'], ['Javier Ruiz', 'coordinator'], ['Carmen López', 'lead']]);
+    assert.deepEqual(r.body.map((s) => [s.name, s.role]), [['Ana Costa', 'coordinator'], ['Javier Ruiz', 'coordinator'], ['Carmen López', 'lead'], ['Rui Santos', 'coordinator']]);
   });
 });
 

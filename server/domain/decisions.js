@@ -77,7 +77,7 @@ const overlap = (a, b) => a.type === b.type && floor(a) < ceiling(b) && floor(b)
 
 /** Live rules that a new one takes the place of: the same scope, and some of the same amounts. */
 export const replacedBy = (rules, draft) => (draft.body ? [] : rules).filter((r) => overlap(r, draft)
-  && r.propertyId === draft.propertyId && r.category === draft.category && isOwner(r) === isOwner(draft));
+  && r.propertyId === draft.propertyId && r.category === draft.category && isOwner(r) === isOwner(draft) && (r.mode ?? null) === (draft.mode ?? null));
 
 /** Live rules that still win over a new one in some cases. */
 export const goingFirst = (rules, draft) => rules.filter((r) => meet(r.propertyId, draft.propertyId) && meet(r.category, draft.category)
@@ -109,7 +109,12 @@ export function ruleProblem({ type, body = null, overCents, upToCents, action })
 }
 
 /** "Spending up to €200 at any property: approve automatically" */
-export function ruleText({ type, body, overCents, upToCents, action }, { propertyRef, categoryLabel }) {
+export function ruleText(rule, names) {
+  const text = baseText(rule, names);
+  return rule.mode ? `${text} (${{ peak: 'Peak', quiet: 'Quiet' }[rule.mode]} only)` : text;
+}
+
+function baseText({ type, body, overCents, upToCents, action }, { propertyRef, categoryLabel }) {
   if (body) {
     const scope = [propertyRef && `at ${propertyRef}`, upToCents && `up to ${euros(upToCents)}`].filter(Boolean).join(', ');
     return `“${body}”${scope && ` (${scope})`}: ${ACTIONS[action]}`;

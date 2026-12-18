@@ -28,8 +28,9 @@ const STAFF = [
   { name: 'Ana Costa', email: 'ana@desk.test', role: 'coordinator' },
   { name: 'Javier Ruiz', email: 'javier@desk.test', role: 'coordinator' },
   { name: 'Carmen López', email: 'carmen@desk.test', role: 'lead' },
+  { name: 'Rui Santos', email: 'rui@desk.test', role: 'coordinator' }, // seasonal: last day set below
 ];
-const ANA = 1, JAVIER = 2, CARMEN = 3;
+const ANA = 1, JAVIER = 2, CARMEN = 3, RUI = 4;
 
 // ---------- Properties: 30 in Portugal, 20 in Spain ----------
 const CITY = {
@@ -434,8 +435,10 @@ export async function seed(db, now = new Date()) {
 
   const ids = tx(db, () => {
     db.exec('UPDATE requests SET duplicate_of = NULL, merged_into = NULL');
-    for (const t of ['mode_periods', 'settings', 'absences', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
+    for (const t of ['loans', 'mode_periods', 'settings', 'absences', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
     const base = seedBase(db, repos, now);
+    // Rui works the busy weeks only: his last day is the day before the quiet month starts.
+    repos.staff.update(RUI, { endsOn: localDate(+now + 20 * DAY, 'PT') });
     // A quiet month ahead, so the team lead sees a planned switch. Today runs on the standard settings.
     repos.modePeriods.insert({ mode: 'quiet', startsOn: localDate(+now + 21 * DAY, 'PT'), endsOn: localDate(+now + 48 * DAY, 'PT'), createdBy: CARMEN, createdAt: new Date(now).toISOString() });
     return base;

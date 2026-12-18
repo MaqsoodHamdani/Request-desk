@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS staff (
   id   INTEGER PRIMARY KEY,
   name  TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE, -- lower case; what people type to sign in
-  role  TEXT NOT NULL CHECK (role IN ('coordinator', 'lead'))
+  role  TEXT NOT NULL CHECK (role IN ('coordinator', 'lead')),
+  ends_on TEXT -- seasonal staff: their last working day; empty for everyone else
 );
 
 CREATE TABLE IF NOT EXISTS properties (
@@ -85,6 +86,19 @@ CREATE TABLE IF NOT EXISTS requests (
   mode            TEXT NOT NULL DEFAULT 'standard' CHECK (mode IN ('standard', 'peak', 'quiet')) -- operating mode it arrived in; keeps its time limits
 );
 
+-- A property's place, or an open request, given to a seasonal person, and who it goes back to after their last day.
+CREATE TABLE IF NOT EXISTS loans (
+  id          INTEGER PRIMARY KEY,
+  property_id INTEGER REFERENCES properties(id),
+  request_id  INTEGER REFERENCES requests(id),
+  role        TEXT NOT NULL CHECK (role IN ('main', 'backup', 'assignee')),
+  staff_id    INTEGER NOT NULL REFERENCES staff(id),
+  returns_to  INTEGER REFERENCES staff(id), -- empty: the place was empty before
+  created_at  TEXT NOT NULL,
+  returned_at TEXT,
+  CHECK ((property_id IS NULL) <> (request_id IS NULL) AND (request_id IS NULL) = (role <> 'assignee'))
+);
+
 -- Operating modes by date, planned by the team lead. Days with no period run on the standard settings.
 -- Dates are days in each property's timezone, the last day included.
 CREATE TABLE IF NOT EXISTS mode_periods (
@@ -128,6 +142,7 @@ CREATE TABLE IF NOT EXISTS rules (
   created_at  TEXT NOT NULL,
   removed_at  TEXT,
   removed_by  INTEGER REFERENCES staff(id),
+  mode        TEXT CHECK (mode IN ('peak', 'quiet')), -- only while this operating mode is in force; empty: always
   CHECK ((body IS NULL) = (type IS NOT NULL)),
   CHECK (body IS NOT NULL OR action <> 'approve' OR (type = 'spending' AND up_to_cents IS NOT NULL)),
   CHECK (body IS NOT NULL OR type = 'spending' OR (over_cents IS NULL AND up_to_cents IS NULL)),

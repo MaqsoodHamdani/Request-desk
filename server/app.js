@@ -14,6 +14,7 @@ import { makeNotes } from './services/notes.js';
 import { makeDecisions } from './services/decisions.js';
 import { makeHandover } from './services/handover.js';
 import { makeModes } from './services/modes.js';
+import { makeSeasons } from './services/seasons.js';
 import { makeAway } from './services/away.js';
 import { makeAlerts } from './services/alerts.js';
 import { makeOutbox } from './services/outbox.js';
@@ -89,18 +90,19 @@ function cents(v, field) {
   if (!Number.isInteger(v) || v < 1 || v > MAX_CENTS) throw badRequest('Enter an amount between €0.01 and €1,000,000', field);
   return v;
 }
+const ruleMode = (r) => (r.mode == null ? null : oneOf(r.mode, ['peak', 'quiet'], 'mode', 'Mode'));
 const ruleInput = (r) => {
   if (r === null || typeof r !== 'object') throw badRequest('A rule must be an object', 'rule');
   if (r.body != null) {
     return {
       body: text(r.body, 'body', { min: 10, max: 300, label: 'The rule' }).replace(/\s+/g, ' ').replace(/\.$/, ''), type: null, category: null, overCents: null,
-      propertyId: id(r.propertyId, 'propertyId'), upToCents: cents(r.upToCents, 'upToCents'), action: oneOf(r.action, Object.keys(ACTIONS), 'action', 'What to do'),
+      propertyId: id(r.propertyId, 'propertyId'), upToCents: cents(r.upToCents, 'upToCents'), action: oneOf(r.action, Object.keys(ACTIONS), 'action', 'What to do'), mode: ruleMode(r),
     };
   }
   if (r.category != null && !isCategory(r.category)) throw badRequest('That category does not exist', 'category');
   return {
     type: oneOf(r.type, Object.keys(DECISION_TYPES), 'type', 'Type'), propertyId: id(r.propertyId, 'propertyId'), category: r.category ?? null,
-    overCents: cents(r.overCents, 'overCents'), upToCents: cents(r.upToCents, 'upToCents'), action: oneOf(r.action, Object.keys(ACTIONS), 'action', 'What to do'),
+    overCents: cents(r.overCents, 'overCents'), upToCents: cents(r.upToCents, 'upToCents'), action: oneOf(r.action, Object.keys(ACTIONS), 'action', 'What to do'), mode: ruleMode(r),
   };
 };
 
@@ -120,17 +122,19 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const alerts = makeAlerts({ db, repos, outbox, clock, away, access });
   const triage = makeTriage({ repos, llm, llmTimeoutMs: config.llmTimeoutMs });
   const intake = makeIntake({ db, repos, triage, clock, away });
-  const properties = makeProperties({ db, repos, clock, access });
+  const seasons = makeSeasons({ db, repos, clock });
+  const properties = makeProperties({ db, repos, clock, access, seasons });
   const notes = makeNotes({ repos, clock });
-  const handover = makeHandover({ db, repos, clock });
+  const handover = makeHandover({ db, repos, clock, seasons });
   const vendors = makeVendors({ repos });
-  const modes = makeModes({ repos, clock });
+  const modes = makeModes({ repos, clock, seasons });
   const decisions = makeDecisions({ db, repos, clock, properties, away, modes, llm, llmTimeoutMs: config.llmTimeoutMs });
   const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access });
-  const auth = makeAuth({ repos, password: config.loginPassword ?? 'demo' });
+  const auth = makeAuth({ repos, password: config.loginPassword ?? 'demo', active: seasons.active });
 
   /** Runs after every change and every 30 seconds. Never fails the request that caused it. */
   function tick() {
+    try { seasons.returnEnded(); } catch (err) { console.error('Returning seasonal work failed:', err); }
     try { alerts.check(); } catch (err) { console.error('Alert check failed:', err); }
     return outbox.flush();
   }
@@ -182,7 +186,9 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   on('POST', '/api/modes/periods', ({ body, staff }) => ({ status: 201, body: modes.addPeriod(body, staff) }));
   on('DELETE', '/api/modes/periods/:id', ({ params, staff }) => modes.removePeriod(reqId(params), staff));
 
-  on('GET', '/api/staff', () => away.staff());
+  // Not people whose last day has passed: nothing can be given to them.
+  on('GET', '/api/staff', () => away.staff().filter(seasons.active));
+  on('PATCH', '/api/staff/:id', ({ params, body, staff }) => seasons.setLastDay(reqId(params), body.endsOn == null ? null : text(body.endsOn, 'endsOn', { max: 10, label: 'The last day' }), staff));
   on('POST', '/api/staff/:id/away', ({ params, body, staff }) => away.set(reqId(params), {
     coverId: id(body.coverId, 'coverId'), backAt: text(body.backAt, 'backAt', { max: 30, label: 'The first day back' }),
   }, staff));

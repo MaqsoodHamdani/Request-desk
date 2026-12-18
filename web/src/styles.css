@@ -285,3 +285,4 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .samples { display:
 .compare tbody th { font-weight: 500; }
 .mode-switch h3 { margin: 14px 0 4px; font-size: 14px; }
 .date.mode { margin-left: 0; color: inherit; text-decoration: none; }
+.mode-switch h3 .button { margin: 0 0 0 10px; vertical-align: middle; }

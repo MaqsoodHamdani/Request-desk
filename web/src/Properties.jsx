@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useData } from './api.js';
 import { PROPERTY_SHOW, dayOf, filterLink, narrowProperties, propertyLink, propertyRow } from './filters.js';
-import { awayText, mayMove, plural } from './format.js';
+import { awayText, mayMove, plural, staffOption } from './format.js';
 import { readQuery } from './search.js';
 import { Elsewhere, FoundIn, Marked, SearchBox } from './SearchBox.jsx';
 import { AddProperty } from './AddProperty.jsx';
@@ -118,9 +118,9 @@ function HandOver({ from, lead, places: all, staff, onClose, act }) {
     <label className="choice"><input type="checkbox" checked={what[name]} onChange={(e) => setWhat({ ...what, [name]: e.target.checked })} /><span><span className="strong block">{title}</span><span className="muted small">{note}</span></span></label>
   );
   return (
-    <Dialog title={`Hand over ${from.name}'s work`} subtitle="This is for good. For a holiday or sick leave, use Mark as away." onClose={onClose} onSubmit={save}
+    <Dialog title={`Hand over ${from.name}'s work`} subtitle={`${to.endsOn ? `Until ${to.name}'s last day` : 'This is for good'}. For a holiday or sick leave, use Mark as away.`} onClose={onClose} onSubmit={save}
       footer={<><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy || !(what.requests || what.properties)}>Hand over</button></>}>
-      <Field label="To"><select value={toId} onChange={(e) => setToId(Number(e.target.value))}>{others.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
+      <Field label="To" hint={to.endsOn ? `${to.name} is seasonal. The day after their last day, everything goes back to ${from.name}.` : undefined}><select value={toId} onChange={(e) => setToId(Number(e.target.value))}>{others.map((s) => <option key={s.id} value={s.id}>{staffOption(s)}</option>)}</select></Field>
       <fieldset className="stack tight">
         <legend className="field-label">What moves?</legend>
         {lead ? tick('requests', plural(from.openRequests, 'open request'), `${to.name} finishes them.`)

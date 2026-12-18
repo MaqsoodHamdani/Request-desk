@@ -103,6 +103,14 @@ export function makeRepos(db) {
       get: (id) => one('SELECT * FROM staff WHERE id = ?', id),
       insert: (s) => insert(db, 'staff', s),
       byEmail: (email) => one('SELECT * FROM staff WHERE email = ?', email),
+      update: (id, patch) => update(db, 'staff', id, patch),
+    },
+    loans: {
+      open: () => all(`SELECT l.*, COALESCE(p.ref, '#' || l.request_id) AS ref, s.name AS staff_name, t.name AS returns_to_name FROM loans l
+        LEFT JOIN properties p ON p.id = l.property_id JOIN staff s ON s.id = l.staff_id LEFT JOIN staff t ON t.id = l.returns_to
+        WHERE l.returned_at IS NULL ORDER BY l.role = 'assignee', ref, l.role`),
+      insert: (l) => insert(db, 'loans', l),
+      close: (id, at) => db.prepare('UPDATE loans SET returned_at = ? WHERE id = ?').run(at, id),
     },
     sessions: {
       insert: (s) => insert(db, 'sessions', s),

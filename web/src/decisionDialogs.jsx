@@ -53,10 +53,10 @@ export function AskDecision({ r, me, onClose, act }) {
 }
 
 /** What the form holds, as the server wants it. */
-const toRule = (f) => (f.words ? { body: f.body.trim(), propertyId: Number(f.propertyId) || null, upToCents: toCents(f.upTo), action: f.action } : {
+const toRule = (f) => ({ ...(f.words ? { body: f.body.trim(), propertyId: Number(f.propertyId) || null, upToCents: toCents(f.upTo), action: f.action } : {
   type: f.type, propertyId: Number(f.propertyId) || null, category: f.category || null,
   overCents: f.type === 'spending' ? toCents(f.over) : null, upToCents: f.type === 'spending' ? toCents(f.upTo) : null, action: f.action,
-});
+}), mode: f.mode || null });
 const capital = (s) => s[0].toUpperCase() + s.slice(1);
 
 /** The fields of a rule, and below them what it will do, what it replaces and what still goes first. */
@@ -68,7 +68,9 @@ function RuleFields({ form, set, withType, tried }) {
   const { words } = form, spending = words || form.type === 'spending';
   const problem = ruleProblem(rule);
   const kind = (on, title, note) => <label className="choice"><span><input type="radio" name="kind" checked={words === on} onChange={() => set({ words: on, action: on ? 'tell' : 'lead' })} />{title}</span><span className="muted small">{note}</span></label>;
-  const replaced = problem ? [] : replacedBy(live, rule), first = problem ? [] : goingFirst(live, rule);
+  // A rule for one mode never meets a rule for the other.
+  const meets = live.filter((r) => !r.mode || !rule.mode || r.mode === rule.mode);
+  const replaced = problem ? [] : replacedBy(live, rule), first = problem ? [] : goingFirst(meets, rule);
   const names = { propertyRef: options?.properties.find((p) => p.id === rule.propertyId)?.ref, categoryLabel: options?.categories.find((c) => c.key === rule.category)?.label };
   return (
     <>
@@ -88,6 +90,7 @@ function RuleFields({ form, set, withType, tried }) {
         {!words && <Field label="Over, in euros (optional)"><Euro value={form.over} onChange={(e) => set({ over: e.target.value })} /></Field>}
         <Field hint={words ? 'Above this, the team lead decides. Empty: the usual spending rules apply to the cost.' : undefined} label={!words && form.action === 'approve' ? 'Up to, in euros' : 'Up to, in euros (optional)'}><Euro value={form.upTo} onChange={(e) => set({ upTo: e.target.value })} /></Field>
       </div>}
+      <Field label="When" hint="A rule for one operating mode applies only while that mode is in force."><select value={form.mode} onChange={(e) => set({ mode: e.target.value })}><option value="">In every mode</option><option value="peak">Peak only</option><option value="quiet">Quiet only</option></select></Field>
       <Field label="What happens?"><select value={form.action} onChange={(e) => set({ action: e.target.value })}>{Object.entries(ACTIONS).filter(([key]) => (key === 'tell' ? words : spending || key !== 'approve')).map(([key, text]) => <option key={key} value={key}>{capital(text)}</option>)}</select></Field>
       {problem ? tried && <Problem>{problem}.</Problem> : options && (
         <div className="rule-text" role="status">
@@ -101,7 +104,7 @@ function RuleFields({ form, set, withType, tried }) {
 }
 
 export function AddRule({ onClose, act }) {
-  const [form, setForm] = useState({ words: true, body: '', type: 'spending', propertyId: '', category: '', over: '', upTo: '', action: 'tell' });
+  const [form, setForm] = useState({ words: true, body: '', type: 'spending', propertyId: '', category: '', over: '', upTo: '', action: 'tell', mode: '' });
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   async function save() {
@@ -125,7 +128,7 @@ export function AnswerDecision({ d, answer, me, onClose, act }) {
   const [reason, setReason] = useState('');
   const [asRule, setAsRule] = useState(false);
   const [form, setForm] = useState({
-    words: !auto, body: '', type: d.type, propertyId: String(d.request.property?.id ?? ''), category: d.request.category, over: '', upTo: auto ? String(d.costCents / 100) : '', action: auto ? 'approve' : 'tell',
+    words: !auto, body: '', type: d.type, propertyId: String(d.request.property?.id ?? ''), category: d.request.category, over: '', upTo: auto ? String(d.costCents / 100) : '', action: auto ? 'approve' : 'tell', mode: '',
   });
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
