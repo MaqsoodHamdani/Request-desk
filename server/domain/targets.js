@@ -1,7 +1,7 @@
 // Time limits. Starting work: Emergency and Urgent run on a continuous clock.
 // Normal and Low count working days (Mon–Fri) in the property's timezone.
-// Public holidays are ignored in the prototype.
-import { TARGETS, FINISH_HOURS, HOLD_HOURS, DECISION_HOURS, CHECK_HOURS } from './weights.js';
+// Public holidays are ignored in the prototype. Each request uses the operating mode it arrived in.
+import { MODES, CHECK_HOURS } from './weights.js';
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -31,15 +31,31 @@ function fromWall(wall, tz) {
 
 const isWeekend = (wall) => [0, 6].includes(new Date(wall).getUTCDay());
 
+const settings = (mode) => MODES[mode] ?? MODES.standard;
+
+/** The date ('YYYY-MM-DD') in the property's timezone at an instant. */
+export const localDate = (at, country) => new Date(toWall(new Date(at).getTime(), zoneFor(country))).toISOString().slice(0, 10);
+
+/**
+ * The operating mode in force when a request arrives: a period runs from 00:00 on its first day
+ * to 24:00 on its last, in the property's timezone. Days with no period are 'standard'.
+ * @param {{mode: string, startsOn: string, endsOn: string}[]} periods
+ */
+export function modeAt(periods, at, country) {
+  const day = localDate(at, country);
+  return periods.find((p) => p.startsOn <= day && day <= p.endsOn)?.mode ?? 'standard';
+}
+
 /**
  * @param {string} level
  * @param {string|Date} receivedAt
  * @param {'PT'|'ES'|null} country
+ * @param {string} [mode] the operating mode the request arrived in
  * @returns {string} ISO time by which work must have started
  */
-export function dueAt(level, receivedAt, country) {
+export function dueAt(level, receivedAt, country, mode) {
   const start = new Date(receivedAt).getTime();
-  const t = TARGETS[level];
+  const t = settings(mode).targets[level];
   if (t.hours) return new Date(start + t.hours * HOUR).toISOString();
 
   const tz = zoneFor(country);
@@ -56,32 +72,33 @@ export function dueAt(level, receivedAt, country) {
   return new Date(fromWall(wall, tz)).toISOString();
 }
 
-export const finishDueAt = (level, receivedAt) =>
-  new Date(new Date(receivedAt).getTime() + FINISH_HOURS[level] * HOUR).toISOString();
+export const finishDueAt = (level, receivedAt, mode) =>
+  new Date(new Date(receivedAt).getTime() + settings(mode).finishHours[level] * HOUR).toISOString();
 
 /**
  * The time limits that apply to a request right now. Each one becomes an alert
  * once it has passed.
  * @param {{status: string, level: string, receivedAt: string, heldAt: string|null, country: string|null,
- *          decisionAskedAt?: string|null, needsCheck?: string|null}} r  decisionAskedAt: set while a decision on it waits
+ *          decisionAskedAt?: string|null, needsCheck?: string|null, mode?: string}} r  decisionAskedAt: set while a decision on it waits
  * @returns {{type: 'check'|'not_started'|'on_hold'|'decision'|'not_finished', dueAt: string}[]}
  */
 export function limits(r) {
   if (r.status === 'closed') return [];
+  const s = settings(r.mode);
   const out = [];
   if (r.needsCheck && r.level !== 'emergency') {
     out.push({ type: 'check', dueAt: new Date(new Date(r.receivedAt).getTime() + CHECK_HOURS * HOUR).toISOString() });
   }
   // Assigning someone is not starting: only leaving New stops this clock.
-  if (r.status === 'new') out.push({ type: 'not_started', dueAt: dueAt(r.level, r.receivedAt, r.country) });
+  if (r.status === 'new') out.push({ type: 'not_started', dueAt: dueAt(r.level, r.receivedAt, r.country, r.mode) });
   if (r.status === 'waiting' && r.heldAt) {
-    out.push({ type: 'on_hold', dueAt: new Date(new Date(r.heldAt).getTime() + HOLD_HOURS * HOUR).toISOString() });
+    out.push({ type: 'on_hold', dueAt: new Date(new Date(r.heldAt).getTime() + s.holdHours * HOUR).toISOString() });
   }
   if (r.decisionAskedAt) {
-    out.push({ type: 'decision', dueAt: new Date(new Date(r.decisionAskedAt).getTime() + DECISION_HOURS[r.level] * HOUR).toISOString() });
+    out.push({ type: 'decision', dueAt: new Date(new Date(r.decisionAskedAt).getTime() + s.decisionHours[r.level] * HOUR).toISOString() });
   }
   // Going on hold does not pause the finish limit.
-  out.push({ type: 'not_finished', dueAt: finishDueAt(r.level, r.receivedAt) });
+  out.push({ type: 'not_finished', dueAt: finishDueAt(r.level, r.receivedAt, r.mode) });
   return out;
 }
 

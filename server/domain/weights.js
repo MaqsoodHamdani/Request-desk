@@ -15,17 +15,26 @@ export const THRESHOLDS = { urgent: 45, normal: 20 };
 
 export const WAITING = { pointsPerHour: 2, max: 24 };
 
-// Time to start work. `hours` runs continuously; `workingDays` counts Mon–Fri
-// in the property's timezone.
-export const TARGETS = {
-  emergency: { hours: 1 },
-  urgent: { hours: 4 },
-  normal: { workingDays: 2 },
-  low: { workingDays: 5 },
-};
+// Time limits by operating mode: the firm is busier in some seasons than others. A request
+// keeps the mode it arrived in. Emergency and Urgent are the same in every mode.
+// targets: time to start work. `hours` runs continuously; `workingDays` counts Mon–Fri in the property's timezone.
+// finishHours: counted from the moment the request arrived, on a continuous clock.
+// holdHours: how long a request may stay on hold before someone is alerted.
+// decisionHours: how long someone may wait for a decision before someone is alerted.
+const mode = ({ label, normalDays, lowDays, normalFinishDays, lowFinishDays, holdHours, waitHours }) => ({
+  label,
+  targets: { emergency: { hours: 1 }, urgent: { hours: 4 }, normal: { workingDays: normalDays }, low: { workingDays: lowDays } },
+  finishHours: { emergency: 24, urgent: 3 * 24, normal: normalFinishDays * 24, low: lowFinishDays * 24 },
+  holdHours,
+  decisionHours: { emergency: 1, urgent: 4, normal: waitHours, low: waitHours },
+});
 
-// Finish limits, counted from the moment the request arrived. Continuous clock.
-export const FINISH_HOURS = { emergency: 24, urgent: 3 * 24, normal: 7 * 24, low: 14 * 24 };
+// Placeholders, to be tuned with the firm.
+export const MODES = {
+  standard: mode({ label: 'Standard', normalDays: 2, lowDays: 5, normalFinishDays: 7, lowFinishDays: 14, holdHours: 24, waitHours: 24 }),
+  peak: mode({ label: 'Peak', normalDays: 3, lowDays: 10, normalFinishDays: 10, lowFinishDays: 21, holdHours: 48, waitHours: 48 }),
+  quiet: mode({ label: 'Quiet', normalDays: 1, lowDays: 3, normalFinishDays: 5, lowFinishDays: 10, holdHours: 24, waitHours: 24 }),
+};
 
 // Below this, AI counts as not sure and a person is asked to check. In two runs over 144 test
 // messages AI was right 233 times out of 263 at 70% or more, and 18 out of 25 below it.
@@ -33,9 +42,3 @@ export const CONFIDENCE_LIMIT = 70;
 
 // How long an unsure priority may wait for a person to look at it. Emergencies already have to start within the hour.
 export const CHECK_HOURS = 1;
-
-// How long a request may stay on hold before someone is alerted.
-export const HOLD_HOURS = 24;
-
-// How long someone may wait for a decision before someone is alerted.
-export const DECISION_HOURS = { emergency: 1, urgent: 4, normal: 24, low: 24 };
