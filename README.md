@@ -5,6 +5,7 @@ A working prototype for property management firms in Portugal and Spain. It addr
 - **Triage degradation under load (4).** Tenant messages arrive through a webhook, are ranked by urgency, and are followed until done. Late ones raise alerts.
 - **Knowledge concentrated in individuals (2).** Each property has a page with its quirks, tenants, vendors, invoicing exceptions and a full log. It shows on the request being handled, and finishing a request adds to it. Someone's work is covered or handed over in one step.
 - **Decision concentration at leadership (1).** Rules set by the team lead answer the common decisions. The rest reach the lead with the facts and similar past decisions, and an answer can become a rule.
+- **Busy and quiet seasons (additional context).** The team lead plans Peak and Quiet periods. New requests follow that mode's time limits; open ones keep theirs.
 
 Why these three, the design for problem 3, the trade-offs and what a real firm would need are in the [scope document](docs/scope.md).
 
@@ -19,7 +20,7 @@ npm start
 
 Open http://localhost:3000 and sign in with an account below. The sign-in page lists them too. Every account uses the password `demo`.
 
-Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 6 rules and 25 decisions. **Reset demo data** in the sidebar starts over.
+Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 6 rules, 25 decisions and a quiet month planned three weeks ahead. **Reset demo data** in the sidebar starts over.
 
 - Tests: `npm test` (about 10 seconds).
 - Port 3000 taken: `PORT=3001 npm start` (PowerShell: `$env:PORT=3001; npm start`).
@@ -61,6 +62,12 @@ Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of 
 3. Click **Open property**. The note is under **Property quirks**, and the **Log** shows everything that happened there. Under **Tenant**, **3 past requests** shows how each was fixed.
 4. On **Properties**, set the person filter to **Ana Costa**, click **Mark as away** and choose the day after tomorrow. Sign in as **Javier Ruiz**: Ana's requests are in his lists. Click **Skip ahead 1 day** twice and sign in as Ana: everything is hers again, and the **Dashboard** shows what happened meanwhile.
 5. Sign in as Carmen. On **Properties**, filter by Ana Costa, click **Hand over** and move her requests and properties to Javier.
+
+### 4. Busy and quiet seasons
+
+1. Still as Carmen, open **Operating modes**. The header shows **Standard**. **Coming switches** shows what the planned quiet month changes for new requests.
+2. Click **Plan a period** and choose **Peak**, from today for two weeks. The header now shows **Peak**.
+3. Click **Log a call or visit** and log "The bathroom extractor fan is noisy". It is Normal and must start within 3 working days instead of 2, and shows **Arrived in Peak**. Requests already open keep their deadlines.
 
 Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.
 

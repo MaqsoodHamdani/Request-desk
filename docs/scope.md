@@ -166,3 +166,26 @@ In order of impact:
   - how often staff change the priority;
   - the share of requests closed with a useful note;
   - the team lead's share of decisions, which the app already shows.
+
+## 5. Additional context: busy and quiet seasons
+
+**The problem.** Activity swings between near-full and half or less, and staffing, services and channels move with it. A system tuned for one steady state is wrong half the year. At peak, Normal and Low targets are missed in bulk and alerts become noise. When it is quiet, the same targets are looser than the team can deliver.
+
+**Built.**
+- **Operating modes.** The team lead plans Peak and Quiet periods ahead. A mode sets the Normal and Low targets, the finish limits, and how long a request may wait on hold or for a decision. Emergency, Urgent and the danger words are the same in every mode.
+- **A request keeps the mode it arrived in.** A switch never moves work already open, and a later priority change uses the mode the request arrived in. Each request shows that mode.
+- **Days in the property's own timezone.** A period runs from 00:00 on its first day to 24:00 on its last, in Lisbon or Madrid time. This is the same clock the working-day targets already use.
+- **No silent switches.** The Modes page lists each coming switch and exactly what it changes for new requests.
+
+**Next, in order.** Designed, not built.
+1. **Compare like with like.** Response times and the team lead's share of decisions should compare a peak with the last peak, not with the quiet month before it.
+2. **Seasonal staff with an end date.** Properties they take on are recorded as loans and go back automatically on that date. Running the return twice changes nothing. If the original person has left, the property goes to the team lead and is flagged.
+3. **Spending rules by mode,** so staff can approve more on their own at peak.
+4. **A property's current use,** such as a holiday let or a monthly let, with dates, shown on the property and on its requests.
+
+**Design only.**
+- **Booking channels by mode** (Airbnb, Booking.com, direct). Each active channel is also a source of requests: a new mock behind the existing channel interface.
+- **Whether a change of use paid off.** Occupancy, revenue and operating costs before and after, which needs the firm's booking and accounting data.
+- **Quiet periods are when lasting fixes happen.** Problem 3's "Worth fixing for good" list and focus blocks are planned into them.
+
+The mode settings are placeholders to tune with the firm, like the other settings in section 4.
