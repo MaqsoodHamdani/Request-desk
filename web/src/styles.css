@@ -277,3 +277,11 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .samples { display:
   .two, .samples { grid-template-columns: minmax(0, 1fr); } .levels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rows li { flex-wrap: wrap; } .rows .row-main { flex-basis: 60%; } .timeline.log li { grid-template-columns: auto minmax(0, 1fr); } .timeline.log li > :last-child { grid-column: 1 / -1; } .people .field { flex: 1 1 140px; } .row-side { max-width: none; justify-content: flex-start; } .timeline li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 }
+
+/* Operating modes */
+.compare { width: 100%; border-collapse: collapse; font-size: 13px; }
+.compare :is(th, td) { padding: 8px 10px; border-bottom: 1px solid var(--soft); text-align: left; }
+.compare thead th { font-size: 12px; font-weight: 600; color: var(--muted); }
+.compare tbody th { font-weight: 500; }
+.mode-switch h3 { margin: 14px 0 4px; font-size: 14px; }
+.date.mode { margin-left: 0; color: inherit; text-decoration: none; }

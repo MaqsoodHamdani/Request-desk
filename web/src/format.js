@@ -3,6 +3,7 @@ const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const LEVELS = ['emergency', 'urgent', 'normal', 'low'];
 export const LEVEL_LABEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 export const CHANNEL_LABEL = { whatsapp: 'WhatsApp', email: 'Email', phone: 'Phone', in_person: 'In person' };
+export const MODE_LABEL = { standard: 'Standard', peak: 'Peak', quiet: 'Quiet' };
 export const HOLD_LABEL = { contractor: 'vendor', tenant: 'tenant', other: 'other reason' };
 /** For the middle of a sentence: "by WhatsApp", "by email". */
 export const channelWord = (c) => (c === 'whatsapp' ? 'WhatsApp' : (CHANNEL_LABEL[c] ?? c).toLowerCase());

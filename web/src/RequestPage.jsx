@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useData } from './api.js';
-import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, SOURCE_LABEL, activityText, anyOf, awayText, channelWord, contact, date, duration, senderName, staffOption, when } from './format.js';
+import { CHANNEL_LABEL, DUE_VERB, LEVEL_LABEL, MODE_LABEL, SOURCE_LABEL, activityText, anyOf, awayText, channelWord, contact, date, duration, senderName, staffOption, when } from './format.js';
 import { filterLink } from './filters.js';
 import { RequestSkeleton } from './skeletons.jsx';
 import { Icon, Level, Status, Tile } from './ui.jsx';
@@ -42,7 +42,7 @@ export function RequestPage({ id, me, staff, now, act }) {
         <div>
           <nav aria-label="Breadcrumb" className="crumbs"><a href={filterLink({ show: open ? 'open' : 'done', who: 'any' })}>{open ? 'Open requests' : 'Done'}</a> <span aria-hidden="true">/</span> <strong className="n">#{r.id}</strong></nav>
           <h1 className="request-title">{r.summary}</h1>
-          <div className="chips"><Level level={r.level} /><Status request={r} />{r.needsCheck && <span className="tag warn">Priority needs to be checked</span>}{asked && <span className="tag warn">Waiting for a decision</span>}{r.reportCount > 1 && <span className="tag">Reported {r.reportCount} times</span>}<span className="muted small">{CHANNEL_LABEL[r.channel]}, {when(r.receivedAt, now)}</span></div>
+          <div className="chips"><Level level={r.level} /><Status request={r} />{r.needsCheck && <span className="tag warn">Priority needs to be checked</span>}{asked && <span className="tag warn">Waiting for a decision</span>}{r.reportCount > 1 && <span className="tag">Reported {r.reportCount} times</span>}{r.mode !== 'standard' && <span className="tag" title="It keeps this mode's time limits">Arrived in {MODE_LABEL[r.mode]}</span>}<span className="muted small">{CHANNEL_LABEL[r.channel]}, {when(r.receivedAt, now)}</span></div>
         </div>
         {canEdit && (
           <div className="actions">

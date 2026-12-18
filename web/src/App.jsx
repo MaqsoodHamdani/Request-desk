@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Refresh, api, useData } from './api.js';
-import { day, duration, longDay, time } from './format.js';
+import { date, day, duration, longDay, time } from './format.js';
 import { AskFirst, Avatar, Icon, Logo, askFirst } from './ui.jsx';
 import { Login } from './Login.jsx';
 import { Dashboard } from './Dashboard.jsx';
@@ -9,6 +9,7 @@ import { RequestPage } from './RequestPage.jsx';
 import { Properties } from './Properties.jsx';
 import { PropertyPage } from './PropertyPage.jsx';
 import { Decisions } from './Decisions.jsx';
+import { Modes } from './Modes.jsx';
 import { VendorPage, Vendors } from './Vendors.jsx';
 import { Alerts, AlertsBell, Outbox } from './Lists.jsx';
 import { Bone, PageSkeleton } from './skeletons.jsx';
@@ -32,7 +33,7 @@ function useRoute() {
   return route;
 }
 
-const TITLES = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests', decisions: 'Decisions', properties: 'Properties', property: 'Properties', vendors: 'Vendors', vendor: 'Vendors' };
+const TITLES = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests', decisions: 'Decisions', properties: 'Properties', property: 'Properties', vendors: 'Vendors', vendor: 'Vendors', modes: 'Operating modes' };
 
 function NavLink({ to, icon, current, count, hot, children }) {
   return (
@@ -171,6 +172,7 @@ function Shell({ who, refresh, onOut }) {
         <NavLink to="vendors" icon="wrench" current={['vendors', 'vendor'].includes(route.page)}>Vendors</NavLink>
         <NavLink to="alerts" icon="bell" current={route.page === 'alerts'} count={status?.openAlerts} hot>Alerts</NavLink>
         <NavLink to="outbox" icon="send" current={route.page === 'outbox'}>Outbox</NavLink>
+        {me?.role === 'lead' && <NavLink to="modes" icon="calendar" current={route.page === 'modes'}>Operating modes</NavLink>}
         {status?.demoMode && <>
           <p className="nav-head">Demo</p>
           <button type="button" className="nav-item" title="Simulate message" onClick={() => setDialog('simulate')}><Icon name="whatsapp" /><span className="nav-label">Simulate message</span></button>
@@ -200,6 +202,11 @@ function Shell({ who, refresh, onOut }) {
               {status.skippedMs > 0 && <b>{duration(status.skippedMs)} ahead</b>}
             </span>
           )}
+          {status?.mode && (
+            <a className="n date mode" href="#/modes" title="Operating mode for new requests">
+              {status.mode.label}{status.mode.until && <span className="muted">until {date(`${status.mode.until}T12:00:00Z`)}</span>}
+            </a>
+          )}
           <button type="button" className="bell" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} title={dark ? 'Light mode' : 'Dark mode'} onClick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} size={18} /></button>
           <AlertsBell count={status?.openAlerts ?? 0} now={now} act={act} />
           <button type="button" className="button primary" onClick={() => setDialog('new')}><Icon name="plus" size={15} />Log a call or visit</button>
@@ -215,6 +222,7 @@ function Shell({ who, refresh, onOut }) {
               : route.page === 'property' ? <PropertyPage key={route.id} id={route.id} me={me} staff={staff} act={act} />
               : route.page === 'vendors' ? <Vendors filters={readVendorFilters(route.query)} />
               : route.page === 'vendor' ? <VendorPage key={route.id} id={route.id} act={act} />
+              : route.page === 'modes' ? <Modes me={me} act={act} />
                 : route.page === 'alerts' ? <Alerts now={now} filters={readAlertFilters(route.query)} requests={items} act={act} />
                   : route.page === 'outbox' ? <Outbox now={now} status={status} q={new URLSearchParams(route.query).get('q') ?? ''} />
                     : <p>That page does not exist. <a href="#/">Go to the dashboard</a></p>
