@@ -6,7 +6,7 @@ A working prototype for property management firms in Portugal and Spain. It addr
 - **Knowledge concentrated in individuals (2).** Each property has a page with its quirks, tenants, vendors, invoicing exceptions and a full log. It shows on the request being handled, and finishing a request adds to it. Someone's work is covered or handed over in one step.
 - **Decision concentration at leadership (1).** Rules set by the team lead answer the common decisions. The rest reach the lead with the facts and similar past decisions, and an answer can become a rule.
 - **Busy and quiet seasons (additional context).** The team lead plans Peak and Quiet periods. New requests follow that mode's time limits; open ones keep theirs. Seasonal staff hand their work back after their last day, rules can apply in one mode only, and each property records what it is used for.
-- **Field capacity (additional context).** The team lead plans the field team's day. Each person's day counts the work and the drive. When an emergency lands on a full day, the planner drafts which flexible visits move, and why. Fixed visits never move, and nothing changes until the team lead confirms.
+- **Field capacity (additional context).** The team lead plans the field team's day. Each person's day counts the work and the drive. When an emergency lands on a full day, the planner drafts which flexible visits move, and why. Small jobs wait for a day someone already works in their zone. Fixed visits move only with the team lead's reason, nothing changes until the team lead confirms, and when nobody has room a vendor goes through the decision rules.
 
 Why these three, the design for problem 3, the trade-offs and what a real firm would need are in the [scope document](docs/scope.md).
 
@@ -38,7 +38,7 @@ Sample data is created on the first start: 50 properties, 12 vendors, 16 open re
 
 To switch, click **Sign out** (bottom left). A browser keeps one sign-in for all tabs, so open a private window to see two people side by side.
 
-## Walkthrough (about 15 minutes)
+## Walkthrough (about 17 minutes)
 
 Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of WhatsApp or email and posts to the app's real webhook.
 
@@ -82,6 +82,8 @@ The skips above moved the clock past the sample day, so click **Reset demo data*
 2. Click **Log a call or visit** and log "Water is pouring through the bathroom ceiling" at LIS-019. It is an Emergency. Under **Field team** on the request, click **Send someone**, then **Send today**. The bell shows **Nobody sent**.
 3. Open **Field team**. The draft gives the flood to Marco Dias, who works in that zone, and moves his yearly safety inspection to Nuno Pires, who has room. Each move gives its reason. Nothing has changed yet.
 4. Click **Confirm**. The alert clears, and the moves are in the request's and properties' logs. On the request, click **On site**: otherwise **Nobody on site** is raised 2 hours after the flood came in.
+5. Log "The bathroom extractor fan is noisy" at LIS-044 and click **Send someone**. Nobody works in Lisbon north today, so on **Field team** the draft waits until tomorrow, when Marco is there anyway, and still before it is due. Click **Confirm**.
+6. On any fixed visit, click **Move**. It can change person or day, never its window, and only with a reason, which goes in the property's log. When nobody has room for a request's visit, the draft offers **Send a vendor**: the cost goes through the decision rules, so up to €200 is approved at once and more waits for the team lead.
 
 Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.
 

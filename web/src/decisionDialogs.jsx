@@ -8,7 +8,7 @@ const Footer = ({ onClose, busy, children }) => (
   <><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy}>{children}</button></>
 );
 /** What a number box holds, in cents. Null when empty or not a number. */
-const toCents = (v) => (Number(v) > 0 ? Math.round(Number(v) * 100) : null);
+export const toCents = (v) => (Number(v) > 0 ? Math.round(Number(v) * 100) : null);
 const Euro = (props) => <input type="number" inputMode="decimal" min="0.01" max="1000000" step="0.01" {...props} />;
 const tooShort = (s) => s.trim().length < 3;
 

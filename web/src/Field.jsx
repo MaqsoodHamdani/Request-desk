@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useData } from './api.js';
 import { LEVEL_LABEL, mins, plural } from './format.js';
 import { RequestsSkeleton } from './skeletons.jsx';
-import { Empty, Icon, Level, NotLoaded } from './ui.jsx';
+import { Dialog, Empty, Field, Icon, Level, NotLoaded } from './ui.jsx';
+import { toCents } from './decisionDialogs.jsx';
 import { ON_SITE_HOURS } from '../../server/domain/weights.js';
 
 // Visit days are plain dates: read them at noon so no timezone shifts them a day.
@@ -41,7 +42,7 @@ export function FieldTeam({ act }) {
 
       <h2 className="section-title">{dayLabel(day)}{day === today && ' (today)'}: {plural(people.length, 'person', 'people')} working</h2>
       {people.length ? (
-        <div className="field-grid">{people.map((p) => <Person key={p.id} p={p} act={act} />)}</div>
+        <div className="field-grid">{people.map((p) => <Person key={p.id} p={p} people={people} act={act} />)}</div>
       ) : <section className="card"><Empty title="Nobody works that day">Seasonal people work only between their first and last day.</Empty></section>}
     </>
   );
@@ -49,6 +50,7 @@ export function FieldTeam({ act }) {
 
 function Draft({ visit, proposal, day, people, act }) {
   const { to, moves, fails, reason, expect } = proposal;
+  const [vendor, setVendor] = useState(false);
   const choices = people.filter((p) => p.skill === visit.skill);
   return (
     <div className="draft">
@@ -61,7 +63,7 @@ function Draft({ visit, proposal, day, people, act }) {
         <>
           <p className="draft-note"><strong>Draft.</strong> {reason}.</p>
           <ol className="moves">
-            <li><strong>{visit.label}</strong> <span aria-hidden="true">→</span><span className="sr">to</span> <strong>{to.name}</strong></li>
+            <li><strong>{visit.label}</strong> <span aria-hidden="true">→</span><span className="sr">to</span> <strong>{to.name}{proposal.day !== day && `, ${dayLabel(proposal.day)}`}</strong></li>
             {moves.map((m) => (
               <li key={m.visitId}>
                 {m.label} <span aria-hidden="true">→</span><span className="sr">to</span> <strong>{m.toName ?? 'nobody yet'}{m.day !== day && `, ${dayLabel(m.day)}`}</strong>
@@ -72,24 +74,76 @@ function Draft({ visit, proposal, day, people, act }) {
         </>
       ) : (
         <div className="no-plan" role="alert">
-          <strong>{reason}.</strong> The team lead has an alert. Send a vendor{visit.requestId ? <> from <a href={`#/request/${visit.requestId}`}>the request</a></> : ''}, or move a fixed visit by hand.
+          <strong>{reason}.</strong> {visit.level === 'emergency' && 'The team lead has an alert. '}
+          {visit.requestId ? 'Send a vendor, or move a fixed visit below to make room.' : 'Move a fixed visit below to make room, or move this one to another day.'}
         </div>
       )}
       {fails.length > 0 && <ul className="small muted why-not">{fails.map((f) => <li key={f.id}>Not {f.name}: {f.why}</li>)}</ul>}
       <div className="draft-actions">
         {to && <button type="button" className="button primary" onClick={() => act('POST', '/field/confirm', { visitId: visit.id, expect },
-          `Confirmed: ${to.name} goes${moves.length ? ` and ${plural(moves.length, 'visit')} moved` : ''}`)}><Icon name="check" size={15} />Confirm</button>}
+          `Confirmed: ${to.name} goes${proposal.day !== day ? ` on ${dayLabel(proposal.day)}` : ''}${moves.length ? ` and ${plural(moves.length, 'visit')} moved` : ''}`)}><Icon name="check" size={15} />Confirm</button>}
+        {!to && visit.requestId && <button type="button" className="button primary" onClick={() => setVendor(true)}>Send a vendor</button>}
         <label className="field inline"><span className="field-label">Or give it to</span>
           <select value="" onChange={(e) => e.target.value && act('PATCH', `/visits/${visit.id}`, { assigneeId: Number(e.target.value) }, 'Given by hand. Nothing else moved')}>
             <option value="">Choose…</option>{choices.map((p) => <option key={p.id} value={p.id}>{p.name} ({mins(p.load.capacity - p.load.total)} free)</option>)}
           </select>
         </label>
       </div>
+      {vendor && <SendVendor visit={visit} onClose={() => setVendor(false)} act={act} />}
     </div>
   );
 }
 
-function Person({ p, act }) {
+/** The field team is full: an outside vendor, decided like any other spending. */
+function SendVendor({ visit, onClose, act }) {
+  const { data: options } = useData('/options');
+  const [form, setForm] = useState({ vendorId: '', cost: '' });
+  const [busy, setBusy] = useState(false);
+  async function send() {
+    setBusy(true);
+    const sent = await act('POST', `/visits/${visit.id}/vendor`, { vendorId: Number(form.vendorId), costCents: toCents(form.cost) },
+      ({ decision }) => (decision.status === 'waiting' ? 'Vendor chosen. The spending waits for the team lead on Decisions' : 'Vendor chosen. A rule approved the spending'));
+    if (sent) onClose(); else setBusy(false);
+  }
+  return (
+    <Dialog title="Send a vendor" subtitle={`${visit.label}. The cost is a spending decision: a rule may approve it, otherwise the team lead decides.`} onClose={onClose} onSubmit={send}
+      footer={<><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy}>Send vendor</button></>}>
+      <Field label="Vendor">
+        <select required value={form.vendorId} onChange={(e) => setForm({ ...form, vendorId: e.target.value })} autoFocus>
+          <option value="">Choose…</option>{options?.contractors.map((c) => <option key={c.id} value={c.id}>{c.name}, {c.cities}</option>)}
+        </select>
+      </Field>
+      <Field label="Total cost in euros"><input inputMode="decimal" required value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} /></Field>
+    </Dialog>
+  );
+}
+
+/** Fixed visits never move by themselves: the team lead moves one, and says why. */
+function MoveFixed({ visit, people, onClose, act }) {
+  const [form, setForm] = useState({ assigneeId: String(visit.assigneeId ?? ''), day: visit.day, reason: '' });
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    const moved = await act('PATCH', `/visits/${visit.id}`, { assigneeId: Number(form.assigneeId) || null, day: form.day, reason: form.reason }, 'Fixed visit moved. The reason is in the log');
+    if (moved) onClose(); else setBusy(false);
+  }
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  return (
+    <Dialog title={`Move ${visit.label}`} subtitle={`Fixed, ${visit.windowFrom}–${visit.windowTo}. The window stays; the person or the day changes.`} onClose={onClose} onSubmit={save}
+      footer={<><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy}>Move it</button></>}>
+      <div className="two">
+        <Field label="Who">
+          <select value={form.assigneeId} onChange={set('assigneeId')}><option value="">Nobody yet</option>{people.filter((p) => p.skill === visit.skill).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        </Field>
+        <Field label="Day"><input type="date" required value={form.day} onChange={set('day')} /></Field>
+      </div>
+      <Field label="Why" hint="Goes in the property's log."><textarea required minLength={5} rows={2} value={form.reason} onChange={set('reason')} autoFocus /></Field>
+    </Dialog>
+  );
+}
+
+function Person({ p, people, act }) {
+  const [moving, setMoving] = useState(null);
   const { load } = p;
   return (
     <section className="card person-day" aria-label={p.name}>
@@ -116,11 +170,13 @@ function Person({ p, act }) {
               <span className="stop-state">
                 {s.finishedAt ? <span className="tag good">Done</span> : s.arrivedAt ? <><span className="tag">On site</span><button type="button" className="button small-button" onClick={() => act('POST', `/visits/${s.id}/finished`, undefined, 'Marked done')}>Done</button></>
                   : <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${s.id}/arrived`, undefined, `${p.name} is on site`)}>On site</button>}
+                {s.fixed && !s.locked && <button type="button" className="button small-button" onClick={() => setMoving(s)}>Move</button>}
               </span>
             </li>
           ))}
         </ol>
       ) : <p className="muted small">Nothing planned.</p>}
+      {moving && <MoveFixed visit={moving} people={people} onClose={() => setMoving(null)} act={act} />}
     </section>
   );
 }
@@ -139,7 +195,7 @@ export function RequestVisits({ r, canEdit, lead, act }) {
           {r.visits.map((v) => (
             <li key={v.id}>
               <strong>{dayLabel(v.day)}, {mins(v.minutes)}</strong>
-              <span className="block">{v.assignee ? v.assignee.name : 'Waiting for someone: the team lead places it'}</span>
+              <span className="block">{v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : v.assignee ? v.assignee.name : 'Waiting for someone: the team lead places it'}</span>
               <span className="muted small block">Due {new Date(v.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{v.dueSet ? ', set by the team lead' : ', when the request must be finished'}</span>
               {v.finishedAt ? <span className="tag good">Done</span> : v.arrivedAt ? <span className="tag">On site</span> : null}
               {canEdit && v.assignee && !v.finishedAt && (
