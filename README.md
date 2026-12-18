@@ -6,6 +6,7 @@ A working prototype for property management firms in Portugal and Spain. It addr
 - **Knowledge concentrated in individuals (2).** Each property has a page with its quirks, tenants, vendors, invoicing exceptions and a full log. It shows on the request being handled, and finishing a request adds to it. Someone's work is covered or handed over in one step.
 - **Decision concentration at leadership (1).** Rules set by the team lead answer the common decisions. The rest reach the lead with the facts and similar past decisions, and an answer can become a rule.
 - **Busy and quiet seasons (additional context).** The team lead plans Peak and Quiet periods. New requests follow that mode's time limits; open ones keep theirs. Seasonal staff hand their work back after their last day, rules can apply in one mode only, and each property records what it is used for.
+- **Field capacity (additional context).** The team lead plans the field team's day. Each person's day counts the work and the drive. When an emergency lands on a full day, the planner drafts which flexible visits move, and why. Fixed visits never move, and nothing changes until the team lead confirms.
 
 Why these three, the design for problem 3, the trade-offs and what a real firm would need are in the [scope document](docs/scope.md).
 
@@ -20,7 +21,7 @@ npm start
 
 Open http://localhost:3000 and sign in with an account below. The sign-in page lists them too. Every account uses the password `demo`.
 
-Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 6 rules, 25 decisions, a seasonal coordinator and a quiet month planned three weeks ahead. **Reset demo data** in the sidebar starts over.
+Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 6 rules, 25 decisions, a seasonal coordinator, a quiet month planned three weeks ahead, and a Lisbon field team of four with a full day of visits. **Reset demo data** in the sidebar starts over.
 
 - Tests: `npm test` (about 10 seconds).
 - Port 3000 taken: `PORT=3001 npm start` (PowerShell: `$env:PORT=3001; npm start`).
@@ -33,10 +34,11 @@ Sample data is created on the first start: 50 properties, 12 vendors, 16 open re
 | Carmen López, `carmen@desk.test` | Team lead | Every request and alert. Assigns work to anyone, answers decisions. |
 | Ana Costa, `ana@desk.test`<br>Javier Ruiz, `javier@desk.test` | Coordinators | Their own requests, unassigned ones, and a colleague's while covering for them. A colleague's request in progress, on hold or done shows read only on its property page. |
 | Rui Santos, `rui@desk.test` | Seasonal coordinator | The same as a coordinator, until his last day (20 days after the sample data is created). After it he can't sign in, and work handed to him goes back. |
+| Nuno Pires, Marco Dias (seasonal), Inês Rocha, Paula Gomes | Field team, Lisbon | They don't sign in. The team lead plans their day on **Field team**, and the office marks when they are on site and done. |
 
 To switch, click **Sign out** (bottom left). A browser keeps one sign-in for all tabs, so open a private window to see two people side by side.
 
-## Walkthrough (about 12 minutes)
+## Walkthrough (about 15 minutes)
 
 Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of WhatsApp or email and posts to the app's real webhook.
 
@@ -71,6 +73,15 @@ Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of 
 3. Click **Log a call or visit** and log "The bathroom extractor fan is noisy". It is Normal and must start within 3 working days instead of 2, and shows **Arrived in Peak**. Requests already open keep their deadlines. On **Decisions**, the team lead's share is now measured since Peak started, against the last Peak if there was one.
 4. On **Properties**, filter by Javier Ruiz, click **Hand over**, choose **Rui Santos** and tick the properties. **Operating modes** shows where each goes back after Rui's last day. Under **Seasonal staff**, set his last day to today and click **Skip ahead 1 day**: Javier has them back, and each property's log says why.
 5. Open any property and click **Plan a use**: a holiday let until the end of next month. It shows on the property, on its requests, and on **Operating modes**.
+
+### 5. A full day in the field
+
+The skips above moved the clock past the sample day, so click **Reset demo data** first.
+
+1. As Carmen, open **Field team**. Each person's day counts the work and the drive: from home to the first visit, between visits and back home. Fixed visits, such as a changeover before guests arrive, never move.
+2. Click **Log a call or visit** and log "Water is pouring through the bathroom ceiling" at LIS-019. It is an Emergency. Under **Field team** on the request, click **Send someone**, then **Send today**. The bell shows **Nobody sent**.
+3. Open **Field team**. The draft gives the flood to Marco Dias, who works in that zone, and moves his yearly safety inspection to Nuno Pires, who has room. Each move gives its reason. Nothing has changed yet.
+4. Click **Confirm**. The alert clears, and the moves are in the request's and properties' logs. On the request, click **On site**: otherwise **Nobody on site** is raised 2 hours after the flood came in.
 
 Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.
 
@@ -112,7 +123,7 @@ Import the repository in Vercel and deploy. No settings are needed: `vercel.json
 
 ```
 server/domain      ranking, time limits and decision rules, no database
-server/services    what the app does: intake, triage, requests, decisions, knowledge
+server/services    what the app does: intake, triage, requests, decisions, knowledge, field team
 server/providers   outside services, real and mock
 server/db          SQLite schema, queries, sample data (data.sqlite)
 web/src            React screens

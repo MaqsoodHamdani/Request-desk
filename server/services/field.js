@@ -8,7 +8,6 @@ import { shortSummary } from '../domain/text.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
 import { isDay } from './modes.js';
 
-const LEVEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 const SKILL = { cleaning: 'cleaning', maintenance: 'maintenance' };
 
 /** Why a visit sits where it does on the board. */
@@ -16,7 +15,7 @@ function why(v) {
   if (v.level === 'emergency') return 'Emergency: goes first';
   if (v.fixed) return `Fixed, ${v.windowFrom}–${v.windowTo}: never moved by the planner`;
   const key = v.importance === 'key' ? 'key property' : null;
-  if (v.dueAt) return [LEVEL[v.level], `due ${shownDay(v.dueAt, v.country)}`, key].filter(Boolean).join(', ');
+  if (v.dueAt) return [`Due ${shownDay(v.dueAt, v.country)}`, key].filter(Boolean).join(', '); // the priority shows beside it
   return `Flexible${key ? `, ${key}` : ''}: can move to another day`;
 }
 

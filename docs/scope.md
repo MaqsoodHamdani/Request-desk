@@ -188,3 +188,27 @@ In order of impact:
 - **Use-aware notes and targets.** Notes tagged with the use they were written under, and targets that depend on use, such as a faster turnaround between holiday guests.
 
 The mode settings are placeholders to tune with the firm, like the other settings in section 4.
+
+## 6. Additional context: the field team's capacity is finite
+
+**The problem.** A few people do the physical work: cleaning between guests, inspections and repairs. Their hours are fixed, travel eats into them, and some work can't move, such as a changeover before guests arrive. An emergency on a full day means something else gives way. Today that choice is made by phone, and nobody records why.
+
+**Built.**
+- **Requests, visits and assignments are separate.** A request is the problem. A visit is physical work on one day, and a request can have several. The visit's assignee says who does it, and every change is in the log. Scheduled work, such as changeovers and inspections, is a visit with no request.
+- **Each day counts work and travel.** It includes the drive from home to the first visit, between visits, and back home, against the person's hours. Travel comes from a zone-to-zone table: 15 minutes within a zone and 45 between zones, as placeholders. Visits in one zone are done together.
+- **A visit's deadline follows its request,** read live, so a priority change moves it too. The team lead can set a date instead.
+- **A placing order the team can predict.** Emergencies go first, then fixed visits, then the rest by deadline, then priority. A key property only decides between visits of the same priority.
+- **Drafts, not changes.** When a visit waits for someone, the planner drafts a plan. It gives the visit to whoever needs the fewest moves, and only visits it outranks can move. A moved visit goes to a colleague with room that day before it waits until tomorrow, never past its deadline. Each move gives its reason. Nothing changes until the team lead confirms, and a draft that went stale in the meantime is refused.
+- **Never silent.** Fixed visits and work already under way never move. When no plan works, the board says who is full and with what. An Emergency nobody was given raises an alert at once, and one with nobody on site after 2 hours raises another.
+- **Seasonal field staff** use the same first and last day as seasonal office staff. Outside those days they aren't planned, and their visits wait for someone again.
+
+**Trade-offs.**
+- **Minutes, not a timeline.** The planner checks that a day fits, not that the drive before a fixed visit arrives inside its window. That is the next step once the firm's days are that tight.
+- **Field staff don't sign in.** The office marks arrival and completion when they call in. A phone app and location tracking are a separate product.
+- **The sample field team works in Lisbon only.** Elsewhere the request page says to send a vendor.
+
+**Next, in order.** Designed, not built.
+1. **Waiting for the zone to fill.** Normal and Low visits wait for a day the person is already in that zone, never past their deadline.
+2. **Out of capacity goes to a vendor** through the existing decision flow: rules by type and amount, then the team lead. Moving a fixed visit becomes a logged decision by the team lead.
+
+**Design only.** Real routing and live traffic. Several people on one visit, which needs an assignment table. Matching on more than one skill. Vendors' own calendars. Planning more than one day ahead.

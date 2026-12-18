@@ -60,6 +60,9 @@ export const DUE_VERB = { check: 'Check', not_started: 'Start', on_hold: 'Resume
 
 export const LANGUAGE = { en: 'English', pt: 'Portuguese', es: 'Spanish' };
 /** "1 job", "2 jobs" */
+/** 90 → "1h 30m" */
+export const mins = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`);
+
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export const initials = (name) => name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase();
@@ -95,6 +98,11 @@ export function activityText(a) {
     }
     case 'decision_reopened': return `${a.fromValue === 'told' ? 'Answer' : ANSWER_LABEL[a.fromValue]} taken back${by}: ${a.toValue}. The team lead decides`;
     case 'decision_withdrawn': return `Decision withdrawn${by}: ${a.toValue}`;
+    case 'visit_planned': return `Field visit added for ${a.toValue}${by}`;
+    case 'visit_assigned': return a.fromValue === a.toValue ? `Field visit changed${by}: ${a.reason}`
+      : `${a.toValue ? `Field visit given to ${a.toValue}` : 'Field visit waiting for someone'}${a.fromValue ? `, was ${a.fromValue}` : ''}${by}: ${a.reason}`;
+    case 'visit_arrived': return `${a.toValue} on site${who ? `, marked by ${who}` : ''}: ${a.reason}`;
+    case 'visit_finished': return `${a.toValue} finished the visit${who ? `, marked by ${who}` : ''}: ${a.reason}`;
     default: return a.type;
   }
 }
