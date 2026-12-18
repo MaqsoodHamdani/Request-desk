@@ -1,7 +1,7 @@
 // The field team's day: who does which visit, and a draft for each visit waiting for someone.
 // A draft changes nothing. Only the team lead's confirm moves anyone, and it is logged with the reasons.
 import { tx } from '../db/connection.js';
-import { activeOn, dayLoad, placingOrder, propose, shownDay, travel } from '../domain/plan.js';
+import { activeOn, dayLoad, nextDay, placingOrder, propose, shownDay, travel, zoneDay } from '../domain/plan.js';
 import { finishDueAt, localDate } from '../domain/targets.js';
 import { ZONES } from '../domain/weights.js';
 import { shortSummary } from '../domain/text.js';
@@ -20,9 +20,11 @@ function why(v) {
 }
 
 /** What the planner compares: a draft still stands if the same visits go to the same people on the same days. */
-const signature = (p) => JSON.stringify([p.to?.id ?? null, p.moves.map((m) => [m.visitId, m.toId, m.day])]);
+const signature = (p) => JSON.stringify([p.to?.id ?? null, p.day, p.moves.map((m) => [m.visitId, m.toId, m.day])]);
+// How far ahead a Normal or Low visit may wait for its zone to fill, at most. Its deadline usually comes first.
+const WAIT_DAYS = 7;
 
-export function makeField({ db, repos, clock, access }) {
+export function makeField({ db, repos, clock, access, decisions }) {
   // ponytail: the field team is in Lisbon, so its days are Lisbon days.
   const today = () => localDate(clock.now(), 'PT');
   const mustLead = (actor, what) => { if (actor.role !== 'lead') throw forbidden(`Only a team lead can ${what}`); };
@@ -38,18 +40,27 @@ export function makeField({ db, repos, clock, access }) {
       assigneeId: v.assigneeId, assignee: v.assigneeId ? { id: v.assigneeId, name: v.assigneeName } : null,
       dueAt: v.dueAt ?? (v.requestId ? finishDueAt(v.level, v.receivedAt, v.mode) : null), dueSet: Boolean(v.dueAt),
       assignedAt: v.assignedAt, arrivedAt: v.arrivedAt, finishedAt: v.finishedAt, locked: Boolean(v.arrivedAt || v.finishedAt),
+      vendor: v.contractorId ? { id: v.contractorId, name: v.vendorName } : null,
     };
   }
 
-  /** The day's visits. One given to someone not working that day waits for someone again. */
+  /** The day's visits for the field team: not those handed to a vendor. One given to someone not working that day waits for someone again. */
   function dayVisits(day, team) {
     const on = new Set(team.filter((p) => activeOn(p, day)).map((p) => p.id));
-    return repos.visits.onDay(day).map(toVisit).map((v) => (!v.assigneeId || on.has(v.assigneeId) ? v
+    return repos.visits.onDay(day).filter((v) => !v.contractorId).map(toVisit).map((v) => (!v.assigneeId || on.has(v.assigneeId) ? v
       : { ...v, assigneeId: null, assignee: null, why: `${v.assignee.name} isn't working that day` }));
   }
 
+  /** Where a visit waiting for someone should go: a later day when its zone fills, else today, moving others if it must. */
+  function plan(day, team, visits, visit) {
+    const ahead = ['normal', 'low'].includes(visit.level)
+      ? Array.from({ length: WAIT_DAYS }).reduce((days) => [...days, nextDay(days.at(-1) ?? day)], []).map((d) => ({ day: d, visits: dayVisits(d, team) })) : [];
+    const wait = zoneDay({ day, people: team, visits, visit, ahead });
+    return wait ? { ...wait, moves: [], fails: [] } : { ...propose({ day, people: team, visits, visit }), day };
+  }
+
   function draft(day, team, visits, visit) {
-    const p = propose({ day, people: team, visits, visit });
+    const p = plan(day, team, visits, visit);
     return { ...p, expect: signature(p) };
   }
 
@@ -98,28 +109,38 @@ export function makeField({ db, repos, clock, access }) {
     const visits = dayVisits(day, team);
     const visit = visits.find((v) => v.id === visitId);
     if (visit.assigneeId) throw conflict(`${visit.assignee.name} already does this visit`);
-    const p = propose({ day, people: team, visits, visit });
+    const p = plan(day, team, visits, visit);
     if (!p.to) throw conflict(p.reason);
     if (signature(p) !== expect) throw conflict('The day changed while you looked. Check the new draft and confirm again');
     tx(db, () => {
-      place(visit, p.to.id, day, p.reason, actor);
+      place(visit, p.to.id, p.day, p.reason, actor);
       for (const m of p.moves) place(visits.find((v) => v.id === m.visitId), m.toId, m.day, m.reason, actor);
     });
-    return { to: p.to, moves: p.moves };
+    return { to: p.to, day: p.day, moves: p.moves };
   }
 
-  /** The team lead changes a draft by hand, or a visit's deadline. */
+  /**
+   * The team lead changes a draft by hand, moves a visit, or sets its deadline. A fixed visit never moves by itself:
+   * giving it to someone else or another day is the team lead's decision, and the reason goes in the log.
+   */
   function update(visitId, patch, actor) {
     mustLead(actor, 'change who does a visit or when it is due');
     const v = mustGet(visitId);
+    if (v.vendor) throw conflict(`${v.vendor.name} does this visit`);
     tx(db, () => {
-      if ('assigneeId' in patch && patch.assigneeId !== v.assigneeId) {
-        const f = patch.assigneeId && repos.field.people().find((p) => p.id === patch.assigneeId);
-        if (patch.assigneeId && !f) throw badRequest('That person is not in the field team', 'assigneeId');
+      const toId = 'assigneeId' in patch ? patch.assigneeId : v.assigneeId;
+      const day = patch.day ?? v.day;
+      if (toId !== v.assigneeId || day !== v.day) {
+        if (day !== v.day && (!isDay(day) || day < today())) throw badRequest('Choose today or a day ahead', 'day');
+        const f = toId && repos.field.people().find((p) => p.id === toId);
+        if (toId && !f) throw badRequest('That person is not in the field team', 'assigneeId');
         if (f && f.skill !== v.skill) throw badRequest(`${f.name} doesn't do ${SKILL[v.skill]}`, 'assigneeId');
-        if (f && !activeOn(f, v.day)) throw badRequest(`${f.name} isn't working that day`, 'assigneeId');
+        if (f && !activeOn(f, day)) throw badRequest(`${f.name} isn't working that day`, 'assigneeId');
         if (f && travel(f.homeZone, v.zone) === null) throw badRequest(`${f.name} doesn't work in that city`, 'assigneeId');
-        place(v, patch.assigneeId, v.day, 'Chosen by the team lead', actor);
+        // Placing a fixed visit nobody has yet is not moving it.
+        const moving = v.fixed && (v.assigneeId || day !== v.day);
+        if (moving && !patch.reason) throw badRequest('A fixed visit moves only for a reason. Say why', 'reason');
+        place(v, toId, day, moving ? `Fixed visit moved by the team lead: ${patch.reason}` : 'Chosen by the team lead', actor);
       }
       if ('dueAt' in patch) {
         if (patch.dueAt !== null && (typeof patch.dueAt !== 'string' || Number.isNaN(Date.parse(patch.dueAt)))) throw badRequest('Give the deadline as a date and time', 'dueAt');
@@ -150,6 +171,34 @@ export function makeField({ db, repos, clock, access }) {
     return v;
   }
 
+  /**
+   * The field team has no room: an outside vendor does the visit instead. That is spending, so it goes through
+   * the decision flow like any other: a rule may approve it, otherwise the team lead decides.
+   */
+  async function toVendor(visitId, { vendorId, costCents }, actor) {
+    const v = mustGet(visitId);
+    if (!v.requestId) throw badRequest('Only a request\'s visit can go to a vendor: scheduled work has no request to decide the cost on');
+    access.mustChange(actor, repos.requests.get(v.requestId));
+    if (v.finishedAt) throw conflict('This visit is done');
+    if (v.vendor) throw conflict(`${v.vendor.name} already does this visit`);
+    const c = repos.contractors.get(vendorId);
+    if (!c) throw badRequest('That vendor does not exist', 'vendorId');
+    // Asked first: it checks the request and the amount, and changes nothing if either is wrong.
+    const decision = await decisions.ask(v.requestId, {
+      type: 'spending', costCents, question: `Send ${c.name} to ${v.label}: the field team has no room on ${shownDay(`${v.day}T12:00:00Z`, v.country)}`,
+    }, actor);
+    const r = repos.requests.get(v.requestId);
+    tx(db, () => {
+      repos.visits.update(v.id, { contractorId: c.id, assigneeId: null });
+      if (r.contractorId !== c.id) {
+        repos.requests.update(r.id, { contractorId: c.id });
+        repos.activity.insert({ requestId: r.id, actorId: actor.id, type: 'contractor_set', fromValue: r.contractorName, toValue: c.name, createdAt: clock.now().toISOString() });
+      }
+      log(v, actor, { type: 'visit_assigned', fromValue: v.assignee?.name ?? null, toValue: c.name, reason: `${v.label}. Handed to a vendor: the field team has no room` });
+    });
+    return { visit: toVisit(repos.visits.get(v.id)), decision };
+  }
+
   /** Marked from the office, when the field person calls in. */
   function mark(visitId, what, actor) {
     const v = mustGet(visitId);
@@ -173,5 +222,5 @@ export function makeField({ db, repos, clock, access }) {
     fieldTeam: Boolean(r.propertyId && repos.properties.get(r.propertyId).zone),
   });
 
-  return { board, confirm, update, add, mark, forRequest, today };
+  return { board, confirm, update, add, mark, toVendor, forRequest, today };
 }

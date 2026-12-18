@@ -130,7 +130,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const vendors = makeVendors({ repos });
   const modes = makeModes({ repos, clock, seasons });
   const decisions = makeDecisions({ db, repos, clock, properties, away, modes, llm, llmTimeoutMs: config.llmTimeoutMs });
-  const field = makeField({ db, repos, clock, access });
+  const field = makeField({ db, repos, clock, access, decisions });
   const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access, field });
   const auth = makeAuth({ repos, password: config.loginPassword ?? 'demo', active: seasons.active });
 
@@ -198,9 +198,14 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     const patch = {};
     if ('assigneeId' in body) patch.assigneeId = id(body.assigneeId, 'assigneeId');
     if ('dueAt' in body) patch.dueAt = body.dueAt;
-    if (!Object.keys(patch).length) throw badRequest('Send assigneeId or dueAt');
+    if ('day' in body) patch.day = text(body.day, 'day', { max: 10, label: 'The day' });
+    if (body.reason != null) patch.reason = text(body.reason, 'reason', { min: 5, max: 300, label: 'A reason' });
+    if (!['assigneeId', 'dueAt', 'day'].some((k) => k in patch)) throw badRequest('Send assigneeId, day or dueAt');
     return field.update(reqId(params), patch, staff);
   });
+  on('POST', '/api/visits/:id/vendor', async ({ params, body, staff }) => field.toVendor(reqId(params), {
+    vendorId: id(body.vendorId, 'vendorId', { nullable: false }), costCents: cents(body.costCents, 'costCents'),
+  }, staff));
   on('POST', '/api/visits/:id/arrived', ({ params, staff }) => field.mark(reqId(params), 'arrived', staff));
   on('POST', '/api/visits/:id/finished', ({ params, staff }) => field.mark(reqId(params), 'finished', staff));
 

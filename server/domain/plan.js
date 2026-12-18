@@ -14,6 +14,9 @@ export function travel(a, b) {
 /** Seasonal people work only from their first day to their last. */
 export const activeOn = (p, day) => (!p.startsOn || p.startsOn <= day) && (!p.endsOn || day <= p.endsOn);
 
+/** Whether someone can do a visit at all: the right skill, in their city. */
+const can = (p, v) => p.skill === v.skill && travel(p.homeZone, v.zone) !== null;
+
 export const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 const tier = (v) => (v.level === 'emergency' ? 0 : v.fixed ? 1 : 2);
@@ -63,7 +66,6 @@ const what = (v) => [v.level ? LEVEL[v.level] : null, v.dueAt ? `due ${shownDay(
  */
 export function propose({ day, people, visits, visit }) {
   const tomorrow = nextDay(day);
-  const can = (p, v) => p.skill === v.skill && travel(p.homeZone, v.zone) !== null;
   const working = people.filter((p) => activeOn(p, day));
   const candidates = working.filter((p) => can(p, visit));
   const of = (p) => visits.filter((v) => v.assigneeId === p.id);
@@ -117,4 +119,25 @@ export function propose({ day, people, visits, visit }) {
   return { to: { id: best.p.id, name: best.p.name }, moves: best.moves, fails,
     reason: best.moves.length ? `${best.p.name} has room once ${best.moves.length === 1 ? '1 visit moves' : `${best.moves.length} visits move`}${late(best) ? '' : ', and nothing waits until tomorrow'}. Nobody needs fewer moves`
       : `${best.p.name} has room: ${minutes(best.load.total)} of ${minutes(best.load.capacity)} planned with it` };
+}
+
+/**
+ * A Normal or Low visit that nobody works near today waits for a day someone already works in its zone and has room,
+ * so nobody drives across town for one small job. Never past its deadline: if the zone fills only later, it is placed today.
+ * @param {{day: string, people: object[], visits: object[], visit: object, ahead: {day: string, visits: object[]}[]}} input ahead: the next days, in order
+ * @returns {{to: {id: number, name: string}, day: string, reason: string}|null} null: place it today
+ */
+export function zoneDay({ day, people, visits, visit, ahead }) {
+  if (!['normal', 'low'].includes(visit.level) || !visit.dueAt) return null;
+  const there = (d, list) => people.filter((p) => activeOn(p, d) && can(p, visit) && list.some((v) => v.assigneeId === p.id && v.zone === visit.zone));
+  if (there(day, visits).length) return null;
+  const last = localDate(visit.dueAt, visit.country);
+  for (const a of ahead.filter((x) => x.day > day && x.day <= last)) {
+    const p = there(a.day, a.visits).find((q) => !dayLoad(q, [...a.visits.filter((v) => v.assigneeId === q.id), visit]).over);
+    if (p) {
+      return { to: { id: p.id, name: p.name }, day: a.day,
+        reason: `Nobody works in ${ZONES[visit.zone]?.label ?? 'that zone'} today. ${p.name} is there on ${shownDay(`${a.day}T12:00:00Z`, 'PT')} with room, before it is due ${shownDay(visit.dueAt, visit.country)}` };
+    }
+  }
+  return null;
 }

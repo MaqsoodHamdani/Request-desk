@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS visits (
   window_to   TEXT,
   minutes     INTEGER NOT NULL CHECK (minutes > 0),
   assignee_id INTEGER REFERENCES staff(id),
+  contractor_id INTEGER REFERENCES contractors(id), -- the field team had no room: an outside vendor does it instead
   due_at      TEXT,
   assigned_at TEXT,
   arrived_at  TEXT,

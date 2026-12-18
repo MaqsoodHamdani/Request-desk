@@ -1,6 +1,6 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { travel, dayLoad, placingOrder, propose, activeOn } from '../server/domain/plan.js';
+import { travel, dayLoad, placingOrder, propose, activeOn, zoneDay } from '../server/domain/plan.js';
 import { finishDueAt } from '../server/domain/targets.js';
 import { startApp, ANA, CARMEN } from './helpers.js';
 
@@ -261,5 +261,99 @@ describe('field: visits through the app', () => {
   test('a property with no field team can\'t have a visit', async () => {
     const id = await requestAt('MAD-019');
     assert.equal((await send(id)).status, 400);
+  });
+});
+
+describe('field: waiting for the zone to fill', () => {
+  const north = (v) => visit({ zone: 'lis-north', level: 'normal', label: 'Noisy fan at LIS-044', ...v });
+  const marcoNorth = (day) => ({ day, visits: [visit({ zone: 'lis-north', assigneeId: MARCO.id, day, minutes: 60 })] });
+
+  test('a Normal visit nobody can take in its zone today waits for a day someone works there, with room', () => {
+    const w = zoneDay({ day: DAY, people: [NUNO, MARCO], visits: [], visit: north({ dueAt: '2026-12-22T10:00:00Z' }),
+      ahead: [{ day: '2026-12-16', visits: [] }, marcoNorth('2026-12-17')] });
+    assert.deepEqual([w.to.name, w.day], ['Marco Dias', '2026-12-17']);
+    assert.match(w.reason, /Lisbon north/);
+  });
+
+  test('a Low visit that waited is still placed by its deadline', () => {
+    const w = zoneDay({ day: DAY, people: [NUNO, MARCO], visits: [], visit: north({ level: 'low', dueAt: '2026-12-16T10:00:00Z' }),
+      ahead: [{ day: '2026-12-16', visits: [] }, marcoNorth('2026-12-17')] });
+    assert.equal(w, null); // the zone fills only after it is due: placed today instead
+  });
+
+  test('no waiting when someone already works in the zone today, nor for Urgent or Emergency', () => {
+    const today = [visit({ zone: 'lis-north', assigneeId: NUNO.id })];
+    const ahead = [marcoNorth('2026-12-17')];
+    assert.equal(zoneDay({ day: DAY, people: [NUNO, MARCO], visits: today, visit: north({ dueAt: '2026-12-22T10:00:00Z' }), ahead }), null);
+    assert.equal(zoneDay({ day: DAY, people: [NUNO, MARCO], visits: [], visit: north({ level: 'urgent', dueAt: '2026-12-22T10:00:00Z' }), ahead }), null);
+  });
+
+  test('a day with no room is passed over', () => {
+    const full = { day: '2026-12-16', visits: [visit({ zone: 'lis-north', assigneeId: MARCO.id, minutes: 450 })] };
+    const w = zoneDay({ day: DAY, people: [MARCO], visits: [], visit: north({ dueAt: '2026-12-22T10:00:00Z' }), ahead: [full, marcoNorth('2026-12-17')] });
+    assert.equal(w.day, '2026-12-17');
+  });
+});
+
+describe('field: out of capacity', () => {
+  let app;
+  beforeEach(async () => { app = await startApp(); });
+  afterEach(() => app.close());
+
+  const board = async (day = '2026-12-15') => (await app.call('GET', `/api/field?day=${day}`)).body;
+  const fillEveryone = () => app.db.prepare("UPDATE visits SET fixed = 1, window_from = '09:00', window_to = '18:00' WHERE skill = 'maintenance'").run();
+  const floodVisit = async () => {
+    const { body } = await app.inbound({ from: '+351 916 220 419', text: 'Water is pouring through the bathroom ceiling' });
+    const v = (await app.call('POST', `/api/requests/${body.requestId}/visits`, { body: { minutes: 90 }, staff: CARMEN })).body;
+    return { requestId: body.requestId, visit: v };
+  };
+  const vendor = (name) => app.db.prepare('SELECT id FROM contractors WHERE name = ?').get(name).id;
+  const toVendor = (visitId, body, staff = CARMEN) => app.call('POST', `/api/visits/${visitId}/vendor`, { body, staff });
+
+  test('a vendor is a spending decision: a rule may approve it, and the visit no longer waits', async () => {
+    fillEveryone();
+    const { requestId, visit: v } = await floodVisit();
+    const res = await toVendor(v.id, { vendorId: vendor('Fixa Lda'), costCents: 12000 });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.decision.type, 'spending');
+    assert.equal(res.body.decision.status, 'approved'); // the sample rule approves up to €200 anywhere
+    const r = await app.detail(requestId);
+    assert.equal(r.contractor.name, 'Fixa Lda');
+    assert.equal(r.visits[0].vendor.name, 'Fixa Lda');
+    assert.ok(!(await board()).waiting.some((w) => w.visit.id === v.id));
+    await app.call('POST', '/api/demo/skip', { body: { hours: 1 }, staff: CARMEN });
+    assert.ok(!(await app.call('GET', '/api/alerts')).body.open.some((a) => a.type === 'no_field' && a.request.id === requestId));
+  });
+
+  test('above what the rules allow, the vendor waits for the team lead', async () => {
+    const { visit: v } = await floodVisit();
+    const res = await toVendor(v.id, { vendorId: vendor('Fixa Lda'), costCents: 90000 });
+    assert.equal(res.body.decision.status, 'waiting');
+  });
+
+  test('a scheduled visit has no request to decide on, so it can\'t go to a vendor', async () => {
+    const [stop] = (await board()).people.find((p) => p.name === 'Nuno Pires').stops.filter((s) => !s.requestId);
+    assert.equal((await toVendor(stop.id, { vendorId: vendor('Fixa Lda'), costCents: 12000 })).status, 400);
+  });
+
+  test('moving a fixed visit is the team lead\'s decision, with a reason in the log', async () => {
+    const fixed = (await board()).people.find((p) => p.name === 'Nuno Pires').stops.find((s) => s.fixed);
+    const move = (body, staff = CARMEN) => app.call('PATCH', `/api/visits/${fixed.id}`, { body, staff });
+    assert.equal((await move({ day: '2026-12-16' })).status, 400);
+    assert.equal((await move({ day: '2026-12-16', reason: 'Tenant asked to move the boiler service' }, ANA)).status, 403);
+    assert.equal((await move({ day: '2026-12-16', reason: 'Tenant asked to move the boiler service' })).status, 200);
+    const tomorrow = (await board('2026-12-16')).people.find((p) => p.name === 'Nuno Pires').stops.find((s) => s.id === fixed.id);
+    assert.equal(tomorrow.windowFrom, fixed.windowFrom);
+    const log = (await app.call('GET', `/api/properties/${fixed.property.id}`)).body.log;
+    assert.ok(log.some((a) => a.type === 'visit_assigned' && /Tenant asked to move/.test(a.reason)));
+  });
+
+  test('a Normal visit in a zone nobody works in today is drafted for the day someone is there', async () => {
+    const id = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-044') }, staff: CARMEN })).body.id;
+    const { body: v } = await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: CARMEN });
+    const { proposal } = (await board()).waiting.find((w) => w.visit.id === v.id);
+    assert.deepEqual([proposal.to.name, proposal.day], ['Marco Dias', '2026-12-16']);
+    assert.equal((await app.call('POST', '/api/field/confirm', { body: { visitId: v.id, expect: proposal.expect }, staff: CARMEN })).status, 200);
+    assert.deepEqual([(await app.detail(id)).visits[0].day, (await app.detail(id)).visits[0].assignee.name], ['2026-12-16', 'Marco Dias']);
   });
 });

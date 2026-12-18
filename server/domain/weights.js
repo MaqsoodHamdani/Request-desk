@@ -49,6 +49,7 @@ export const ZONES = {
   'lis-centre': { label: 'Lisbon centre', city: 'Lisboa' },
   'lis-east': { label: 'Lisbon east', city: 'Lisboa' },
   'lis-west': { label: 'Lisbon west', city: 'Lisboa' },
+  'lis-north': { label: 'Lisbon north', city: 'Lisboa' },
 };
 export const TRAVEL_MINUTES = { sameZone: 15, otherZone: 45 };
 

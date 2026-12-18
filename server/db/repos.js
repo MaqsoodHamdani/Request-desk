@@ -47,8 +47,9 @@ const PROPERTY_SELECT = `
 
 const VISIT_SELECT = `
   SELECT v.*, p.ref AS property_ref, p.address AS property_address, p.country, p.zone, p.importance,
-         s.name AS assignee_name, r.level, r.received_at, r.mode, r.status AS request_status
+         s.name AS assignee_name, c.name AS vendor_name, r.level, r.received_at, r.mode, r.status AS request_status
   FROM visits v
+  LEFT JOIN contractors c ON c.id = v.contractor_id
   JOIN properties p ON p.id = v.property_id
   LEFT JOIN staff s ON s.id = v.assignee_id
   LEFT JOIN requests r ON r.id = v.request_id`;
@@ -121,8 +122,8 @@ export function makeRepos(db) {
       get: (id) => one(`${VISIT_SELECT} WHERE v.id = ?`, id),
       onDay: (day) => all(`${VISIT_SELECT} WHERE v.day = ? ORDER BY v.id`, day),
       ofRequest: (requestId) => all(`${VISIT_SELECT} WHERE v.request_id = ? ORDER BY v.day, v.id`, requestId),
-      /** Not finished, for requests still open. */
-      openForRequests: () => all(`${VISIT_SELECT} WHERE v.request_id IS NOT NULL AND v.finished_at IS NULL AND r.status <> 'closed'`),
+      /** Not finished and not handed to a vendor, for requests still open. */
+      openForRequests: () => all(`${VISIT_SELECT} WHERE v.request_id IS NOT NULL AND v.finished_at IS NULL AND v.contractor_id IS NULL AND r.status <> 'closed'`),
       insert: (v) => insert(db, 'visits', v),
       update: (id, patch) => update(db, 'visits', id, patch),
     },

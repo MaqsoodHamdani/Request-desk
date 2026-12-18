@@ -44,7 +44,7 @@ const NUNO = 5, MARCO = 6, INES = 7, PAULA = 8;
 const LIS_ZONES = {
   'Rua da Prata': 'lis-centre', 'Rua dos Fanqueiros': 'lis-centre',
   'Rua de São Bento': 'lis-west', 'Calçada do Combro': 'lis-west', 'Rua Ferreira Borges': 'lis-west',
-  'Av. Almirante Reis': 'lis-east', 'Rua Morais Soares': 'lis-east', 'Rua da Graça': 'lis-east', 'Av. de Roma': 'lis-east',
+  'Av. Almirante Reis': 'lis-east', 'Rua Morais Soares': 'lis-east', 'Rua da Graça': 'lis-east', 'Av. de Roma': 'lis-north',
 };
 // Holiday lets: commercially the most important, and cleaned between guests.
 const KEY = ['LIS-016', 'LIS-024', 'LIS-038', 'LIS-047'];
@@ -511,7 +511,7 @@ export async function seed(db, now = new Date()) {
   visit('LIS-024', 'Changeover clean', 'cleaning', 120, { assigneeId: PAULA, ...fixed('11:00', '15:00') });
   visit('LIS-014', 'Deep clean after the winter let', 'cleaning', 120, { assigneeId: PAULA });
   visit('LIS-009', 'Smoke alarm check', 'maintenance', 45, { assigneeId: NUNO, day: tomorrow });
-  visit('LIS-041', 'Window seal check', 'maintenance', 60, { assigneeId: MARCO, day: tomorrow });
+  visit('LIS-044', 'Window seal check', 'maintenance', 60, { assigneeId: MARCO, day: tomorrow }); // nobody works in Lisbon north today
   visit('LIS-016', 'Changeover clean', 'cleaning', 120, { assigneeId: INES, day: tomorrow, ...fixed('10:00', '13:00') });
 
   // A staff override already in the log: the shower lowered to Low by Ana.
