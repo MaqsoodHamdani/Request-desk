@@ -5,7 +5,7 @@ A working prototype for property management firms in Portugal and Spain. It addr
 - **Triage degradation under load (4).** Tenant messages arrive through a webhook, are ranked by urgency, and are followed until done. Late ones raise alerts.
 - **Knowledge concentrated in individuals (2).** Each property has a page with its quirks, tenants, vendors, invoicing exceptions and a full log. It shows on the request being handled, and finishing a request adds to it. Someone's work is covered or handed over in one step.
 - **Decision concentration at leadership (1).** Rules set by the team lead answer the common decisions. The rest reach the lead with the facts and similar past decisions, and an answer can become a rule.
-- **Busy and quiet seasons (additional context).** The team lead plans Peak and Quiet periods. New requests follow that mode's time limits; open ones keep theirs.
+- **Busy and quiet seasons (additional context).** The team lead plans Peak and Quiet periods. New requests follow that mode's time limits; open ones keep theirs. Seasonal staff hand their work back after their last day, rules can apply in one mode only, and each property records what it is used for.
 
 Why these three, the design for problem 3, the trade-offs and what a real firm would need are in the [scope document](docs/scope.md).
 
@@ -20,7 +20,7 @@ npm start
 
 Open http://localhost:3000 and sign in with an account below. The sign-in page lists them too. Every account uses the password `demo`.
 
-Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 6 rules, 25 decisions and a quiet month planned three weeks ahead. **Reset demo data** in the sidebar starts over.
+Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 6 rules, 25 decisions, a seasonal coordinator and a quiet month planned three weeks ahead. **Reset demo data** in the sidebar starts over.
 
 - Tests: `npm test` (about 10 seconds).
 - Port 3000 taken: `PORT=3001 npm start` (PowerShell: `$env:PORT=3001; npm start`).
@@ -32,10 +32,11 @@ Sample data is created on the first start: 50 properties, 12 vendors, 16 open re
 |---|---|---|
 | Carmen López, `carmen@desk.test` | Team lead | Every request and alert. Assigns work to anyone, answers decisions. |
 | Ana Costa, `ana@desk.test`<br>Javier Ruiz, `javier@desk.test` | Coordinators | Their own requests, unassigned ones, and a colleague's while covering for them. A colleague's request in progress, on hold or done shows read only on its property page. |
+| Rui Santos, `rui@desk.test` | Seasonal coordinator | The same as a coordinator, until his last day (20 days after the sample data is created). After it he can't sign in, and work handed to him goes back. |
 
 To switch, click **Sign out** (bottom left). A browser keeps one sign-in for all tabs, so open a private window to see two people side by side.
 
-## Walkthrough (about 10 minutes)
+## Walkthrough (about 12 minutes)
 
 Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of WhatsApp or email and posts to the app's real webhook.
 
@@ -67,7 +68,9 @@ Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of 
 
 1. Still as Carmen, open **Operating modes**. The header shows **Standard**. **Coming switches** shows what the planned quiet month changes for new requests.
 2. Click **Plan a period** and choose **Peak**, from today for two weeks. The header now shows **Peak**.
-3. Click **Log a call or visit** and log "The bathroom extractor fan is noisy". It is Normal and must start within 3 working days instead of 2, and shows **Arrived in Peak**. Requests already open keep their deadlines.
+3. Click **Log a call or visit** and log "The bathroom extractor fan is noisy". It is Normal and must start within 3 working days instead of 2, and shows **Arrived in Peak**. Requests already open keep their deadlines. On **Decisions**, the team lead's share is now measured since Peak started, against the last Peak if there was one.
+4. On **Properties**, filter by Javier Ruiz, click **Hand over**, choose **Rui Santos** and tick the properties. **Operating modes** shows where each goes back after Rui's last day. Under **Seasonal staff**, set his last day to today and click **Skip ahead 1 day**: Javier has them back, and each property's log says why.
+5. Open any property and click **Plan a use**: a holiday let until the end of next month. It shows on the property, on its requests, and on **Operating modes**.
 
 Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.
 

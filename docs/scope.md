@@ -175,17 +175,16 @@ In order of impact:
 - **Operating modes.** The team lead plans Peak and Quiet periods ahead. A mode sets the Normal and Low targets, the finish limits, and how long a request may wait on hold or for a decision. Emergency, Urgent and the danger words are the same in every mode.
 - **A request keeps the mode it arrived in.** A switch never moves work already open, and a later priority change uses the mode the request arrived in. Each request shows that mode.
 - **Days in the property's own timezone.** A period runs from 00:00 on its first day to 24:00 on its last, in Lisbon or Madrid time. This is the same clock the working-day targets already use.
-- **No silent switches.** The Modes page lists each coming switch and exactly what it changes for new requests.
-
-**Next, in order.** Designed, not built.
-1. **Compare like with like.** Response times and the team lead's share of decisions should compare a peak with the last peak, not with the quiet month before it.
-2. **Seasonal staff with an end date.** Properties they take on are recorded as loans and go back automatically on that date. Running the return twice changes nothing. If the original person has left, the property goes to the team lead and is flagged.
-3. **Spending rules by mode,** so staff can approve more on their own at peak.
-4. **A property's current use,** such as a holiday let or a monthly let, with dates, shown on the property and on its requests.
+- **Compare like with like.** In a Peak or Quiet period, the team lead's share of decisions is measured since the period started, against the last period of the same mode, or else the 30 days before it began. A peak is never judged against the quiet month before it.
+- **Seasonal staff with an end date.** Properties and requests handed to them are recorded as loans and go back to whoever handed them over the day after their last day. Running the return twice changes nothing, places changed by hand are left alone, and if the original person has also left the work goes to the team lead, with the reason in the log. After their last day they can't sign in or be handed work.
+- **Spending rules by mode.** A rule can apply in every mode, Peak only or Quiet only, so staff can approve more on their own at peak.
+- **A property's current use,** such as a holiday let or a monthly let, with dates. It shows on the property and on its requests, and uses that are about to end are listed for the team lead.
+- **No silent switches.** The Modes page lists each coming switch and exactly what it changes for new requests: the settings, the rules that switch on or off, seasonal staff leaving and uses ending.
 
 **Design only.**
 - **Booking channels by mode** (Airbnb, Booking.com, direct). Each active channel is also a source of requests: a new mock behind the existing channel interface.
 - **Whether a change of use paid off.** Occupancy, revenue and operating costs before and after, which needs the firm's booking and accounting data.
 - **Quiet periods are when lasting fixes happen.** Problem 3's "Worth fixing for good" list and focus blocks are planned into them.
+- **Use-aware notes and targets.** Notes tagged with the use they were written under, and targets that depend on use, such as a faster turnaround between holiday guests.
 
 The mode settings are placeholders to tune with the firm, like the other settings in section 4.
