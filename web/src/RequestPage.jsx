@@ -5,7 +5,7 @@ import { filterLink } from './filters.js';
 import { RequestSkeleton } from './skeletons.jsx';
 import { Icon, Level, Status, Tile } from './ui.jsx';
 import { NoteList } from './notes.jsx';
-import { Facts } from './PropertyPage.jsx';
+import { Facts, useText } from './PropertyPage.jsx';
 import { ChangePriority, MarkDone, PickProperty } from './dialogs.jsx';
 import { AnswerDecision, AskDecision } from './decisionDialogs.jsx';
 import { RequestDecisions } from './Decisions.jsx';
@@ -149,6 +149,7 @@ export function RequestPage({ id, me, staff, now, act }) {
             {r.property ? (
               <dl className="facts">
                 <dt>Address</dt><dd>{r.property.address}</dd>
+                {r.knowledge.use && <><dt>Used as</dt><dd>{useText(r.knowledge.use)}</dd></>}
                 <dt>Looked after by</dt><dd>{r.knowledge.main?.name ?? 'Nobody'}{r.knowledge.backup && `, backup ${r.knowledge.backup.name}`}</dd>
                 {r.tenant && <><dt>Tenant</dt><dd>{r.tenant.fullName}</dd>{r.tenant.phone && <><dt>Phone</dt><dd className="n">{contact(r.tenant.phone)}</dd></>}{r.tenant.email && <><dt>Email</dt><dd>{r.tenant.email}</dd></>}
                   {r.tenant.flag && <><dt>Flag</dt><dd><span className="pill level-urgent"><i />{r.tenant.flag}</span></dd></>}</>}

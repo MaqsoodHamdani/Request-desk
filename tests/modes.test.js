@@ -308,3 +308,58 @@ describe('operating modes: rules by mode', () => {
     assert.deepEqual(back.rulesOff, [rule.text]);
   });
 });
+
+describe('operating modes: a property\'s current use', () => {
+  let app, propertyId, main;
+  beforeEach(async () => {
+    app = await startApp();
+    ({ id: propertyId, main_staff_id: main } = app.db.prepare("SELECT id, main_staff_id FROM properties WHERE ref = 'LIS-007'").get());
+  });
+  afterEach(() => app.close());
+
+  const setUse = (body, staff = CARMEN) => app.call('POST', `/api/properties/${propertyId}/uses`, { body, staff });
+  const property = async () => (await app.call('GET', `/api/properties/${propertyId}`)).body;
+  const skipDays = async (n) => { for (let i = 0; i < n; i++) await app.call('POST', '/api/demo/skip', { body: { hours: 24 }, staff: CARMEN }); };
+
+  test('a use shows while it is current, and stays in the history after it ends', async () => {
+    assert.equal((await setUse({ use: 'holiday_let', startsOn: '2026-12-01', endsOn: '2026-12-16' })).status, 201);
+    assert.deepEqual((await property()).currentUse, { use: 'holiday_let', label: 'Holiday let', startsOn: '2026-12-01', endsOn: '2026-12-16' });
+    await skipDays(2);
+    const p = await property();
+    assert.equal(p.currentUse, null);
+    assert.deepEqual(p.uses.map((u) => u.use), ['holiday_let']);
+  });
+
+  test('a use with no last day carries on', async () => {
+    await setUse({ use: 'monthly_let', startsOn: '2026-12-15', endsOn: null });
+    await skipDays(3);
+    assert.equal((await property()).currentUse.use, 'monthly_let');
+  });
+
+  test('only the main person or the team lead sets it', async () => {
+    const other = main === ANA ? JAVIER : ANA;
+    assert.equal((await setUse({ use: 'holiday_let', startsOn: '2026-12-15', endsOn: '2026-12-31' }, other)).status, 403);
+    assert.equal((await setUse({ use: 'holiday_let', startsOn: '2026-12-15', endsOn: '2026-12-31' }, main)).status, 201);
+  });
+
+  test('uses may not overlap, and each one is in the property log', async () => {
+    await setUse({ use: 'holiday_let', startsOn: '2026-12-15', endsOn: '2026-12-31' });
+    assert.equal((await setUse({ use: 'monthly_let', startsOn: '2026-12-31', endsOn: '2027-03-31' })).status, 400);
+    assert.equal((await setUse({ use: 'monthly_let', startsOn: '2027-01-01', endsOn: null })).status, 201);
+    assert.equal((await setUse({ use: 'storage', startsOn: '2027-06-01', endsOn: null })).status, 400);
+    const logged = app.db.prepare("SELECT COUNT(*) AS n FROM activity WHERE type = 'use_changed' AND property_id = ?").get(propertyId).n;
+    assert.equal(logged, 2);
+  });
+
+  test('the request page shows the property\'s current use', async () => {
+    await setUse({ use: 'holiday_let', startsOn: '2026-12-01', endsOn: '2026-12-31' });
+    const r = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId }, staff: CARMEN })).body;
+    assert.equal((await app.detail(r.id)).knowledge.use.label, 'Holiday let');
+  });
+
+  test('the Modes page lists the uses that end', async () => {
+    await setUse({ use: 'holiday_let', startsOn: '2026-12-01', endsOn: '2026-12-31' });
+    const { usesEnding } = (await app.call('GET', '/api/modes')).body;
+    assert.deepEqual(usesEnding, [{ ref: 'LIS-007', label: 'Holiday let', endsOn: '2026-12-31' }]);
+  });
+});

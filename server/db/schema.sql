@@ -99,6 +99,19 @@ CREATE TABLE IF NOT EXISTS loans (
   CHECK ((property_id IS NULL) <> (request_id IS NULL) AND (request_id IS NULL) = (role <> 'assignee'))
 );
 
+-- What a property is used for, and when: a holiday let in summer, a monthly let in winter.
+-- The one in force today is the current use; past ones stay as history.
+CREATE TABLE IF NOT EXISTS property_uses (
+  id          INTEGER PRIMARY KEY,
+  property_id INTEGER NOT NULL REFERENCES properties(id),
+  use         TEXT NOT NULL CHECK (use IN ('holiday_let', 'monthly_let', 'long_let', 'other')),
+  starts_on   TEXT NOT NULL,
+  ends_on     TEXT, -- empty: no end date
+  created_by  INTEGER REFERENCES staff(id),
+  created_at  TEXT NOT NULL,
+  CHECK (ends_on IS NULL OR starts_on <= ends_on)
+);
+
 -- Operating modes by date, planned by the team lead. Days with no period run on the standard settings.
 -- Dates are days in each property's timezone, the last day included.
 CREATE TABLE IF NOT EXISTS mode_periods (
@@ -201,7 +214,8 @@ CREATE TABLE IF NOT EXISTS activity (
                                            'assigned', 'contractor_set', 'linked', 'closed',
                                            'duplicate_flagged', 'duplicate_dismissed', 'merged', 'replied',
                                            'property_added', 'people_changed', 'fact_changed', 'vendor_attached', 'vendor_detached',
-                                           'decision_asked', 'decision_answered', 'decision_withdrawn', 'decision_reopened')),
+                                           'decision_asked', 'decision_answered', 'decision_withdrawn', 'decision_reopened',
+                                           'use_changed')),
   from_value TEXT,
   to_value   TEXT,
   reason     TEXT,

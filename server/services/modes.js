@@ -4,6 +4,7 @@ import { MODES } from '../domain/weights.js';
 import { dayStart, localDate } from '../domain/targets.js';
 import { ruleText } from '../domain/decisions.js';
 import { CATEGORIES } from '../domain/categories.js';
+import { USES } from './properties.js';
 import { badRequest, forbidden, notFound } from './errors.js';
 
 const DAY = 86400_000;
@@ -62,6 +63,7 @@ export function makeModes({ repos, clock, seasons }) {
       })),
       switches,
       staffEnding: seasons.ending(),
+      usesEnding: repos.propertyUses.endingFrom(now).map((u) => ({ ref: u.ref, label: USES[u.use], endsOn: u.endsOn })),
     };
   }
 

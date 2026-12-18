@@ -105,6 +105,14 @@ export function makeRepos(db) {
       byEmail: (email) => one('SELECT * FROM staff WHERE email = ?', email),
       update: (id, patch) => update(db, 'staff', id, patch),
     },
+    propertyUses: {
+      forProperty: (propertyId) => all('SELECT * FROM property_uses WHERE property_id = ? ORDER BY starts_on DESC', propertyId),
+      /** Uses at this property sharing a day with startsOn..endsOn; an empty end date runs on for ever. */
+      overlapping: (propertyId, startsOn, endsOn) => all(`SELECT * FROM property_uses WHERE property_id = ?
+        AND starts_on <= ? AND COALESCE(ends_on, '9999-12-31') >= ?`, propertyId, endsOn ?? '9999-12-31', startsOn),
+      endingFrom: (day) => all('SELECT u.*, p.ref FROM property_uses u JOIN properties p ON p.id = u.property_id WHERE u.ends_on >= ? ORDER BY u.ends_on, p.ref', day),
+      insert: (u) => insert(db, 'property_uses', u),
+    },
     loans: {
       open: () => all(`SELECT l.*, COALESCE(p.ref, '#' || l.request_id) AS ref, s.name AS staff_name, t.name AS returns_to_name FROM loans l
         LEFT JOIN properties p ON p.id = l.property_id JOIN staff s ON s.id = l.staff_id LEFT JOIN staff t ON t.id = l.returns_to

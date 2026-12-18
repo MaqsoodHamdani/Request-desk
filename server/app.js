@@ -301,6 +301,9 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   on('GET', '/api/properties', () => properties.list());
   on('POST', '/api/properties', ({ body, staff }) => ({ status: 201, body: properties.create(propertyInput(body), staff) }));
   on('GET', '/api/properties/:id', ({ params, staff }) => properties.get(reqId(params), staff));
+  on('POST', '/api/properties/:id/uses', ({ params, body, staff }) => ({ status: 201, body: properties.addUse(reqId(params), {
+    use: body.use, startsOn: body.startsOn, endsOn: body.endsOn ?? null,
+  }, staff) }));
   on('PATCH', '/api/properties/:id', ({ params, body, staff }) => {
     const patch = {};
     for (const k of ['mainStaffId', 'backupStaffId']) if (k in body) patch[k] = id(body[k], k);

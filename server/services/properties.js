@@ -7,6 +7,12 @@ import { splitNotes, toNote } from './notes.js';
 import { searchable, toItem } from './requests.js';
 import { toJob, tradeLabel } from './vendors.js';
 import { contactKey } from '../db/repos.js';
+import { localDate } from '../domain/targets.js';
+import { isDay } from './modes.js';
+
+/** What a property can be used for. A change of use is usually seasonal. */
+export const USES = { holiday_let: 'Holiday let', monthly_let: 'Monthly let', long_let: 'Long-term let', other: 'Other use' };
+const toUse = (u) => ({ use: u.use, label: USES[u.use], startsOn: u.startsOn, endsOn: u.endsOn });
 
 /** The three facts every property should have. The labels also name a change in the log. */
 export const FACTS = { accessInfo: 'Access', shutoffInfo: 'Shut-offs', heatingInfo: 'Heating' };
@@ -91,8 +97,34 @@ export function makeProperties({ db, repos, clock, access, seasons }) {
       notes: own.notes,
       invoicing: [...own.invoicing, ...repos.notes.invoicingOfAttached(id).map(toNote)],
       openRequests: sortQueue(repos.requests.openAt(id).filter((r) => access.access(staff, r) !== 'none'), now).map((r) => toItem(r, now)),
+      currentUse: currentUse(p),
+      uses: repos.propertyUses.forProperty(id).map(toUse),
       log: log(id, staff),
     };
+  }
+
+  /** The use in force today, by the property's own date: worked out when read, so an ended one stops by itself. */
+  function currentUse(p) {
+    const today = localDate(clock.now(), p.country);
+    const u = repos.propertyUses.forProperty(p.id).find((x) => x.startsOn <= today && (!x.endsOn || today <= x.endsOn));
+    return u ? toUse(u) : null;
+  }
+
+  /** The main person or a team lead plans a use. Uses at one property never overlap; old ones stay as history. */
+  function addUse(id, { use, startsOn, endsOn }, actor) {
+    const p = mustGet(id);
+    if (!mayMove(actor, p.mainStaffId)) throw forbidden(`Only ${p.mainName} or a team lead can change what this property is used for`);
+    if (!USES[use]) throw badRequest('Choose what the property is used for', 'use');
+    if (!isDay(startsOn)) throw badRequest('Give the first day as a date', 'startsOn');
+    if (endsOn !== null && !isDay(endsOn)) throw badRequest('Give the last day as a date, or none', 'endsOn');
+    if (endsOn !== null && endsOn < startsOn) throw badRequest('The last day comes before the first', 'endsOn');
+    const clash = repos.propertyUses.overlapping(id, startsOn, endsOn)[0];
+    if (clash) throw badRequest(`It overlaps ${USES[clash.use]} from ${clash.startsOn}${clash.endsOn ? ` to ${clash.endsOn}` : ''}`, 'startsOn');
+    tx(db, () => {
+      repos.propertyUses.insert({ propertyId: id, use, startsOn, endsOn, createdBy: actor.id, createdAt: clock.now().toISOString() });
+      record(id, actor, { type: 'use_changed', toValue: USES[use], reason: `${startsOn} to ${endsOn ?? 'no end date'}` });
+    });
+    return get(id, actor);
   }
 
   /** Invoicing exceptions of the request's property and vendor. A vendor has them without a property too. */
@@ -108,7 +140,7 @@ export function makeProperties({ db, repos, clock, access, seasons }) {
     const p = mustGet(r.propertyId);
     const own = splitNotes(repos.notes.forProperty(p.id));
     return {
-      ...people(p), accessInfo: p.accessInfo, shutoffInfo: p.shutoffInfo, heatingInfo: p.heatingInfo,
+      ...people(p), accessInfo: p.accessInfo, shutoffInfo: p.shutoffInfo, heatingInfo: p.heatingInfo, use: currentUse(p),
       notes: own.notes,
       tenantNotes: r.tenantId ? repos.notes.forTenant(r.tenantId).map(toNote) : [],
       invoicing: invoicingFor(r),
@@ -207,5 +239,5 @@ export function makeProperties({ db, repos, clock, access, seasons }) {
     return get(id, actor);
   }
 
-  return { list, get, create, forRequest, invoicingFor, update, attach, detach, attachVendor };
+  return { list, get, create, forRequest, invoicingFor, update, attach, detach, attachVendor, addUse };
 }

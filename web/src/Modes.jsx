@@ -12,7 +12,7 @@ export function Modes({ me, act }) {
   const [planning, setPlanning] = useState(false);
   if (!data) return error ? <NotLoaded error={error} /> : <RequestsSkeleton what="modes" />;
   const lead = me.role === 'lead';
-  const { current, switches, periods, modes, staffEnding } = data;
+  const { current, switches, periods, modes, staffEnding, usesEnding } = data;
 
   async function remove(p) {
     const yes = await askFirst({ title: `Remove ${p.label}, ${day(p.startsOn)} to ${day(p.endsOn)}?`, text: 'Requests that arrived during it keep its time limits. New requests use whatever mode is in force.', button: 'Remove period' });
@@ -70,6 +70,13 @@ export function Modes({ me, act }) {
       </section>
 
       <Seasonal ending={staffEnding} lead={lead} act={act} />
+
+      <section className="card" aria-labelledby="uses-title">
+        <h2 id="uses-title">Property uses that end</h2>
+        {usesEnding.length ? (
+          <ul className="small">{usesEnding.map((u) => <li key={`${u.ref}-${u.endsOn}`}>{u.ref}: {u.label} until {day(u.endsOn)}</li>)}</ul>
+        ) : <p className="muted">No property has a use with an end date ahead. Plan one on the property's page.</p>}
+      </section>
 
       <section className="card flush" aria-labelledby="settings-title">
         <div className="card-head"><h2 id="settings-title">Settings by mode</h2><span className="muted small">Starting values, to tune with the firm</span></div>

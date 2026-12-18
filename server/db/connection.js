@@ -12,7 +12,8 @@ import { readFileSync } from 'node:fs';
 // 12: staff emails and sessions, for signing in.
 // 13: operating modes.
 // 14: seasonal staff, loans, rules by mode.
-const SCHEMA_VERSION = 14;
+// 15: property uses.
+const SCHEMA_VERSION = 15;
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 

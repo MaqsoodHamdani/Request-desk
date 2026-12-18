@@ -78,6 +78,7 @@ export function PropertyPage({ id, me, staff, act }) {
           <Log log={p.log} />
         </div>
         <div className="span4 stack">
+          <Uses p={p} me={me} onPlan={() => setDialog('use')} />
           <section className="card flush">
             <div className="card-head">
               <h2>Vendors <span className="n muted">{p.vendors.length}</span></h2>
@@ -118,6 +119,7 @@ export function PropertyPage({ id, me, staff, act }) {
       {dialog === 'note' && <AddNote subtitle={`${p.ref}, ${p.address}`} choices={choices} onClose={() => setDialog(null)} act={act} />}
       {dialog?.tenant && <TenantHistory tenant={dialog.tenant} onClose={() => setDialog(null)} />}
       {dialog === 'facts' && <EditFacts p={p} path={path} onClose={() => setDialog(null)} act={act} />}
+      {dialog === 'use' && <PlanUse p={p} path={path} onClose={() => setDialog(null)} act={act} />}
     </>
   );
 }
@@ -185,5 +187,42 @@ function Log({ log }) {
       ))}</ol> : <Empty title={log.length ? 'No matches' : 'Nothing here yet'}>{log.length ? 'Nothing in the log matches these filters.' : 'Requests, notes and changes appear here by themselves.'}</Empty>}
       {found.length > shown.length && <div className="bell-foot"><button type="button" className="button" onClick={() => setAll(true)}>Show all {found.length}</button></div>}
     </section>
+  );
+}
+
+const shownDay = (d) => date(`${d}T12:00:00Z`);
+export const useText = (u) => `${u.label}${u.endsOn ? ` until ${shownDay(u.endsOn)}` : ''}`;
+const USE_OPTIONS = [['holiday_let', 'Holiday let'], ['monthly_let', 'Monthly let'], ['long_let', 'Long-term let'], ['other', 'Other use']];
+
+/** What the property is used for now, and before and after. */
+function Uses({ p, me, onPlan }) {
+  const others = p.uses.filter((u) => !(p.currentUse && u.startsOn === p.currentUse.startsOn));
+  return (
+    <section className="card">
+      <div className="card-title-row"><h2>Use</h2>{mayMove(me, p.main) && <button type="button" className="link" onClick={onPlan}>Plan a use</button>}</div>
+      <p className={p.currentUse ? 'strong' : 'muted'}>{p.currentUse ? useText(p.currentUse) : 'No use recorded for today'}</p>
+      {others.length > 0 && <ul className="small muted">{others.map((u) => <li key={u.startsOn}>{u.label}, {shownDay(u.startsOn)} to {u.endsOn ? shownDay(u.endsOn) : 'no end date'}</li>)}</ul>}
+    </section>
+  );
+}
+
+function PlanUse({ p, path, onClose, act }) {
+  const [form, setForm] = useState({ use: 'holiday_let', startsOn: '', endsOn: '' });
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    if (await act('POST', `${path}/uses`, { ...form, endsOn: form.endsOn || null }, 'Use saved')) onClose();
+    else setBusy(false);
+  }
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  return (
+    <Dialog title={`Plan a use for ${p.ref}`} subtitle="For example a holiday let in summer and a monthly let in winter. Past uses stay in the log." onClose={onClose} onSubmit={save}
+      footer={<><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy}>Save use</button></>}>
+      <Field label="Used as"><select value={form.use} onChange={set('use')} autoFocus>{USE_OPTIONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
+      <div className="two">
+        <Field label="First day"><input type="date" required value={form.startsOn} onChange={set('startsOn')} /></Field>
+        <Field label="Last day" hint="Empty: no end date"><input type="date" value={form.endsOn} onChange={set('endsOn')} /></Field>
+      </div>
+    </Dialog>
   );
 }

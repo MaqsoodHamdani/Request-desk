@@ -123,7 +123,13 @@ export function logText(e) {
     case 'property_added': return `Property added: ${to}`;
     case 'vendor_attached': return `Vendor attached: ${to}`;
     case 'vendor_detached': return `Vendor detached: ${from}`;
-    case 'people_changed': return !from ? `${what} set to ${to}` : to ? `${what} changed from ${from} to ${to}` : `${what} removed: ${from}`;
+    case 'people_changed': {
+      // The reason may say why after the role: "Main person: Rui Santos's last day has passed".
+      const [role, why] = what.split(': ');
+      const text = !from ? `${role} set to ${to}` : to ? `${role} changed from ${from} to ${to}` : `${role} removed: ${from}`;
+      return why ? `${text}. ${why[0].toUpperCase()}${why.slice(1)}` : text;
+    }
+    case 'use_changed': return `Use: ${to}, ${what}`;
     case 'fact_changed': return !from ? `${what} recorded: ${to}` : to ? `${what} changed to: ${to}. Before: ${from}` : `${what} cleared. Before: ${from}`;
     case 'classified': return 'Category changed';
     default: return activityText({ ...e, actor: null }).trim() + (e.vendor ? ` (${e.vendor})` : '');
