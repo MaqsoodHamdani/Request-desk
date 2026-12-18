@@ -110,6 +110,14 @@ export function makeRepos(db) {
       remove: (tokenHash) => db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash),
       removeExpired: (nowMs) => db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowMs),
     },
+    modePeriods: {
+      list: () => all('SELECT m.*, s.name AS created_by_name FROM mode_periods m LEFT JOIN staff s ON s.id = m.created_by ORDER BY m.starts_on'),
+      get: (id) => one('SELECT * FROM mode_periods WHERE id = ?', id),
+      /** Periods sharing at least one day with startsOn..endsOn, both days included. */
+      overlapping: (startsOn, endsOn) => all('SELECT * FROM mode_periods WHERE starts_on <= ? AND ends_on >= ?', endsOn, startsOn),
+      insert: (p) => insert(db, 'mode_periods', p),
+      remove: (id) => db.prepare('DELETE FROM mode_periods WHERE id = ?').run(id),
+    },
     absences: {
       current: (staffId, now) => one('SELECT * FROM absences WHERE staff_id = ? AND back_at > ? ORDER BY id DESC LIMIT 1', staffId, now),
       latest: (staffId) => one('SELECT * FROM absences WHERE staff_id = ? ORDER BY id DESC LIMIT 1', staffId),

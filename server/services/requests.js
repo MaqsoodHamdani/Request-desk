@@ -54,6 +54,7 @@ export function toItem(r, now) {
     tenant: r.tenantId ? { id: r.tenantId, fullName: r.tenantName } : null,
     assignee: r.assigneeId ? { id: r.assigneeId, name: r.assigneeName } : null,
     receivedAt: r.receivedAt,
+    mode: r.mode,
     respondedAt: r.respondedAt,
     dueAt: due?.dueAt ?? null,
     dueType: due?.type ?? null,

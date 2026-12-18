@@ -81,7 +81,20 @@ CREATE TABLE IF NOT EXISTS requests (
   external_id     TEXT,
   duplicate_of    INTEGER REFERENCES requests(id),
   merged_into     INTEGER REFERENCES requests(id),
-  merged_at       TEXT -- into the request that merged_into names now
+  merged_at       TEXT, -- into the request that merged_into names now
+  mode            TEXT NOT NULL DEFAULT 'standard' CHECK (mode IN ('standard', 'peak', 'quiet')) -- operating mode it arrived in; keeps its time limits
+);
+
+-- Operating modes by date, planned by the team lead. Days with no period run on the standard settings.
+-- Dates are days in each property's timezone, the last day included.
+CREATE TABLE IF NOT EXISTS mode_periods (
+  id         INTEGER PRIMARY KEY,
+  mode       TEXT NOT NULL CHECK (mode IN ('peak', 'quiet')),
+  starts_on  TEXT NOT NULL,
+  ends_on    TEXT NOT NULL,
+  created_by INTEGER REFERENCES staff(id),
+  created_at TEXT NOT NULL,
+  CHECK (starts_on <= ends_on)
 );
 
 CREATE TABLE IF NOT EXISTS notes (

@@ -1,6 +1,7 @@
-import { test, describe } from 'node:test';
+import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { dueAt, finishDueAt, limits, modeAt } from '../server/domain/targets.js';
+import { startApp, ANA, CARMEN } from './helpers.js';
 
 const PEAK = [{ mode: 'peak', startsOn: '2027-06-01', endsOn: '2027-08-31' }];
 
@@ -63,5 +64,80 @@ describe('operating modes: which mode a request arrives in', () => {
 
   test('a request with no property uses Lisbon', () => {
     assert.equal(modeAt(PEAK, '2027-08-31T22:30:00Z', null), 'peak');
+  });
+});
+
+describe('operating modes: through the app', () => {
+  // NOW is Tuesday 15 Dec 2026. The seed plans Quiet from 5 Jan to 1 Feb 2027.
+  let app;
+  beforeEach(async () => { app = await startApp(); });
+  afterEach(() => app.close());
+
+  const addPeriod = (body, staff = CARMEN) => app.call('POST', '/api/modes/periods', { body, staff });
+  const newRequest = async (text = 'The bathroom extractor fan is noisy') =>
+    (await app.call('POST', '/api/requests', { body: { text, channel: 'phone', propertyId: app.propertyId('LIS-007') }, staff: CARMEN })).body;
+  const modes = async (staff = CARMEN) => (await app.call('GET', '/api/modes', { staff })).body;
+
+  test('a Normal request arriving in Peak gets the Peak target', async () => {
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' })).status, 201);
+    const r = await newRequest();
+    assert.equal(r.level, 'normal');
+    assert.equal(r.mode, 'peak');
+    assert.equal(r.dueAt, dueAt('normal', r.receivedAt, 'PT', 'peak')); // 3 working days, not 2
+    assert.notEqual(r.dueAt, dueAt('normal', r.receivedAt, 'PT', 'standard'));
+  });
+
+  test('adding or removing a period does not move a request already open', async () => {
+    const before = await newRequest();
+    assert.equal(before.mode, 'standard');
+    const { body: period } = await addPeriod({ mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' });
+    const inPeak = await newRequest();
+    assert.equal((await app.detail(before.id)).dueAt, before.dueAt);
+
+    assert.equal((await app.call('DELETE', `/api/modes/periods/${period.id}`, { staff: CARMEN })).status, 200);
+    const after = await app.detail(inPeak.id);
+    assert.equal(after.mode, 'peak');
+    assert.equal(after.dueAt, inPeak.dueAt);
+  });
+
+  test('a priority change works out the deadline with the mode the request arrived in', async () => {
+    await addPeriod({ mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' });
+    const r = await newRequest();
+    const changed = await app.call('POST', `/api/requests/${r.id}/level`, { body: { level: 'low', reason: 'Cosmetic only' }, staff: CARMEN });
+    assert.equal(changed.status, 200);
+    assert.equal((await app.detail(r.id)).dueAt, dueAt('low', r.receivedAt, 'PT', 'peak'));
+  });
+
+  test('employees can see the modes but not change them', async () => {
+    assert.equal((await app.call('GET', '/api/modes', { staff: ANA })).status, 200);
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, ANA)).status, 403);
+    const [quiet] = (await modes()).periods;
+    assert.equal((await app.call('DELETE', `/api/modes/periods/${quiet.id}`, { staff: ANA })).status, 403);
+  });
+
+  test('periods that overlap, run backwards, have already ended or name no mode are refused', async () => {
+    // Quiet starts on 5 Jan: a period ending that day overlaps it, as the last day counts.
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-20', endsOn: '2027-01-05' })).status, 400);
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-31', endsOn: '2026-12-20' })).status, 400);
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-01', endsOn: '2026-12-14' })).status, 400);
+    assert.equal((await addPeriod({ mode: 'party', startsOn: '2026-12-20', endsOn: '2026-12-31' })).status, 400);
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-02-30', endsOn: '2026-12-31' })).status, 400);
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-20', endsOn: '2027-01-04' })).status, 201);
+  });
+
+  test('the summary lists what changes at each switch, and only that', async () => {
+    const m = await modes();
+    assert.equal(m.current.mode, 'standard');
+    assert.deepEqual(m.switches.map((s) => [s.on, s.from, s.to]), [['2027-01-05', 'standard', 'quiet'], ['2027-02-02', 'quiet', 'standard']]);
+    const [toQuiet] = m.switches;
+    assert.deepEqual(toQuiet.changes.find((c) => c.setting === 'Normal: start within'), { setting: 'Normal: start within', before: '2 working days', after: '1 working day' });
+    assert.ok(!toQuiet.changes.some((c) => c.setting === 'On hold before an alert')); // 24 hours in both
+    assert.ok(!toQuiet.changes.some((c) => /Emergency|Urgent/.test(c.setting)));
+  });
+
+  test('the status says which mode is in force', async () => {
+    assert.equal((await app.call('GET', '/api/status')).body.mode.mode, 'standard');
+    await addPeriod({ mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' });
+    assert.deepEqual((await app.call('GET', '/api/status')).body.mode, { mode: 'peak', label: 'Peak', until: '2026-12-31' });
   });
 });

@@ -3,6 +3,7 @@ import { tx } from '../db/connection.js';
 import { CATEGORIES } from '../domain/categories.js';
 import { badRequest } from './errors.js';
 import { findDuplicate } from './duplicates.js';
+import { modeAt } from '../domain/targets.js';
 
 export function classifiedReason(t) {
   if (t.levelSource === 'safety_rule') return `${t.reasons[0].text}. Danger words always mean Emergency.`;
@@ -40,6 +41,8 @@ export function makeIntake({ db, repos, triage, clock, away }) {
     const place = propertyId && repos.properties.get(propertyId);
     const cover = place?.mainStaffId && away.standIn(place.mainStaffId);
     const covered = Boolean(cover) && cover !== place.mainStaffId;
+    // The mode it arrives in stays with it: a later switch does not move its time limits.
+    const mode = modeAt(repos.modePeriods.list(), receivedAt, place ? place.country : null);
 
     return tx(db, () => {
       // Look again: a second copy may have been saved while AI was answering.
@@ -52,7 +55,7 @@ export function makeIntake({ db, repos, triage, clock, away }) {
         summary: t.summary, category: t.category, categorySource: t.categorySource,
         level: t.level, levelSource: t.levelSource, aiConfidence: t.aiConfidence, safetyHazard: t.safetyHazard, needsCheck: t.needsCheck,
         baseScore: t.baseScore, reasons: t.reasons, status: 'new', receivedAt, triageNote: t.triageNote,
-        externalId, duplicateOf, assigneeId: covered ? place.mainStaffId : null,
+        externalId, duplicateOf, assigneeId: covered ? place.mainStaffId : null, mode,
       });
       repos.activity.insert({ requestId: id, actorId: actor?.id ?? null, type: 'created', toValue: channel, createdAt: receivedAt });
       repos.activity.insert({

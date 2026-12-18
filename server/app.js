@@ -13,6 +13,7 @@ import { makeVendors } from './services/vendors.js';
 import { makeNotes } from './services/notes.js';
 import { makeDecisions } from './services/decisions.js';
 import { makeHandover } from './services/handover.js';
+import { makeModes } from './services/modes.js';
 import { makeAway } from './services/away.js';
 import { makeAlerts } from './services/alerts.js';
 import { makeOutbox } from './services/outbox.js';
@@ -122,6 +123,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const properties = makeProperties({ db, repos, clock, access });
   const notes = makeNotes({ repos, clock });
   const handover = makeHandover({ db, repos, clock });
+  const modes = makeModes({ repos, clock });
   const vendors = makeVendors({ repos });
   const decisions = makeDecisions({ db, repos, clock, properties, away, llm, llmTimeoutMs: config.llmTimeoutMs });
   const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access });
@@ -172,7 +174,13 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     mail: mail.name,
     reviewerEmail: config.reviewerEmail || null,
     demoMode: config.demoMode,
+    mode: modes.current(),
   }));
+
+  // ---------- Operating modes ----------
+  on('GET', '/api/modes', () => modes.overview());
+  on('POST', '/api/modes/periods', ({ body, staff }) => ({ status: 201, body: modes.addPeriod(body, staff) }));
+  on('DELETE', '/api/modes/periods/:id', ({ params, staff }) => modes.removePeriod(reqId(params), staff));
 
   on('GET', '/api/staff', () => away.staff());
   on('POST', '/api/staff/:id/away', ({ params, body, staff }) => away.set(reqId(params), {

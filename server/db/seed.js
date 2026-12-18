@@ -17,6 +17,7 @@ import { CATEGORIES, categorise } from '../domain/categories.js';
 import { TYPES, euros, ruleText } from '../domain/decisions.js';
 import { score } from '../domain/scoring.js';
 import { shortSummary } from '../domain/text.js';
+import { localDate } from '../domain/targets.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -433,8 +434,11 @@ export async function seed(db, now = new Date()) {
 
   const ids = tx(db, () => {
     db.exec('UPDATE requests SET duplicate_of = NULL, merged_into = NULL');
-    for (const t of ['settings', 'absences', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
-    return seedBase(db, repos, now);
+    for (const t of ['mode_periods', 'settings', 'absences', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
+    const base = seedBase(db, repos, now);
+    // A quiet month ahead, so the team lead sees a planned switch. Today runs on the standard settings.
+    repos.modePeriods.insert({ mode: 'quiet', startsOn: localDate(+now + 21 * DAY, 'PT'), endsOn: localDate(+now + 48 * DAY, 'PT'), createdBy: CARMEN, createdAt: new Date(now).toISOString() });
+    return base;
   });
 
   const triage = makeTriage({ repos, llm: noneLlm });

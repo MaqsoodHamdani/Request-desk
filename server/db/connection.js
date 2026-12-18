@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs';
 // 8: alerts cleared by hand.
 // 9: rules in plain words, and what AI said about them.
 // 12: staff emails and sessions, for signing in.
-const SCHEMA_VERSION = 12;
+// 13: operating modes.
+const SCHEMA_VERSION = 13;
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 
