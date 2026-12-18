@@ -42,3 +42,15 @@ export const CONFIDENCE_LIMIT = 70;
 
 // How long an unsure priority may wait for a person to look at it. Emergencies already have to start within the hour.
 export const CHECK_HOURS = 1;
+
+// Field work. Zones the field team drives between, and minutes from one to another: the same zone, or another
+// zone in the same city. Nobody drives between cities for a visit. Placeholders, to be tuned with the firm.
+export const ZONES = {
+  'lis-centre': { label: 'Lisbon centre', city: 'Lisboa' },
+  'lis-east': { label: 'Lisbon east', city: 'Lisboa' },
+  'lis-west': { label: 'Lisbon west', city: 'Lisboa' },
+};
+export const TRAVEL_MINUTES = { sameZone: 15, otherZone: 45 };
+
+// An Emergency someone is sent to: they must be there within this many hours of it arriving.
+export const ON_SITE_HOURS = 2;

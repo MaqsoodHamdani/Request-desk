@@ -17,7 +17,8 @@ import { CATEGORIES, categorise } from '../domain/categories.js';
 import { TYPES, euros, ruleText } from '../domain/decisions.js';
 import { score } from '../domain/scoring.js';
 import { shortSummary } from '../domain/text.js';
-import { localDate } from '../domain/targets.js';
+import { dayStart, localDate } from '../domain/targets.js';
+import { nextDay } from '../domain/plan.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -31,6 +32,22 @@ const STAFF = [
   { name: 'Rui Santos', email: 'rui@desk.test', role: 'coordinator' }, // seasonal: last day set below
 ];
 const ANA = 1, JAVIER = 2, CARMEN = 3, RUI = 4;
+
+// The field team works in Lisbon only; elsewhere the firm sends vendors. Marco works the busy weeks, like Rui.
+const FIELD = [
+  { name: 'Nuno Pires', email: 'nuno@field.test', skill: 'maintenance', homeZone: 'lis-centre', hoursPerDay: 8 },
+  { name: 'Marco Dias', email: 'marco@field.test', skill: 'maintenance', homeZone: 'lis-east', hoursPerDay: 8, seasonal: true },
+  { name: 'Inês Rocha', email: 'ines@field.test', skill: 'cleaning', homeZone: 'lis-west', hoursPerDay: 7 },
+  { name: 'Paula Gomes', email: 'paula@field.test', skill: 'cleaning', homeZone: 'lis-centre', hoursPerDay: 6 },
+];
+const NUNO = 5, MARCO = 6, INES = 7, PAULA = 8;
+const LIS_ZONES = {
+  'Rua da Prata': 'lis-centre', 'Rua dos Fanqueiros': 'lis-centre',
+  'Rua de São Bento': 'lis-west', 'Calçada do Combro': 'lis-west', 'Rua Ferreira Borges': 'lis-west',
+  'Av. Almirante Reis': 'lis-east', 'Rua Morais Soares': 'lis-east', 'Rua da Graça': 'lis-east', 'Av. de Roma': 'lis-east',
+};
+// Holiday lets: commercially the most important, and cleaned between guests.
+const KEY = ['LIS-016', 'LIS-024', 'LIS-038', 'LIS-047'];
 
 // ---------- Properties: 30 in Portugal, 20 in Spain ----------
 const CITY = {
@@ -94,6 +111,8 @@ function buildProperties() {
         shutoffInfo: p.shutoff[i % p.shutoff.length],
         heatingInfo: ref === 'LIS-014' ? LIS014_HEATING : p.heating[i % p.heating.length],
         ...peopleFor(ref, c.country, i),
+        zone: prefix === 'LIS' ? Object.entries(LIS_ZONES).find(([street]) => address.startsWith(street))[1] : null,
+        importance: KEY.includes(ref) ? 'key' : 'standard',
       };
       // 15 properties have at least one pinned field still empty ("Not recorded yet").
       if ([2, 5, 8].includes(i % 10) && ref !== 'LIS-014') {
@@ -435,10 +454,13 @@ export async function seed(db, now = new Date()) {
 
   const ids = tx(db, () => {
     db.exec('UPDATE requests SET duplicate_of = NULL, merged_into = NULL');
-    for (const t of ['property_uses', 'loans', 'mode_periods', 'settings', 'absences', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
+    for (const t of ['visits', 'property_uses', 'loans', 'mode_periods', 'settings', 'absences', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
     const base = seedBase(db, repos, now);
     // Rui works the busy weeks only: his last day is the day before the quiet month starts.
     repos.staff.update(RUI, { endsOn: localDate(+now + 20 * DAY, 'PT') });
+    for (const { seasonal, ...f } of FIELD) {
+      repos.staff.insert({ ...f, role: 'field', ...(seasonal && { startsOn: localDate(+now - 45 * DAY, 'PT'), endsOn: localDate(+now + 20 * DAY, 'PT') }) });
+    }
     // A quiet month ahead, so the team lead sees a planned switch. Today runs on the standard settings.
     repos.modePeriods.insert({ mode: 'quiet', startsOn: localDate(+now + 21 * DAY, 'PT'), endsOn: localDate(+now + 48 * DAY, 'PT'), createdBy: CARMEN, createdAt: new Date(now).toISOString() });
     return base;
@@ -464,6 +486,33 @@ export async function seed(db, now = new Date()) {
       repos.activity.insert({ requestId: id, actorId: assignee, type: 'status_changed', fromValue: 'new', toValue: status, reason: holdReason, createdAt: respondedAt });
     }
   }
+
+  // Today in the field: everyone nearly full, so an emergency means moving something.
+  const today = localDate(now, 'PT'), tomorrow = nextDay(today);
+  const visit = (ref, title, skill, minutes, extra = {}) => repos.visits.insert({
+    propertyId: ids.propIdByRef[ref], title, skill, minutes, day: today, createdAt: at(2 * DAY), ...extra,
+    assignedAt: extra.assigneeId ? at(2 * DAY) : null,
+  });
+  const fixed = (from, to) => ({ fixed: 1, windowFrom: from, windowTo: to });
+  visit('LIS-022', 'Boiler service, booked with the tenant', 'maintenance', 60, { assigneeId: NUNO, ...fixed('10:00', '11:00') });
+  const forRequest = (text) => ({ requestId: open[text], title: shortSummary(text, 50) });
+  visit('LIS-014', null, 'maintenance', 90, { assigneeId: NUNO, ...forRequest('No heating since last night, and we have a baby at home. The living room radiator is completely cold and the boiler shows a flame error again.') });
+  visit('LIS-009', 'Replace a smoke alarm battery', 'maintenance', 20, { assigneeId: NUNO });
+  // The tenant hands the keys back today: it can't wait.
+  visit('LIS-035', 'Move-out inspection', 'maintenance', 60, { assigneeId: NUNO, dueAt: new Date(+new Date(dayStart(tomorrow, 'PT')) - 6 * HOUR).toISOString() });
+  visit('LIS-027', 'Gas safety certificate, inspector booked', 'maintenance', 90, { assigneeId: MARCO, ...fixed('14:00', '15:30') });
+  visit('LIS-007', null, 'maintenance', 60, { assigneeId: MARCO, ...forRequest('Water dripping under the kitchen sink, I put a bucket under it') });
+  visit('LIS-011', null, 'maintenance', 45, { assigneeId: MARCO, ...forRequest('A luz da casa de banho deixou de funcionar') });
+  visit('LIS-003', 'Yearly safety inspection', 'maintenance', 90, { assigneeId: MARCO });
+  visit('LIS-024', 'Inventory check before guests arrive', 'maintenance', 30, { assigneeId: MARCO });
+  visit('LIS-016', 'Changeover clean', 'cleaning', 120, { assigneeId: INES, ...fixed('10:00', '13:00') });
+  visit('LIS-038', 'Changeover clean', 'cleaning', 120, { assigneeId: INES, ...fixed('12:00', '16:00') });
+  visit('LIS-047', 'Changeover clean', 'cleaning', 120, { assigneeId: INES, ...fixed('14:00', '18:00') });
+  visit('LIS-024', 'Changeover clean', 'cleaning', 120, { assigneeId: PAULA, ...fixed('11:00', '15:00') });
+  visit('LIS-014', 'Deep clean after the winter let', 'cleaning', 120, { assigneeId: PAULA });
+  visit('LIS-009', 'Smoke alarm check', 'maintenance', 45, { assigneeId: NUNO, day: tomorrow });
+  visit('LIS-041', 'Window seal check', 'maintenance', 60, { assigneeId: MARCO, day: tomorrow });
+  visit('LIS-016', 'Changeover clean', 'cleaning', 120, { assigneeId: INES, day: tomorrow, ...fixed('10:00', '13:00') });
 
   // A staff override already in the log: the shower lowered to Low by Ana.
   const shower = open['Shower drains slowly, water stands for a few minutes'];

@@ -45,6 +45,14 @@ const PROPERTY_SELECT = `
   LEFT JOIN staff m ON m.id = p.main_staff_id
   LEFT JOIN staff b ON b.id = p.backup_staff_id`;
 
+const VISIT_SELECT = `
+  SELECT v.*, p.ref AS property_ref, p.address AS property_address, p.country, p.zone, p.importance,
+         s.name AS assignee_name, r.level, r.received_at, r.mode, r.status AS request_status
+  FROM visits v
+  JOIN properties p ON p.id = v.property_id
+  LEFT JOIN staff s ON s.id = v.assignee_id
+  LEFT JOIN requests r ON r.id = v.request_id`;
+
 const NOTE_SELECT = `
   SELECT n.*, a.name AS author_name, x.name AS remover_name, c.name AS contractor_name, t.full_name AS tenant_name,
          r.summary AS source_summary
@@ -99,11 +107,24 @@ export function makeRepos(db) {
 
   return {
     staff: {
-      list: () => all('SELECT * FROM staff ORDER BY id'),
-      get: (id) => one('SELECT * FROM staff WHERE id = ?', id),
+      // The office. Field staff don't sign in or take requests, so only field.people() lists them.
+      list: () => all("SELECT * FROM staff WHERE role <> 'field' ORDER BY id"),
+      get: (id) => one("SELECT * FROM staff WHERE id = ? AND role <> 'field'", id),
       insert: (s) => insert(db, 'staff', s),
-      byEmail: (email) => one('SELECT * FROM staff WHERE email = ?', email),
+      byEmail: (email) => one("SELECT * FROM staff WHERE email = ? AND role <> 'field'", email),
       update: (id, patch) => update(db, 'staff', id, patch),
+    },
+    field: {
+      people: () => all("SELECT * FROM staff WHERE role = 'field' ORDER BY name"),
+    },
+    visits: {
+      get: (id) => one(`${VISIT_SELECT} WHERE v.id = ?`, id),
+      onDay: (day) => all(`${VISIT_SELECT} WHERE v.day = ? ORDER BY v.id`, day),
+      ofRequest: (requestId) => all(`${VISIT_SELECT} WHERE v.request_id = ? ORDER BY v.day, v.id`, requestId),
+      /** Not finished, for requests still open. */
+      openForRequests: () => all(`${VISIT_SELECT} WHERE v.request_id IS NOT NULL AND v.finished_at IS NULL AND r.status <> 'closed'`),
+      insert: (v) => insert(db, 'visits', v),
+      update: (id, patch) => update(db, 'visits', id, patch),
     },
     propertyUses: {
       forProperty: (propertyId) => all('SELECT * FROM property_uses WHERE property_id = ? ORDER BY starts_on DESC', propertyId),

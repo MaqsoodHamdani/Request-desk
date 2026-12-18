@@ -15,6 +15,7 @@ import { makeDecisions } from './services/decisions.js';
 import { makeHandover } from './services/handover.js';
 import { makeModes } from './services/modes.js';
 import { makeSeasons } from './services/seasons.js';
+import { makeField } from './services/field.js';
 import { makeAway } from './services/away.js';
 import { makeAlerts } from './services/alerts.js';
 import { makeOutbox } from './services/outbox.js';
@@ -129,7 +130,8 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   const vendors = makeVendors({ repos });
   const modes = makeModes({ repos, clock, seasons });
   const decisions = makeDecisions({ db, repos, clock, properties, away, modes, llm, llmTimeoutMs: config.llmTimeoutMs });
-  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access });
+  const field = makeField({ db, repos, clock, access });
+  const requests = makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access, field });
   const auth = makeAuth({ repos, password: config.loginPassword ?? 'demo', active: seasons.active });
 
   /** Runs after every change and every 30 seconds. Never fails the request that caused it. */
@@ -185,6 +187,22 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   on('GET', '/api/modes', () => modes.overview());
   on('POST', '/api/modes/periods', ({ body, staff }) => ({ status: 201, body: modes.addPeriod(body, staff) }));
   on('DELETE', '/api/modes/periods/:id', ({ params, staff }) => modes.removePeriod(reqId(params), staff));
+
+  // ---------- The field team ----------
+  on('GET', '/api/field', ({ query, staff }) => field.board(query.get('day') ?? field.today(), staff));
+  on('POST', '/api/field/confirm', ({ body, staff }) => field.confirm(id(body.visitId, 'visitId', { nullable: false }), text(body.expect, 'expect', { max: 10_000, label: 'The draft' }), staff));
+  on('POST', '/api/requests/:id/visits', ({ params, body, staff }) => ({ status: 201, body: field.add(reqId(params), {
+    day: body.day ?? undefined, minutes: body.minutes ?? undefined,
+  }, staff) }), { request: true });
+  on('PATCH', '/api/visits/:id', ({ params, body, staff }) => {
+    const patch = {};
+    if ('assigneeId' in body) patch.assigneeId = id(body.assigneeId, 'assigneeId');
+    if ('dueAt' in body) patch.dueAt = body.dueAt;
+    if (!Object.keys(patch).length) throw badRequest('Send assigneeId or dueAt');
+    return field.update(reqId(params), patch, staff);
+  });
+  on('POST', '/api/visits/:id/arrived', ({ params, staff }) => field.mark(reqId(params), 'arrived', staff));
+  on('POST', '/api/visits/:id/finished', ({ params, staff }) => field.mark(reqId(params), 'finished', staff));
 
   // Not people whose last day has passed: nothing can be given to them.
   on('GET', '/api/staff', () => away.staff().filter(seasons.active));

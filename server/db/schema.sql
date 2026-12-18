@@ -5,8 +5,13 @@ CREATE TABLE IF NOT EXISTS staff (
   id   INTEGER PRIMARY KEY,
   name  TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE, -- lower case; what people type to sign in
-  role  TEXT NOT NULL CHECK (role IN ('coordinator', 'lead')),
-  ends_on TEXT -- seasonal staff: their last working day; empty for everyone else
+  role  TEXT NOT NULL CHECK (role IN ('coordinator', 'lead', 'field')), -- field: does the physical work; doesn't sign in
+  ends_on TEXT, -- seasonal staff: their last working day; empty for everyone else
+  starts_on     TEXT, -- seasonal field staff: their first working day
+  hours_per_day REAL, -- field staff only, like the three below
+  home_zone     TEXT, -- where their day starts and ends
+  skill         TEXT CHECK (skill IN ('cleaning', 'maintenance')),
+  CHECK ((role = 'field') = (hours_per_day IS NOT NULL AND home_zone IS NOT NULL AND skill IS NOT NULL))
 );
 
 CREATE TABLE IF NOT EXISTS properties (
@@ -20,6 +25,8 @@ CREATE TABLE IF NOT EXISTS properties (
   heating_info TEXT,
   main_staff_id   INTEGER REFERENCES staff(id),
   backup_staff_id INTEGER REFERENCES staff(id),
+  zone         TEXT, -- where the field team finds it; empty: no field team there, vendors only
+  importance   TEXT NOT NULL DEFAULT 'standard' CHECK (importance IN ('standard', 'key')), -- key: commercially important
   CHECK (main_staff_id <> backup_staff_id)
 );
 
@@ -110,6 +117,29 @@ CREATE TABLE IF NOT EXISTS property_uses (
   created_by  INTEGER REFERENCES staff(id),
   created_at  TEXT NOT NULL,
   CHECK (ends_on IS NULL OR starts_on <= ends_on)
+);
+
+-- Physical work at a property on one day: scheduled (a changeover, an inspection) or for a request, which may have several.
+-- Who does it is the assignee; changes to it are in the activity log. A fixed visit never moves: its day, person and window stay.
+-- due_at: set by the team lead. Empty: a request's visit is due when the request must be finished, read live.
+CREATE TABLE IF NOT EXISTS visits (
+  id          INTEGER PRIMARY KEY,
+  property_id INTEGER NOT NULL REFERENCES properties(id),
+  request_id  INTEGER REFERENCES requests(id),
+  title       TEXT NOT NULL,
+  skill       TEXT NOT NULL CHECK (skill IN ('cleaning', 'maintenance')),
+  fixed       INTEGER NOT NULL DEFAULT 0 CHECK (fixed IN (0, 1)),
+  day         TEXT NOT NULL, -- in the property's timezone
+  window_from TEXT, -- 'HH:MM', for a fixed visit
+  window_to   TEXT,
+  minutes     INTEGER NOT NULL CHECK (minutes > 0),
+  assignee_id INTEGER REFERENCES staff(id),
+  due_at      TEXT,
+  assigned_at TEXT,
+  arrived_at  TEXT,
+  finished_at TEXT,
+  created_at  TEXT NOT NULL,
+  CHECK (fixed = 0 OR (window_from IS NOT NULL AND window_to IS NOT NULL))
 );
 
 -- Operating modes by date, planned by the team lead. Days with no period run on the standard settings.
@@ -215,7 +245,7 @@ CREATE TABLE IF NOT EXISTS activity (
                                            'duplicate_flagged', 'duplicate_dismissed', 'merged', 'replied',
                                            'property_added', 'people_changed', 'fact_changed', 'vendor_attached', 'vendor_detached',
                                            'decision_asked', 'decision_answered', 'decision_withdrawn', 'decision_reopened',
-                                           'use_changed')),
+                                           'use_changed', 'visit_planned', 'visit_assigned', 'visit_arrived', 'visit_finished')),
   from_value TEXT,
   to_value   TEXT,
   reason     TEXT,
@@ -227,7 +257,7 @@ CREATE TABLE IF NOT EXISTS activity (
 CREATE TABLE IF NOT EXISTS alerts (
   id         INTEGER PRIMARY KEY,
   request_id INTEGER NOT NULL REFERENCES requests(id),
-  type       TEXT NOT NULL CHECK (type IN ('check', 'not_started', 'on_hold', 'decision', 'not_finished', 'ai_answered')),
+  type       TEXT NOT NULL CHECK (type IN ('check', 'not_started', 'on_hold', 'decision', 'not_finished', 'ai_answered', 'no_field', 'not_on_site')),
   due_at     TEXT NOT NULL,
   created_at TEXT NOT NULL,
   cleared_at TEXT,
@@ -277,3 +307,5 @@ CREATE INDEX IF NOT EXISTS notes_tenant ON notes(tenant_id);
 CREATE INDEX IF NOT EXISTS notes_contractor ON notes(contractor_id);
 CREATE INDEX IF NOT EXISTS activity_request ON activity(request_id);
 CREATE INDEX IF NOT EXISTS activity_property ON activity(property_id);
+CREATE INDEX IF NOT EXISTS visits_day ON visits(day);
+CREATE INDEX IF NOT EXISTS visits_request ON visits(request_id);

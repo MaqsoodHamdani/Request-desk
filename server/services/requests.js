@@ -71,7 +71,7 @@ const moreOf = (r) => searchable([
   ['Category', CATEGORIES[r.category]?.label], ['Message', r.rawText], ['How it was fixed', r.resolutionNote],
 ]);
 
-export function makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access }) {
+export function makeRequests({ db, repos, triage, outbox, clock, properties, notes, decisions, away, access, field }) {
   function mustGet(id) {
     const r = repos.requests.get(id);
     if (!r) throw notFound('That request does not exist');
@@ -158,6 +158,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       rememberedFor: (r.sender && repos.knownSenders.propertyOf(r.sender)) || null,
       suggested: r.propertyId || r.status === 'closed' ? [] : propertiesIn(r.rawText, repos.properties.list()),
       ...decisions.forRequest(r),
+      ...field.forRequest(r),
       activity: repos.activity.listForRequest(id).map((a) => ({
         id: a.id, type: a.type, fromValue: a.fromValue, toValue: a.toValue, reason: a.reason, createdAt: a.createdAt,
         actor: a.actorId ? { id: a.actorId, name: a.actorName } : null,

@@ -1,8 +1,8 @@
 // Turns passed time limits into alerts, and clears them when the request moves on.
 // check() can run as often as you like: it only acts on what changed.
 import { tx } from '../db/connection.js';
-import { limits, isPast } from '../domain/targets.js';
-import { LEVELS } from '../domain/weights.js';
+import { fieldLimits, limits, isPast } from '../domain/targets.js';
+import { LEVELS, ON_SITE_HOURS } from '../domain/weights.js';
 
 export const ALERT_LABEL = {
   check: 'Priority not checked',
@@ -11,6 +11,8 @@ export const ALERT_LABEL = {
   decision: 'Waiting for a decision',
   not_finished: 'Not finished',
   ai_answered: 'Answered by AI',
+  no_field: 'Nobody sent',
+  not_on_site: 'Nobody on site',
 };
 const PROBLEM = {
   check: 'needs someone to check its priority',
@@ -18,6 +20,8 @@ const PROBLEM = {
   on_hold: 'has been on hold for more than 24 hours',
   decision: 'is waiting for a decision',
   not_finished: 'is not finished',
+  no_field: 'needs someone from the field team, and nobody has been given the visit',
+  not_on_site: `has nobody on site ${ON_SITE_HOURS} hours after it arrived`,
 };
 const LEVEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 
@@ -45,8 +49,9 @@ export function makeAlerts({ db, repos, outbox, clock, away, access }) {
     const nowIso = now.toISOString();
     const due = new Map();
     const waiting = new Map(repos.decisions.waiting().map((d) => [d.requestId, d]));
+    const visits = Map.groupBy(repos.visits.openForRequests(), (v) => v.requestId);
     for (const r of repos.requests.list('open')) {
-      for (const l of limits({ ...r, country: r.propertyCountry })) {
+      for (const l of [...limits({ ...r, country: r.propertyCountry }), ...fieldLimits(r, visits.get(r.id) ?? [])]) {
         if (isPast(l.dueAt, now)) due.set(`${r.id}:${l.type}`, { request: r, ...l });
       }
     }

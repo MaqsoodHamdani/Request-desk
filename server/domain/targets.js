@@ -1,7 +1,7 @@
 // Time limits. Starting work: Emergency and Urgent run on a continuous clock.
 // Normal and Low count working days (Mon–Fri) in the property's timezone.
 // Public holidays are ignored in the prototype. Each request uses the operating mode it arrived in.
-import { MODES, CHECK_HOURS } from './weights.js';
+import { MODES, CHECK_HOURS, ON_SITE_HOURS } from './weights.js';
 
 const HOUR = 3600_000;
 const DAY = 24 * HOUR;
@@ -102,6 +102,20 @@ export function limits(r) {
   }
   // Going on hold does not pause the finish limit.
   out.push({ type: 'not_finished', dueAt: finishDueAt(r.level, r.receivedAt, r.mode) });
+  return out;
+}
+
+/**
+ * An Emergency the field team is sent to: a visit nobody has been given is late at once,
+ * and nobody on site within ON_SITE_HOURS of the request arriving is late too.
+ * @param {{status: string, level: string, receivedAt: string}} r
+ * @param {{assigneeId: number|null, arrivedAt: string|null}[]} visits its visits not finished yet
+ */
+export function fieldLimits(r, visits) {
+  if (r.status === 'closed' || r.level !== 'emergency' || !visits.length) return [];
+  const out = [];
+  if (visits.some((v) => !v.assigneeId)) out.push({ type: 'no_field', dueAt: new Date(r.receivedAt).toISOString() });
+  if (!visits.some((v) => v.arrivedAt)) out.push({ type: 'not_on_site', dueAt: new Date(new Date(r.receivedAt).getTime() + ON_SITE_HOURS * HOUR).toISOString() });
   return out;
 }
 
