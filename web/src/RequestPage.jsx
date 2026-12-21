@@ -6,7 +6,7 @@ import { RequestSkeleton } from './skeletons.jsx';
 import { Icon, Level, Status, Tile } from './ui.jsx';
 import { NoteList } from './notes.jsx';
 import { Facts, useText } from './PropertyPage.jsx';
-import { ChangePriority, MarkDone, PickProperty } from './dialogs.jsx';
+import { AssignTo, ChangePriority, MarkDone, PickProperty } from './dialogs.jsx';
 import { AnswerDecision, AskDecision } from './decisionDialogs.jsx';
 import { RequestDecisions } from './Decisions.jsx';
 import { RequestVisits } from './Field.jsx';
@@ -31,7 +31,6 @@ export function RequestPage({ id, me, staff, now, act }) {
   const patch = (body, done) => act('PATCH', `/requests/${r.id}`, body, done);
   const late = alerts?.open.filter((a) => a.request.id === r.id) ?? [];
   const assigneeAway = staff.find((s) => s.id === r.assignee?.id)?.away;
-  const start = () => patch({ status: 'in_progress', ...(r.assignee ? {} : { assigneeId: me.id }) }, 'Work started');
   const changeStatus = (value) => {
     const [status, holdReason] = value.split(':');
     patch(holdReason ? { status, holdReason } : { status }, holdReason ? 'Put on hold' : 'Status changed');
@@ -113,9 +112,11 @@ export function RequestPage({ id, me, staff, now, act }) {
           {canEdit && (
             <section className="card controls">
               <h2>Handle it</h2>
-              {r.status === 'new' && <button type="button" className="button primary" onClick={start}>Start work</button>}
+              {!r.assignee ? (me.role === 'lead' ? <button type="button" className="button primary" onClick={() => setDialog('assign')}>Assign</button>
+                : <button type="button" className="button primary" onClick={() => patch({ assigneeId: me.id }, 'Assigned to you')}>Assign to me</button>)
+                : r.status === 'new' && mine && <button type="button" className="button primary" onClick={() => patch({ status: 'in_progress' }, 'Work started')}>Start work</button>}
               <button type="button" className="button" disabled={Boolean(asked)} title={first} onClick={() => setDialog('ask')}><Icon name="fork" size={15} />Ask for a decision</button>
-              <Select label="Status" value={statusValue(r)} onChange={changeStatus}>
+              <Select label="Status" disabled={!r.assignee} title={r.assignee ? undefined : 'Assign it to someone first'} value={statusValue(r)} onChange={changeStatus}>
                 {r.status === 'new' && <option value="new">New</option>}
                 <option value="in_progress">In progress</option>
                 <option value="waiting:contractor">On hold: waiting for vendor</option>
@@ -131,7 +132,6 @@ export function RequestPage({ id, me, staff, now, act }) {
                 <div className="field"><span className="field-label">Assignee</span>
                   <div className="assignee-row">
                     <span>{r.assignee?.name ?? 'Nobody yet'}</span>
-                    {!r.assignee && <button type="button" className="button" onClick={() => patch({ assigneeId: me.id }, 'Assigned to you')}>Assign to me</button>}
                     {mine && <button type="button" className="button" onClick={() => patch({ assigneeId: null }, 'Given back. Anyone can take it now')}>Give back</button>}
                   </div>
                 </div>
@@ -162,6 +162,7 @@ export function RequestPage({ id, me, staff, now, act }) {
         </div>
       </div>
 
+      {dialog === 'assign' && <AssignTo r={r} me={me} staff={staff} onClose={() => setDialog(null)} act={act} />}
       {dialog === 'priority' && <ChangePriority r={r} onClose={() => setDialog(null)} act={act} />}
       {dialog === 'done' && <MarkDone r={r} onClose={() => setDialog(null)} act={act} />}
       {dialog === 'ask' && <AskDecision r={r} me={me} onClose={() => setDialog(null)} act={act} />}

@@ -290,7 +290,7 @@ describe('field: visits through the app', () => {
     assert.equal(await late(), false); // exactly 2 hours: not yet
     await app.call('POST', '/api/demo/skip', { body: { hours: 1 }, staff: CARMEN });
     assert.equal(await late(), true);
-    assert.equal((await app.call('POST', `/api/visits/${v.id}/arrived`, { staff: ANA })).status, 200);
+    assert.equal((await app.call('POST', `/api/visits/${v.id}/arrived`, { staff: CARMEN })).status, 200);
     assert.equal(await late(), false);
     assert.ok((await app.detail(id)).visits[0].arrivedAt);
   });
@@ -515,6 +515,18 @@ describe('field: a visit stays in step with its request', () => {
     const r = await app.detail(id);
     assert.equal(r.visits[0].assignee.name, p.to.name);
     assert.ok(r.activity.some((x) => x.type === 'visit_assigned' && /Sent now instead of waiting/.test(x.reason)));
+  });
+
+  test('sending someone for a request nobody has makes it yours; one that has an owner keeps them', async () => {
+    const id = await request('LIS-007');
+    assert.equal((await app.detail(id)).assignee, null);
+    const v = (await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: ANA })).body;
+    let r = await app.detail(id);
+    assert.deepEqual([r.assignee.name, r.status], ['Ana Costa', 'new']); // hers, and started once someone goes
+    assert.ok(r.activity.some((a) => a.type === 'assigned' && a.toValue === 'Ana Costa'));
+    await confirm(v.id);
+    r = await app.detail(id);
+    assert.deepEqual([r.assignee.name, r.status], ['Ana Costa', 'in_progress']);
   });
 
   test('giving the visit to someone starts the request', async () => {

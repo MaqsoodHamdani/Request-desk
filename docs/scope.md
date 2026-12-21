@@ -21,6 +21,7 @@ The three feed each other. Closing a request writes knowledge, and that knowledg
   3. Keyword rules take over when AI is off or fails.
 - **The reason is shown.** Every request shows why it is ranked where it is.
 - **Unsure never means later.** When the app is unsure, the request takes the higher priority and is flagged for a person to check.
+- **Nothing starts without an owner.** An employee takes a request, or the team lead gives it to one, seeing how much work each person has. Only then can it start. Taking a request doesn't stop its clock; starting it does.
 - **Late requests raise alerts.**
 
 ### Problem 2: knowledge in individuals (built second)

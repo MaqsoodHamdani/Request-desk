@@ -110,10 +110,18 @@ export function makeField({ db, repos, clock, access, decisions }) {
     repos.activity.insert({ ...(v.requestId ? { requestId: v.requestId } : { propertyId: v.property.id }), actorId: actor?.id ?? null, createdAt: clock.now().toISOString(), ...entry });
   }
 
-  /** Someone is sent, so the request is no longer New. Whoever handles it stays the same. */
+  /** A request nobody has goes to whoever acts on it, as when they ask for a decision. */
+  function take(r, actor) {
+    if (r.assigneeId) return;
+    repos.requests.update(r.id, { assigneeId: actor.id });
+    repos.activity.insert({ requestId: r.id, actorId: actor.id, type: 'assigned', toValue: actor.name, createdAt: clock.now().toISOString() });
+  }
+
+  /** Someone is sent, so the request is no longer New. */
   function start(v, actor) {
     const r = v.requestId && repos.requests.get(v.requestId);
     if (r?.status !== 'new') return;
+    take(r, actor);
     const at = clock.now().toISOString();
     repos.requests.update(r.id, { status: 'in_progress', respondedAt: r.respondedAt ?? at });
     repos.activity.insert({ requestId: r.id, actorId: actor.id, type: 'status_changed', fromValue: 'new', toValue: 'in_progress', createdAt: at });
@@ -195,6 +203,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
     if (!isDay(day) || day < today()) throw badRequest('Choose today or a day ahead', 'day');
     const length = minutes ?? (r.level === 'emergency' ? 90 : 60);
     if (!Number.isInteger(length) || length < 15 || length > 480) throw badRequest('A visit takes between 15 minutes and 8 hours', 'minutes');
+    take(r, actor);
     const id = repos.visits.insert({
       propertyId: p.id, requestId, title: shortSummary(r.summary, 50), skill: 'maintenance', day, minutes: length, createdAt: clock.now().toISOString(),
     });

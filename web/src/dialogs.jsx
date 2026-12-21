@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { MODES } from '../../server/domain/weights.js';
 import { api, useData } from './api.js';
-import { CHANNEL_LABEL, channelWord, contact as showContact, LEVELS, LEVEL_LABEL, plural } from './format.js';
+import { CHANNEL_LABEL, awayText, channelWord, contact as showContact, LEVELS, LEVEL_LABEL, plural } from './format.js';
 import { buildPayload, newMessageId } from './payloads.js';
 import { ChoicesSkeleton } from './skeletons.jsx';
 import { Dialog, Field, Icon, Level, Problem } from './ui.jsx';
@@ -133,6 +133,34 @@ export function Simulate({ onClose, refresh, ai }) {
         </div>
       )}
       {error && <Problem>{error}</Problem>}
+    </Dialog>
+  );
+}
+
+/** The team lead chooses who handles a request. How much each person has already is shown, so the work is spread. */
+export function AssignTo({ r, me, staff, onClose, act }) {
+  const { data } = useData('/requests');
+  const [busy, setBusy] = useState(false);
+  const load = (s) => {
+    const theirs = data?.items.filter((i) => i.assignee?.id === s.id) ?? [];
+    const late = theirs.filter((i) => i.overdue).length;
+    return `${plural(theirs.length, 'open request')}${late ? `, ${late} late` : ''}`;
+  };
+  async function give(s) {
+    setBusy(true);
+    if (await act('PATCH', `/requests/${r.id}`, { assigneeId: s.id }, `Assigned to ${s.id === me.id ? 'you' : s.name}`)) onClose();
+    else setBusy(false);
+  }
+  return (
+    <Dialog narrow title="Assign to" subtitle={`#${r.id}, ${r.summary}`} onClose={onClose} footer={<button type="button" className="button" onClick={onClose}>Cancel</button>}>
+      <ul className="assign-list">{staff.map((s) => (
+        <li key={s.id}>
+          <button type="button" className="choice" disabled={busy || s.id === r.assignee?.id} onClick={() => give(s)}>
+            <span><span className="strong">{s.name}{s.id === me.id && ' (you)'}</span><span className="muted small block">{s.away ? awayText(s.away) : data ? load(s) : ' '}</span></span>
+            {s.id === r.assignee?.id && <span className="tag">Has it now</span>}
+          </button>
+        </li>
+      ))}</ul>
     </Dialog>
   );
 }

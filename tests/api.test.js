@@ -313,6 +313,22 @@ describe('acting on a request', () => {
     assert.equal((await app.queue()).counts.overdue, 4);
   });
 
+  test('nothing starts without an owner', async () => {
+    const { id } = (await app.call('POST', '/api/requests', { body: { text: 'The hallway lamp flickers', channel: 'phone' }, staff: ANA })).body; // New, and nobody has it
+    const change = (body, staff) => app.call('PATCH', `/api/requests/${id}`, { body, staff });
+    for (const staff of [ANA, CARMEN]) {
+      for (const body of [{ status: 'in_progress' }, { status: 'waiting', holdReason: 'tenant' }]) {
+        const res = await change(body, staff);
+        assert.deepEqual([res.status, res.body.error.field], [400, 'assigneeId']);
+      }
+    }
+    assert.deepEqual((({ status, assignee }) => [status, assignee])(await app.detail(id)), ['new', null]);
+    assert.equal((await change({ assigneeId: JAVIER, status: 'in_progress' }, ANA)).status, 403); // still only the lead gives it to others
+    assert.equal((await change({ assigneeId: ANA }, CARMEN)).body.status, 'new');
+    assert.equal((await change({ status: 'in_progress' }, ANA)).body.status, 'in_progress');
+    assert.equal((await change({ assigneeId: null, status: 'waiting', holdReason: 'tenant' }, ANA)).status, 400);
+  });
+
   test('every change writes an activity entry', async () => {
     const noise = await app.find('OPO-019');
     const d = (await app.call('PATCH', `/api/requests/${noise.id}`, {

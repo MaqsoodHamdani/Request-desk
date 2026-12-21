@@ -216,7 +216,7 @@ function Shell({ who, refresh, onOut }) {
         {error && <p className="offline" role="alert">{error.message}</p>}
         <main>
           {!(now && me) ? !error && <PageSkeleton page={route.page} /> : (
-            route.page === 'dashboard' ? <Dashboard items={items} me={me} now={now} act={act} onSimulate={() => setDialog('simulate')} />
+            route.page === 'dashboard' ? <Dashboard items={items} me={me} staff={staff} now={now} act={act} onSimulate={() => setDialog('simulate')} />
               : inList ? <Requests filters={readFilters(route.query)} items={items} me={me} staff={staff} now={now} />
               : route.page === 'request' ? <RequestPage key={route.id} id={route.id} me={me} staff={staff} now={now} act={act} />
               : route.page === 'decisions' ? <Decisions ai={status.ai} filters={readDecisionFilters(route.query)} me={me} now={now} act={act} />

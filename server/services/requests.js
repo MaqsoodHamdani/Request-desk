@@ -183,6 +183,8 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     if (status === 'closed') throw badRequest('Use Mark as done, so what was done is recorded', 'status');
     if (status === 'new' && r.status !== 'new') throw badRequest("A request that was started can't go back to New", 'status');
     if (patch.holdReason && status !== 'waiting') throw badRequest('Only a request on hold has a hold reason', 'holdReason');
+    // Work always has an owner: someone takes it, or the team lead gives it to them, before it starts.
+    if (status !== r.status && !('assigneeId' in patch ? patch.assigneeId : r.assigneeId)) throw badRequest('Assign this request to someone first', 'assigneeId');
     const holdReason = status === 'waiting' ? patch.holdReason ?? r.holdReason : null;
     if (status === 'waiting' && !holdReason) throw badRequest('Choose what this request is waiting for', 'holdReason');
     if (status !== r.status || holdReason !== r.holdReason) {

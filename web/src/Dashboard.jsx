@@ -3,13 +3,14 @@ import { useData } from './api.js';
 import { anyOf, date, CHANNEL_LABEL, DUE_VERB, LEVELS, LEVEL_LABEL, activityText, ago, countByLevel, dayDiff, dueText, duration, levelSentence, senderName, time, when, plural } from './format.js';
 import { ALERTS, filterLink, isMine } from './filters.js';
 import { whyText } from './Requests.jsx';
+import { AssignTo } from './dialogs.jsx';
 import { DashboardSkeleton, RowsSkeleton } from './skeletons.jsx';
 import { Empty, Icon, Level, LevelBar, NeedsCheck, Status, Tile } from './ui.jsx';
 
 const left = (r, now) => new Date(r.dueAt) - new Date(now);
 
 /** The whole team's work at a glance: what to start with, what just came in, and what is stuck. */
-export function Dashboard({ items, me, now, act, onSimulate }) {
+export function Dashboard({ items, me, staff, now, act, onSimulate }) {
   const { data: activity } = useData('/activity');
   const { data: missed } = useData('/missed');
   if (!items) return <DashboardSkeleton />;
@@ -27,7 +28,7 @@ export function Dashboard({ items, me, now, act, onSimulate }) {
       {missed && <Missed {...missed} now={now} act={act} />}
       <Numbers items={open} now={now} />
       <div className="grid">
-        <StartHere items={open} me={me} now={now} act={act} onSimulate={onSimulate} />
+        <StartHere items={open} me={me} staff={staff} now={now} act={act} onSimulate={onSimulate} />
         <LateOnes items={open} now={now} />
         <NewRequests items={open} now={now} />
         <ComingUp items={open} now={now} />
@@ -116,17 +117,22 @@ function Numbers({ items, now }) {
   );
 }
 
-/** Of the requests nobody has started: the one the ranking puts first, its clock, and the two that follow. */
-function StartHere({ items, me, now, act, onSimulate }) {
-  const [r, ...rest] = items.filter((i) => i.status === 'new');
-  if (!r) return <section className="card span8"><Empty title="Every request has been started">New ones appear here. <button type="button" className="link" onClick={onSimulate}>Simulate a message</button></Empty></section>;
+/**
+ * The next request that needs this person, its clock, and the two that follow. First it gets an owner: an employee takes
+ * it, the team lead gives it to someone. Then its owner starts it. One the team lead gave away is no longer theirs to act on.
+ */
+function StartHere({ items, me, staff, now, act, onSimulate }) {
+  const [assigning, setAssigning] = useState(null);
+  const lead = me.role === 'lead';
+  const [r, ...rest] = items.filter((i) => !i.assignee || (i.status === 'new' && isMine(i, me.id)));
+  if (!r) return <section className="card span8"><Empty title={lead ? 'Every request has someone' : 'Nothing is waiting for you'}>New ones appear here. <button type="button" className="link" onClick={onSimulate}>Simulate a message</button></Empty></section>;
 
-  const start = () => act('PATCH', `/requests/${r.id}`, { status: 'in_progress', ...(r.assignee ? {} : { assigneeId: me.id }) }, `You started request #${r.id}`);
+  const patch = (body, done) => act('PATCH', `/requests/${r.id}`, body, done);
   const verb = DUE_VERB[r.dueType];
   const used = (new Date(now) - new Date(r.receivedAt)) / (new Date(r.dueAt) - new Date(r.receivedAt));
   return (
     <section className="card flush span8 first" aria-labelledby="first-title">
-      <div className="card-head"><h2 id="first-title">Most urgent: start with this one</h2><span className="push"><NeedsCheck r={r} /> <Level level={r.level} /></span></div>
+      <div className="card-head"><h2 id="first-title">{r.assignee ? 'Most urgent: start with this one' : lead ? 'Most urgent: assign this one' : 'Most urgent: take this one'}</h2><span className="push"><NeedsCheck r={r} /> <Level level={r.level} /></span></div>
       <div className="first-body">
         <div className="first-text">
           <a className="first-summary" href={`#/request/${r.id}`}>{r.summary}</a>
@@ -137,7 +143,9 @@ function StartHere({ items, me, now, act, onSimulate }) {
             <li><Icon name={r.assignee ? 'person' : 'nobody'} size={16} /><span>{r.assignee ? `Assigned to ${r.assignee.name}${r.assignee.coveredBy ? `, away: ${r.assignee.coveredBy.name} covers` : ''}` : 'Nobody assigned yet'}</span></li>
           </ul>
           <div className="actions">
-            <button type="button" className="button primary" onClick={start}>Start work</button>
+            {r.assignee ? <button type="button" className="button primary" onClick={() => patch({ status: 'in_progress' }, `You started request #${r.id}`)}>Start work</button>
+              : lead ? <button type="button" className="button primary" onClick={() => setAssigning(r)}>Assign</button>
+              : <button type="button" className="button primary" onClick={() => patch({ assigneeId: me.id }, `Request #${r.id} is yours`)}>Assign to me</button>}
             <a className="button" href={`#/request/${r.id}`}>Open request</a>
           </div>
         </div>
@@ -156,6 +164,7 @@ function StartHere({ items, me, now, act, onSimulate }) {
           ))}</ul>
         </div>
       )}
+      {assigning && <AssignTo r={assigning} me={me} staff={staff} onClose={() => setAssigning(null)} act={act} />}
     </section>
   );
 }

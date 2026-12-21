@@ -46,7 +46,7 @@ Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of 
 
 ### 1. Requests in the right order
 
-1. Send "Há um cheiro forte a gás na cozinha". It is the most urgent one on the **Dashboard**. Open it to see why.
+1. Send "Há um cheiro forte a gás na cozinha". It is the most urgent one on the **Dashboard**. Click **Assign to me**, then **Start work**: nothing starts without an owner. The team lead sees **Assign** there instead, with each employee and how much work they have. Open the request to see why it is ranked first.
 2. Click **Send again, same message ID**. The app ignores it.
 3. Send "Still no heating!!", from Marta Silva at LIS-014, and open it. It is marked as a possible duplicate of her open request "No heating since last night": same property, same problem. Click **Merge**.
 4. Send "The washing machine at Rua da Prata 88 does not drain" and open it. The app suggests LIS-014 from the address. Click **Use LIS-014** and save. Send it again: the property is now found by itself.

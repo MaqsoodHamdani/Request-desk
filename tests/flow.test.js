@@ -260,6 +260,7 @@ describe('status', () => {
 
   test('on hold needs a reason, and leaving hold clears it', async () => {
     const { id } = await app.find('LIS-007');
+    await patch(app, id, { assigneeId: ANA });
     assert.equal((await patch(app, id, { status: 'waiting' })).body.error.field, 'holdReason');
     assert.equal((await patch(app, id, { status: 'waiting', holdReason: 'weather' })).status, 400);
     let d = (await patch(app, id, { status: 'waiting', holdReason: 'contractor' })).body;
@@ -323,7 +324,7 @@ describe('alerts', () => {
     const { id } = await app.find('OPO-031');
     const types = async () => (await alerts(app)).open.filter((a) => a.request.id === id).map((a) => a.type);
     assert.deepEqual(await types(), ['not_started']);
-    await patch(app, id, { status: 'waiting', holdReason: 'contractor' });
+    await patch(app, id, { assigneeId: ANA, status: 'waiting', holdReason: 'contractor' });
     assert.deepEqual(await types(), []);
     await skipDay(app);
     await skipDay(app);
