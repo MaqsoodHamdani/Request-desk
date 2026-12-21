@@ -1,7 +1,8 @@
 // The field team's day: who does which visit, and a draft for each visit waiting for someone.
 // A draft changes nothing. Only the team lead's confirm moves anyone, and it is logged with the reasons.
 import { tx } from '../db/connection.js';
-import { activeOn, dayLoad, nextDay, placingOrder, propose, shownDay, travel, zoneDay } from '../domain/plan.js';
+import { activeOn, dayLoad, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
+import { dangerToLife } from '../domain/queue.js';
 import { finishDueAt, localDate } from '../domain/targets.js';
 import { ZONES } from '../domain/weights.js';
 import { shortSummary } from '../domain/text.js';
@@ -12,8 +13,8 @@ const SKILL = { cleaning: 'cleaning', maintenance: 'maintenance' };
 
 /** Why a visit sits where it does on the board. */
 function why(v) {
-  if (v.level === 'emergency') return 'Emergency: goes first';
-  if (v.fixed) return `Fixed, ${v.windowFrom}–${v.windowTo}: never moved by the planner`;
+  if (v.level === 'emergency') return dangerToLife(v) ? 'Danger to life: goes before everything else' : 'Emergency: goes before planned work';
+  if (v.fixed) return `Fixed, ${windowOf(v)}: never moved by the planner`;
   const key = v.importance === 'key' ? 'key property' : null;
   if (v.dueAt) return [`Due ${shownDay(v.dueAt, v.country)}`, key].filter(Boolean).join(', '); // the priority shows beside it
   return `Flexible${key ? `, ${key}` : ''}: can move to another day`;
@@ -36,7 +37,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
       windowFrom: v.windowFrom, windowTo: v.windowTo, minutes: v.minutes,
       zone: v.zone, zoneLabel: ZONES[v.zone]?.label ?? null, country: v.country, importance: v.importance,
       property: { id: v.propertyId, ref: v.propertyRef, address: v.propertyAddress },
-      requestId: v.requestId, level: v.requestId ? v.level : null,
+      requestId: v.requestId, level: v.requestId ? v.level : null, safetyHazard: v.safetyHazard,
       assigneeId: v.assigneeId, assignee: v.assigneeId ? { id: v.assigneeId, name: v.assigneeName } : null,
       dueAt: v.dueAt ?? (v.requestId ? finishDueAt(v.level, v.receivedAt, v.mode) : null), dueSet: Boolean(v.dueAt),
       assignedAt: v.assignedAt, arrivedAt: v.arrivedAt, finishedAt: v.finishedAt, locked: Boolean(v.arrivedAt || v.finishedAt),
@@ -78,7 +79,9 @@ export function makeField({ db, repos, clock, access, decisions }) {
     return {
       day, today: today(),
       people: team.filter((p) => activeOn(p, day)).map((p) => {
-        const { stops, ...load } = dayLoad(p, visits.filter((v) => v.assigneeId === p.id));
+        const theirs = visits.filter((v) => v.assigneeId === p.id);
+        const { stops, ...load } = dayLoad(p, theirs);
+        load.clash = windowClash(p, theirs)?.map((v) => `${v.label} (${windowOf(v)})`) ?? null;
         return {
           id: p.id, name: p.name, skill: p.skill, zoneLabel: ZONES[p.homeZone].label, hoursPerDay: p.hoursPerDay, startsOn: p.startsOn, endsOn: p.endsOn,
           load, stops: stops.map((s) => ({ ...s, why: why(s) })),
@@ -157,6 +160,8 @@ export function makeField({ db, repos, clock, access, decisions }) {
         if (f && f.skill !== v.skill) throw badRequest(`${f.name} doesn't do ${SKILL[v.skill]}`, 'assigneeId');
         if (f && !activeOn(f, day)) throw badRequest(`${f.name} isn't working that day`, 'assigneeId');
         if (f && travel(f.homeZone, v.zone) === null) throw badRequest(`${f.name} doesn't work in that city`, 'assigneeId');
+        const problem = f && windowProblem(f, dayVisits(day, repos.field.people()).filter((x) => x.assigneeId === toId && x.id !== v.id), v);
+        if (problem) throw badRequest(`${f.name} ${problem}`, 'assigneeId');
         // Placing a fixed visit nobody has yet is not moving it.
         const moving = v.fixed && (v.assigneeId || (patch.day && patch.day !== v.day));
         if (moving && !patch.reason) throw badRequest('A fixed visit moves only for a reason. Say why', 'reason');

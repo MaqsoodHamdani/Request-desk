@@ -47,7 +47,7 @@ const PROPERTY_SELECT = `
 
 const VISIT_SELECT = `
   SELECT v.*, p.ref AS property_ref, p.address AS property_address, p.country, p.zone, p.importance,
-         s.name AS assignee_name, c.name AS vendor_name, r.level, r.received_at, r.mode, r.status AS request_status, d.status AS cost_status
+         s.name AS assignee_name, c.name AS vendor_name, r.level, r.safety_hazard, r.received_at, r.mode, r.status AS request_status, d.status AS cost_status
   FROM visits v
   LEFT JOIN decisions d ON d.id = v.decision_id
   LEFT JOIN contractors c ON c.id = v.contractor_id

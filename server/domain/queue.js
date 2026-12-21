@@ -6,7 +6,7 @@ const HOUR = 3600_000;
 
 // Danger words that mean someone can get hurt. Points say how much a fault matters, not how dangerous it is.
 const TO_LIFE = new Set(['person', 'gas', 'carbon_monoxide', 'fire', 'electrical', 'trapped']);
-const dangerToLife = (r) => r.level === 'emergency' && TO_LIFE.has(r.safetyHazard);
+export const dangerToLife = (r) => r.level === 'emergency' && TO_LIFE.has(r.safetyHazard);
 
 export function waitingPoints(receivedAt, now) {
   const hours = Math.floor((new Date(now) - new Date(receivedAt)) / HOUR);

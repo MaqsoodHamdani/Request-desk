@@ -18,6 +18,8 @@ const toUse = (u) => ({ use: u.use, label: USES[u.use], startsOn: u.startsOn, en
 export const FACTS = { accessInfo: 'Access', shutoffInfo: 'Shut-offs', heatingInfo: 'Heating' };
 const ROLES = { mainStaffId: ['Main person', 'mainName'], backupStaffId: ['Backup', 'backupName'] };
 
+// Commercially important properties go first between field visits due the same day with the same priority.
+export const IMPORTANCE = { standard: 'Standard', key: 'Key property' };
 const person = (id, name) => (id ? { id, name } : null);
 export const people = (p) => ({ main: person(p.mainStaffId, p.mainName), backup: person(p.backupStaffId, p.backupName) });
 const groupBy = (rows, key) => Map.groupBy(rows, (r) => r[key]);
@@ -97,6 +99,7 @@ export function makeProperties({ db, repos, clock, access, seasons }) {
       notes: own.notes,
       invoicing: [...own.invoicing, ...repos.notes.invoicingOfAttached(id).map(toNote)],
       openRequests: sortQueue(repos.requests.openAt(id).filter((r) => access.access(staff, r) !== 'none'), now).map((r) => toItem(r, now)),
+      importance: p.importance,
       currentUse: currentUse(p),
       uses: repos.propertyUses.forProperty(id).map(toUse),
       log: log(id, staff),
@@ -202,6 +205,11 @@ export function makeProperties({ db, repos, clock, access, seasons }) {
       if (!(key in patch) || patch[key] === p[key]) continue;
       changes[key] = patch[key];
       entries.push({ type: 'fact_changed', fromValue: p[key], toValue: patch[key], reason: label });
+    }
+    if ('importance' in patch && patch.importance !== p.importance) {
+      if (actor.role !== 'lead') throw forbidden('Only a team lead can say which properties are key');
+      changes.importance = patch.importance;
+      entries.push({ type: 'fact_changed', fromValue: IMPORTANCE[p.importance], toValue: IMPORTANCE[patch.importance], reason: 'Importance' });
     }
     tx(db, () => {
       repos.properties.update(id, changes);

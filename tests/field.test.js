@@ -1,6 +1,6 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { travel, dayLoad, placingOrder, propose, activeOn, zoneDay } from '../server/domain/plan.js';
+import { travel, dayLoad, placingOrder, propose, activeOn, zoneDay, windowClash } from '../server/domain/plan.js';
 import { finishDueAt } from '../server/domain/targets.js';
 import { startApp, ANA, CARMEN } from './helpers.js';
 
@@ -72,6 +72,53 @@ describe('field: placing order', () => {
       ['normal', 'low, key']);
     assert.deepEqual(sorted(visit({ label: 'low', level: 'low', dueAt: due }), visit({ label: 'low, key', level: 'low', dueAt: due, importance: 'key' })),
       ['low, key', 'low']);
+  });
+});
+
+describe('field: competing claims', () => {
+  const sorted = (...v) => v.sort(placingOrder).map((x) => x.label);
+  const at = (h) => `2026-12-18T${h}:00:00Z`;
+
+  test('due the same day with the same priority, a key property goes first whatever the hour', () => {
+    const plain = (x) => visit({ label: 'standard', level: 'normal', dueAt: at('09'), ...x });
+    const key = (x) => visit({ label: 'key', level: 'normal', dueAt: at('16'), importance: 'key', ...x });
+    assert.deepEqual(sorted(plain(), key()), ['key', 'standard']);
+    assert.deepEqual(sorted(key({ level: 'low' }), plain()), ['standard', 'key']); // never above a higher priority
+    assert.deepEqual(sorted(key({ dueAt: '2026-12-19T09:00:00Z' }), plain()), ['standard', 'key']); // nor above an earlier day
+    assert.deepEqual(sorted(plain({ label: 'later', dueAt: at('15') }), plain()), ['standard', 'later']); // both standard: the hour decides
+  });
+
+  test('among emergencies, danger to life goes first, then the oldest; importance never decides', () => {
+    const flood = visit({ label: 'flood', level: 'emergency', safetyHazard: 'flooding', dueAt: at('09'), importance: 'key' });
+    const gas = visit({ label: 'gas', level: 'emergency', safetyHazard: 'gas', dueAt: at('12') });
+    const old = visit({ label: 'older flood', level: 'emergency', safetyHazard: 'flooding', dueAt: at('08') });
+    assert.deepEqual(sorted(flood, gas, old), ['gas', 'older flood', 'flood']);
+  });
+
+  const cleaning = (label, windowFrom, windowTo, minutes = 120, x = {}) => visit({ label, skill: 'cleaning', zone: 'lis-west', fixed: true, windowFrom, windowTo, minutes, ...x });
+
+  test('fixed visits must fit in their windows, with the drive between them', () => {
+    const a = cleaning('A', '10:00', '13:00');
+    assert.equal(windowClash(INES, [a, cleaning('B', '12:00', '16:00')]), null); // 10:00–12:00, then 12:15–14:15
+    assert.deepEqual(windowClash(INES, [a, cleaning('B', '10:00', '13:00')]).map((v) => v.label), ['A', 'B']);
+    assert.equal(windowClash(INES, [cleaning('B', '10:00', '12:15', 60), cleaning('A', '10:00', '13:00', 60)]), null);
+    // 10:00–11:00, a 45 minute drive to another zone, and no time left before 12:30.
+    assert.equal(windowClash(INES, [cleaning('A', '10:00', '11:00', 60), cleaning('B', '10:00', '12:30', 60, { zone: 'lis-east' })]).length, 2);
+    // Each pair fits, all three don't.
+    assert.equal(windowClash(INES, [a, cleaning('B', '10:00', '14:30'), cleaning('C', '10:00', '14:30')]).length, 3);
+    assert.equal(windowClash(INES, [a, visit({ zone: 'lis-west', minutes: 300 })]), null); // flexible work has no window
+  });
+
+  test('a fixed visit goes to whoever can make its window, and says why the other can\'t', () => {
+    const PAULA = { ...INES, id: 14, name: 'Paula Gomes', homeZone: 'lis-centre' };
+    const visits = [cleaning('Changeover at LIS-016', '10:00', '13:00', 120, { assigneeId: INES.id })];
+    const waiting = cleaning('Changeover at LIS-038', '10:00', '13:00');
+    const p = propose({ day: DAY, people: [INES, PAULA], visits, visit: waiting });
+    assert.equal(p.to.id, PAULA.id);
+    assert.match(p.fails[0].why, /10:00–13:00.*Changeover at LIS-016/);
+    const alone = propose({ day: DAY, people: [INES], visits, visit: waiting });
+    assert.equal(alone.to, null);
+    assert.match(alone.reason, /No plan works/);
   });
 });
 
@@ -474,5 +521,41 @@ describe('field: a visit stays in step with its request', () => {
     assert.equal((await post(`/api/requests/${second.id}/merge`)).status, 200);
     assert.deepEqual((await app.detail(first)).visits.map((v) => v.id), [second.visit.id]);
     assert.ok((await stops('Marco Dias')).length + (await board()).waiting.length === 1);
+  });
+
+  test('only the team lead marks a key property, and it goes in the log', async () => {
+    const id = app.propertyId('LIS-007');
+    const mark = (importance, staff = CARMEN) => app.call('PATCH', `/api/properties/${id}`, { body: { importance }, staff });
+    assert.equal((await mark('key', ANA)).status, 403);
+    assert.equal((await mark('vip')).status, 400);
+    const { status, body } = await mark('key');
+    assert.deepEqual([status, body.importance], [200, 'key']);
+    assert.ok(body.log.some((e) => e.reason === 'Importance' && e.toValue === 'Key property'));
+    const { visit: v } = await sent('LIS-007');
+    assert.match((await board()).waiting.find((w) => w.visit.id === v.id).visit.why, /key property/);
+  });
+
+  test('the board warns about windows that clash, and nobody can be given one more by hand', async () => {
+    const ines = personId('Inês Rocha'), paula = personId('Paula Gomes');
+    app.db.exec("DELETE FROM visits");
+    const clean = (ref, who) => Number(app.db.prepare(`INSERT INTO visits (property_id, title, skill, fixed, day, window_from, window_to, minutes, assignee_id, created_at)
+      VALUES (?, 'Changeover', 'cleaning', 1, ?, '10:00', '13:00', 120, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId(ref), TODAY, who).lastInsertRowid);
+    clean('LIS-016', ines);
+    const other = clean('LIS-038', paula);
+    const move = await app.call('PATCH', `/api/visits/${other}`, { body: { assigneeId: ines, reason: 'Paula is ill today' }, staff: CARMEN });
+    assert.equal(move.status, 400);
+    assert.match(move.body.error.message, /LIS-016/);
+    assert.equal((await board()).people.find((p) => p.id === ines).load.clash, null);
+    app.db.prepare('UPDATE visits SET assignee_id = ? WHERE id = ?').run(ines, other); // from before this check
+    assert.deepEqual((await board()).people.find((p) => p.id === ines).load.clash.length, 2);
+  });
+
+  test('a gas leak goes before an older flood on the board', async () => {
+    const flood = await sent('LIS-007', 'Water is pouring through the bathroom ceiling');
+    await post('/api/demo/skip', { hours: 1 });
+    const gas = await sent('LIS-011', 'There is a strong smell of gas in the kitchen');
+    const w = (await board()).waiting;
+    assert.deepEqual(w.map((x) => x.visit.id), [gas.visit.id, flood.visit.id]);
+    assert.match(w[0].visit.why, /danger to life/i);
   });
 });

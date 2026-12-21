@@ -158,6 +158,7 @@ function Person({ p, people, act }) {
         <span style={{ width: `${Math.min(100, (load.work / load.capacity) * 100)}%` }} />
         <span className="drive" style={{ width: `${Math.max(0, Math.min(100 - (load.work / load.capacity) * 100, (load.travel / load.capacity) * 100))}%` }} />
       </span>
+      {load.clash && <p className="small late" role="alert">These can't all be done inside their windows: {load.clash.join(' and ')}. Move one.</p>}
       {p.stops.length ? (
         <ol className="stops">
           {p.stops.map((s) => (

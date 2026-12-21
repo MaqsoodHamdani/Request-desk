@@ -331,6 +331,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     const patch = {};
     for (const k of ['mainStaffId', 'backupStaffId']) if (k in body) patch[k] = id(body[k], k);
     for (const k of Object.keys(FACTS)) if (k in body) patch[k] = text(body[k] ?? '', k, { min: 0, max: 1000, label: FACTS[k] }) || null;
+    if ('importance' in body) patch.importance = oneOf(body.importance, ['standard', 'key'], 'importance', 'The importance');
     if (!Object.keys(patch).length) throw badRequest('Send something to change');
     return properties.update(reqId(params), patch, staff);
   });

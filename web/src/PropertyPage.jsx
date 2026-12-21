@@ -51,6 +51,8 @@ export function PropertyPage({ id, me, staff, act }) {
           <nav aria-label="Breadcrumb" className="crumbs"><a href={propertyLink()}>Properties</a> <span aria-hidden="true">/</span> <strong>{p.ref}</strong></nav>
           <h1 className="request-title place-title">{p.address}</h1>
           <span className="muted">{p.ref}, {p.city}</span>
+          {p.importance === 'key' && <> <span className="tag" title="Its field visits go first among those due the same day with the same priority">Key property</span></>}
+          {me.role === 'lead' && <> <button type="button" className="link" onClick={() => act('PATCH', path, { importance: p.importance === 'key' ? 'standard' : 'key' }, p.importance === 'key' ? 'No longer a key property' : 'Marked as a key property')}>{p.importance === 'key' ? 'Remove key mark' : 'Mark as key property'}</button></>}
         </div>
         <div className="actions people">
           {person('mainStaffId', 'Main person', p.main, p.backup)}

@@ -1,9 +1,10 @@
 // One day of field work. A person's day counts minutes: the work, the drive from home to the first visit,
 // between visits and back home again. It must fit in their hours.
-// ponytail: minutes, not a timeline. A fixed visit keeps its day, person and window, but the planner does not
-// check that the drive before it arrives inside the window. Add clock times when the firm's days are that tight.
+// ponytail: minutes, not a timeline. Fixed visits are checked against each other's windows, with the drive between
+// them, but not against the flexible work around them. Add clock times when the firm's days are that tight.
 import { LEVELS, TRAVEL_MINUTES, ZONES } from './weights.js';
 import { localDate } from './targets.js';
+import { dangerToLife } from './queue.js';
 
 /** Minutes to drive from one zone to another; null between cities. */
 export function travel(a, b) {
@@ -21,16 +22,19 @@ export const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400
 
 const tier = (v) => (v.level === 'emergency' ? 0 : v.fixed ? 1 : 2);
 const levelOf = (v) => (v.level ? LEVELS.indexOf(v.level) : LEVELS.length);
+const dueDay = (v) => (v.dueAt ? localDate(v.dueAt, v.country) : '9999');
 /**
- * The order visits are placed in: emergencies, fixed visits by their window, then the rest by deadline,
- * then priority, then importance. Importance only decides between visits of the same priority.
+ * The order visits are placed in: emergencies (danger to life first, then the oldest), fixed visits by their window,
+ * then the rest by the day they are due, then priority, then a key property. The hour decides only after that, so
+ * importance counts, but never above a higher priority or an earlier day.
  */
 export function placingOrder(a, b) {
   return tier(a) - tier(b)
     || (a.fixed && b.fixed ? (a.windowFrom ?? '').localeCompare(b.windowFrom ?? '') : 0)
+    || dangerToLife(b) - dangerToLife(a)
+    || (tier(a) ? dueDay(a).localeCompare(dueDay(b)) || levelOf(a) - levelOf(b)
+      || (a.importance === 'key' ? 0 : 1) - (b.importance === 'key' ? 0 : 1) : 0)
     || (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999')
-    || levelOf(a) - levelOf(b)
-    || (a.importance === 'key' ? 0 : 1) - (b.importance === 'key' ? 0 : 1)
     || a.id - b.id;
 }
 
@@ -50,6 +54,34 @@ export function dayLoad(person, visits) {
   if (stops.length) drive += travel(at, person.homeZone);
   const capacity = Math.round(person.hoursPerDay * 60);
   return { stops, work, travel: drive, total: work + drive, capacity, over: work + drive > capacity };
+}
+
+const clockTime = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+/** Whether these can all be done inside their windows, in some order, with the drive between them. */
+const inTime = (zone, now, left) => !left.length || (left.every((v) => now + v.minutes <= clockTime(v.windowTo))
+  && now + left.reduce((sum, v) => sum + v.minutes, 0) <= Math.max(...left.map((v) => clockTime(v.windowTo))) // too much work: don't try every order
+  && left.some((v) => {
+    const start = Math.max(now + travel(zone, v.zone), clockTime(v.windowFrom)), end = start + v.minutes;
+    return end <= clockTime(v.windowTo) && inTime(v.zone, end, left.filter((x) => x !== v));
+  }));
+
+/**
+ * The fixed visits one person can't all do inside their windows, or null when they fit. Two that clash if there
+ * are any, so the reason names them; otherwise all of them.
+ */
+export function windowClash(person, visits) {
+  const fixed = visits.filter((v) => v.fixed);
+  if (inTime(person.homeZone, 0, fixed)) return null;
+  for (const [i, a] of fixed.entries()) for (const b of fixed.slice(i + 1)) if (!inTime(person.homeZone, 0, [a, b])) return [a, b];
+  return fixed;
+}
+export const windowOf = (v) => `${v.windowFrom}–${v.windowTo}`;
+/** Why this person can't take a fixed visit on top of the others, or null. */
+export function windowProblem(person, others, visit) {
+  const clash = visit.fixed && windowClash(person, [...others, visit]);
+  if (!clash) return null;
+  const with_ = clash.filter((v) => v !== visit).map((v) => `${v.label} (${windowOf(v)})`).join(' and ');
+  return `can't do it within ${windowOf(visit)} as well as ${with_}`;
 }
 
 export const minutes = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`);
@@ -82,7 +114,10 @@ export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(da
   };
 
   const options = [], fails = [];
+  let clashed = false;
   for (const p of candidates) {
+    const problem = windowProblem(p, of(p), visit);
+    if (problem) { clashed = true; fails.push({ id: p.id, name: p.name, why: problem }); continue; }
     let kept = [...of(p), visit];
     const added = new Map(); // what this option already moved to each colleague
     const pushed = []; // and to later days
@@ -124,7 +159,7 @@ export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(da
     || (b.load.capacity - b.load.total) - (a.load.capacity - a.load.total))[0];
   if (!best) {
     return { to: null, moves: [], fails,
-      reason: candidates.length ? 'No plan works: everyone who could go is full, and nothing in their day can move'
+      reason: candidates.length ? `No plan works: everyone who could go is full${clashed ? ' or already busy in that window' : ''}, and nothing in their day can move`
         : `Nobody in the field team who does ${visit.skill} works near there that day` };
   }
   return { to: { id: best.p.id, name: best.p.name }, moves: best.moves, fails,
