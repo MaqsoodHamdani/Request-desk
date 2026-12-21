@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { MODES } from '../../server/domain/weights.js';
 import { api, useData } from './api.js';
-import { CHANNEL_LABEL, channelWord, contact as showContact, LEVELS, LEVEL_LABEL } from './format.js';
+import { CHANNEL_LABEL, channelWord, contact as showContact, LEVELS, LEVEL_LABEL, plural } from './format.js';
 import { buildPayload, newMessageId } from './payloads.js';
 import { ChoicesSkeleton } from './skeletons.jsx';
 import { Dialog, Field, Icon, Level, Problem } from './ui.jsx';
@@ -160,7 +161,8 @@ export function PickProperty({ r, start, properties, onClose, act }) {
   );
 }
 
-const LIMIT = { emergency: 'Start in 1 hour', urgent: 'Start in 4 hours', normal: 'Start in 2 working days', low: 'Start in 5 working days' };
+// The limits of the mode the request arrived in, since that is what its new deadline will use.
+const limitText = ({ hours, workingDays }) => `Start in ${hours ? plural(hours, 'hour') : plural(workingDays, 'working day')}`;
 
 export function ChangePriority({ r, onClose, act }) {
   const [level, setLevel] = useState(null);
@@ -180,7 +182,7 @@ export function ChangePriority({ r, onClose, act }) {
         {LEVELS.map((l) => (
           <label key={l} className="choice">
             <span><input type="radio" name="level" disabled={l === r.level} checked={level === l} onChange={() => setLevel(l)} /><Level level={l} /></span>
-            <span className="muted small">{l === r.level ? 'Current' : LIMIT[l]}</span>
+            <span className="muted small">{l === r.level ? 'Current' : limitText(MODES[r.mode].targets[l])}</span>
           </label>
         ))}
       </fieldset>

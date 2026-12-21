@@ -248,6 +248,9 @@ const INVOICING_NOTES = [
 const RULES = {
   small: [31, { type: 'spending', upToCents: 20000, action: 'approve' }],
   owner: [31, { type: 'spending', ref: 'LIS-014', overCents: 20000, upToCents: 100000, action: 'owner' }],
+  // By season: staff approve more on their own at Peak, and less when it is Quiet. Placeholders, to be tuned with the firm.
+  peak: [1, { type: 'spending', upToCents: 40000, action: 'approve', mode: 'peak' }],
+  quiet: [1, { type: 'spending', overCents: 10000, action: 'lead', mode: 'quiet' }],
   // In plain words, for AI. Newer than every sample answer, so none of those was given by them.
   paint: [1, { body: 'Tenants may paint the walls if they use white, and we check it before they leave', action: 'approve' }],
   guarantee: [1, { body: 'We don\'t pay a vendor to come back when their own repair fails within six months', action: 'tell' }],

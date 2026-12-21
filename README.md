@@ -21,7 +21,7 @@ npm start
 
 Open http://localhost:3000 and sign in with an account below. The sign-in page lists them too. Every account uses the password `demo`.
 
-Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 6 rules, 25 decisions, a seasonal coordinator, a quiet month planned three weeks ahead, and a Lisbon field team of four with a full day of visits. **Reset demo data** in the sidebar starts over.
+Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 8 rules (one for Peak, one for Quiet), 25 decisions, a seasonal coordinator, a quiet month planned three weeks ahead, and a Lisbon field team of four with a full day of visits. **Reset demo data** in the sidebar starts over.
 
 - Tests: `npm test` (about 10 seconds).
 - Port 3000 taken: `PORT=3001 npm start` (PowerShell: `$env:PORT=3001; npm start`).

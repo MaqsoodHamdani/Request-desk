@@ -310,6 +310,28 @@ describe('operating modes: rules by mode', () => {
     assert.ok(live.includes(always.id) && live.includes(quiet.id));
   });
 
+  test('a rule for one mode wins over a newer rule for every mode', async () => {
+    await app.call('POST', '/api/rules', { body: { type: 'spending', overCents: 10000, action: 'lead', mode: 'peak' }, staff: CARMEN });
+    await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve' }, staff: CARMEN });
+    assert.equal((await ask()).status, 'approved');
+    await app.call('POST', '/api/modes/periods', { body: { mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
+    assert.equal((await ask()).status, 'waiting');
+  });
+
+  test('the sample rules approve more at Peak and less when it is Quiet', async () => {
+    const answer = async (costCents) => {
+      const r = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-007') }, staff: CARMEN })).body;
+      return (await app.call('POST', `/api/requests/${r.id}/decisions`, { body: { type: 'spending', question: 'Replace the fan', costCents }, staff: CARMEN })).body.status;
+    };
+    const all = async () => [await answer(8000), await answer(15000), await answer(35000), await answer(45000)];
+    assert.deepEqual(await all(), ['approved', 'approved', 'waiting', 'waiting']);
+    const { body: period } = await app.call('POST', '/api/modes/periods', { body: { mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
+    assert.deepEqual(await all(), ['approved', 'approved', 'approved', 'waiting']);
+    await app.call('DELETE', `/api/modes/periods/${period.id}`, { staff: CARMEN });
+    await app.call('POST', '/api/modes/periods', { body: { mode: 'quiet', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
+    assert.deepEqual(await all(), ['approved', 'waiting', 'waiting', 'waiting']);
+  });
+
   test('each switch lists the rules it turns on and off', async () => {
     const { body: rule } = await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve', mode: 'quiet' }, staff: CARMEN });
     const [toQuiet, back] = (await app.call('GET', '/api/modes')).body.switches;

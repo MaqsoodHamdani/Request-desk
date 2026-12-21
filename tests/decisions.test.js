@@ -388,7 +388,7 @@ test('the sample data shows the bottleneck shrinking, and something for each per
   t.after(() => app.close());
   const call = async (path) => (await app.call('GET', path)).body;
   const { waiting, decided, numbers } = await call('/api/decisions');
-  assert.equal((await call('/api/rules')).rules.length, 6);
+  assert.equal((await call('/api/rules')).rules.length, 8);
   assert.deepEqual(waiting.map((d) => [d.costCents, d.sentTo.map((s) => s.id), d.overdue]), [[null, [CARMEN], true], [24000, [CARMEN], false], [60000, [CARMEN], false]]);
   assert.ok(decided.length >= 18);
   assert.equal(new Set(decided.map((d) => d.type)).size, 4);

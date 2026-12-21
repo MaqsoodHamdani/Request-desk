@@ -24,7 +24,8 @@ export const euros = (cents) => `€${(cents / 100).toLocaleString('en-GB', cent
  *   With a body, the rule is written in plain words: it has no type or category, and AI finds the questions it fits.
  */
 
-const rank = (r) => (r.propertyId ? 2 : 0) + (r.category ? 1 : 0);
+// The more specific rule wins: its property first, then its category, then its season. So a newer all-year rule can't undo a Quiet limit.
+const rank = (r) => (r.propertyId ? 4 : 0) + (r.category ? 2 : 0) + (r.mode ? 1 : 0);
 const isOwner = (r) => r.action === 'owner';
 const floor = (r) => r.overCents ?? 0;
 const ceiling = (r) => r.upToCents ?? Infinity;
