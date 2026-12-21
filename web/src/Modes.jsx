@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react';
 import { Refresh, api, useData } from './api.js';
 import { date, plural } from './format.js';
-import { RequestsSkeleton } from './skeletons.jsx';
+import { RequestSkeleton } from './skeletons.jsx';
 import { Dialog, Empty, Field, Icon, NotLoaded, Problem, askFirst } from './ui.jsx';
 
 // Period days are plain dates: read them at noon so no timezone shifts them a day.
@@ -10,7 +10,7 @@ const day = (d) => date(`${d}T12:00:00Z`);
 export function Modes({ me, act }) {
   const { data, error } = useData('/modes');
   const [planning, setPlanning] = useState(false);
-  if (!data) return error ? <NotLoaded error={error} /> : <RequestsSkeleton what="modes" />;
+  if (!data) return error ? <NotLoaded error={error} /> : <RequestSkeleton what="modes" />;
   const lead = me.role === 'lead';
   const { current, switches, periods, modes, staffEnding, usesEnding } = data;
 
@@ -29,68 +29,61 @@ export function Modes({ me, act }) {
         {lead && <button type="button" className="button primary" onClick={() => setPlanning(true)}><Icon name="plus" size={15} />Plan a period</button>}
       </div>
 
-      <section className="card" aria-labelledby="now-title">
-        <h2 id="now-title">Now: {current.label}</h2>
-        <p className="muted">{current.until ? `Until ${day(current.until)}, then the next planned mode or Standard.` : 'Standard settings, until a planned period starts.'}</p>
-      </section>
-
-      <section className="card" aria-labelledby="switches-title">
-        <h2 id="switches-title">Coming switches</h2>
-        {switches.length ? switches.map((s) => (
-          <div className="mode-switch" key={s.on}>
-            <h3>{day(s.on)}: {s.fromLabel} <span aria-hidden="true">→</span><span className="sr">to</span> {s.toLabel}</h3>
-            {s.changes.length ? (
+      <div className="grid start">
+        <div className="span8 stack">
+          <section className="card" aria-labelledby="switches-title">
+            <h2 id="switches-title">Coming switches</h2>
+            {switches.length ? switches.map((s) => (
+              <div className="mode-switch" key={s.on}>
+                <h3>{day(s.on)}: {s.fromLabel} <span aria-hidden="true">→</span><span className="sr">to</span> {s.toLabel}</h3>
+                {s.changes.length ? (
+                  <table className="compare">
+                    <thead><tr><th scope="col">What changes for new requests</th><th scope="col">{s.fromLabel}</th><th scope="col">{s.toLabel}</th></tr></thead>
+                    <tbody>{s.changes.map((c) => <tr key={c.setting}><th scope="row">{c.setting}</th><td className="n">{c.before}</td><td className="n strong">{c.after}</td></tr>)}</tbody>
+                  </table>
+                ) : <p className="small">Deadlines and alert limits stay the same for new requests.</p>}
+                {s.rulesOn.length > 0 && <p className="small">Rules that start to apply: {s.rulesOn.join('; ')}</p>}
+                {s.rulesOff.length > 0 && <p className="small">Rules that stop: {s.rulesOff.join('; ')}</p>}
+              </div>
+            )) : <Empty title="No switches planned">The firm stays on {current.label} until a period is planned.</Empty>}
+          </section>
+          <section className="card flush" aria-labelledby="periods-title">
+            <div className="card-head"><h2 id="periods-title">Planned periods</h2></div>
+            {periods.length ? (
+              <ul className="rows">{periods.map((p) => (
+                <li key={p.id}>
+                  <span className="row-main"><span className="strong">{p.label}{p.current && <> <span className="tag">Now</span></>}</span><span className="muted small">{day(p.startsOn)} to {day(p.endsOn)}{p.createdBy && `, planned by ${p.createdBy}`}</span></span>
+                  {lead && <button type="button" className="button small-button" aria-label={`Remove ${p.label}, ${day(p.startsOn)} to ${day(p.endsOn)}`} onClick={() => remove(p)}>Remove</button>}
+                </li>
+              ))}</ul>
+            ) : <Empty title="No periods">Every day runs on the standard settings.</Empty>}
+          </section>
+          <section className="card flush" aria-labelledby="settings-title">
+            <div className="card-head"><h2 id="settings-title">Settings by mode</h2><span className="muted small">Starting values, to tune with the firm</span></div>
+            <div className="table-wrap">
               <table className="compare">
-                <thead><tr><th scope="col">What changes for new requests</th><th scope="col">{s.fromLabel}</th><th scope="col">{s.toLabel}</th></tr></thead>
-                <tbody>{s.changes.map((c) => <tr key={c.setting}><th scope="row">{c.setting}</th><td className="n">{c.before}</td><td className="n strong">{c.after}</td></tr>)}</tbody>
+                <thead><tr><th scope="col">Setting</th>{modes.map((m) => <th scope="col" key={m.mode}>{m.label}</th>)}</tr></thead>
+                <tbody>{modes[0].settings.map((s, i) => (
+                  <tr key={s.setting}><th scope="row">{s.setting}</th>{modes.map((m) => <td className="n" key={m.mode}>{m.settings[i].value}</td>)}</tr>
+                ))}</tbody>
               </table>
-            ) : <p className="small">Deadlines and alert limits stay the same for new requests.</p>}
-            {s.rulesOn.length > 0 && <p className="small">Rules that start to apply: {s.rulesOn.join('; ')}</p>}
-            {s.rulesOff.length > 0 && <p className="small">Rules that stop: {s.rulesOff.join('; ')}</p>}
-          </div>
-        )) : <Empty title="No switches planned">The firm stays on {current.label} until a period is planned.</Empty>}
-      </section>
-
-      <section className="card flush" aria-labelledby="periods-title">
-        <div className="card-head"><h2 id="periods-title">Planned periods</h2></div>
-        {periods.length ? (
-          <div className="table-wrap">
-            <table className="requests">
-              <thead><tr><th scope="col">Mode</th><th scope="col">First day</th><th scope="col">Last day</th><th scope="col">Planned by</th>{lead && <th scope="col"><span className="sr">Remove</span></th>}</tr></thead>
-              <tbody>{periods.map((p) => (
-                <tr key={p.id}>
-                  <td><strong>{p.label}</strong>{p.current && <span className="tag">Now</span>}</td>
-                  <td className="n">{day(p.startsOn)}</td>
-                  <td className="n">{day(p.endsOn)}</td>
-                  <td>{p.createdBy ?? <span className="muted">Unknown</span>}</td>
-                  {lead && <td><button type="button" className="button small-button" onClick={() => remove(p)}>Remove</button></td>}
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        ) : <Empty title="No periods">Every day runs on the standard settings.</Empty>}
-      </section>
-
-      <Seasonal ending={staffEnding} lead={lead} act={act} />
-
-      <section className="card" aria-labelledby="uses-title">
-        <h2 id="uses-title">Property uses that end</h2>
-        {usesEnding.length ? (
-          <ul className="small">{usesEnding.map((u) => <li key={`${u.ref}-${u.endsOn}`}>{u.ref}: {u.label} until {day(u.endsOn)}</li>)}</ul>
-        ) : <p className="muted">No property has a use with an end date ahead. Plan one on the property's page.</p>}
-      </section>
-
-      <section className="card flush" aria-labelledby="settings-title">
-        <div className="card-head"><h2 id="settings-title">Settings by mode</h2><span className="muted small">Starting values, to tune with the firm</span></div>
-        <div className="table-wrap">
-          <table className="compare">
-            <thead><tr><th scope="col">Setting</th>{modes.map((m) => <th scope="col" key={m.mode}>{m.label}</th>)}</tr></thead>
-            <tbody>{modes[0].settings.map((s, i) => (
-              <tr key={s.setting}><th scope="row">{s.setting}</th>{modes.map((m) => <td className="n" key={m.mode}>{m.settings[i].value}</td>)}</tr>
-            ))}</tbody>
-          </table>
+            </div>
+          </section>
         </div>
-      </section>
+        <div className="span4 stack">
+          <section className="card" aria-labelledby="now-title">
+            <h2 id="now-title">Now: {current.label}</h2>
+            <p className="muted">{current.until ? `Until ${day(current.until)}, then the next planned mode or Standard.` : 'Standard settings, until a planned period starts.'}</p>
+          </section>
+          <Seasonal ending={staffEnding} lead={lead} act={act} />
+          <section className="card" aria-labelledby="uses-title">
+            <h2 id="uses-title">Property uses that end</h2>
+            {usesEnding.length ? (
+              <ul className="small bare">{usesEnding.map((u) => <li key={`${u.ref}-${u.endsOn}`}>{u.ref}: {u.label} until {day(u.endsOn)}</li>)}</ul>
+            ) : <p className="muted">No property has a use with an end date ahead. Plan one on the property's page.</p>}
+          </section>
+        </div>
+      </div>
 
       {planning && <PlanPeriod onClose={() => setPlanning(false)} />}
     </>
@@ -144,7 +137,7 @@ function Seasonal({ ending, lead, act }) {
         <div className="mode-switch" key={s.id}>
           <h3>{s.name}, last day {day(s.endsOn)}{lead && <button type="button" className="button small-button" onClick={() => remove(s)}>Stays on</button>}</h3>
           {s.returns.length || s.requests ? (
-            <ul className="small">
+            <ul className="small bare">
               {[...Map.groupBy(s.returns, (r) => r.to)].map(([to, rs]) => (
                 <li key={to}>
                   <details>
@@ -159,7 +152,7 @@ function Seasonal({ ending, lead, act }) {
         </div>
       )) : <p className="muted">Nobody has a last day set.</p>}
       {lead && (
-        <form className="two" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form className="last-day" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <Field label="Person"><select required value={form.id} onChange={(e) => setForm({ ...form, id: e.target.value })}><option value="">Choose someone</option>{choices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></Field>
           <Field label="Last day"><input type="date" required value={form.endsOn} onChange={(e) => setForm({ ...form, endsOn: e.target.value })} /></Field>
           <button type="submit" className="button start">Set last day</button>

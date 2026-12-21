@@ -206,7 +206,7 @@ function Shell({ who, refresh, onOut }) {
           )}
           {status?.mode && (
             <a className="n date mode" href="#/modes" title="Operating mode for new requests">
-              {status.mode.label}{status.mode.until && <span className="muted">until {date(`${status.mode.until}T12:00:00Z`)}</span>}
+              <span><span className="muted">Mode:</span> {status.mode.label}</span>{status.mode.until && <span className="muted">until {date(`${status.mode.until}T12:00:00Z`)}</span>}
             </a>
           )}
           <button type="button" className="bell" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} title={dark ? 'Light mode' : 'Dark mode'} onClick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} size={18} /></button>
