@@ -11,12 +11,16 @@ describe('operating modes: settings', () => {
     assert.equal(modeAt([], '2027-07-01T10:00:00Z', 'PT'), 'standard');
   });
 
-  test('Normal and Low follow the mode', () => {
+  test('staff scale with the work, so Normal is promised the same in every mode; at Peak, Low may wait', () => {
     // Tuesday 15 Dec 2026, 10:00 in Lisbon.
     const at = '2026-12-15T10:00:00Z';
-    assert.equal(dueAt('normal', at, 'PT', 'standard'), '2026-12-17T10:00:00.000Z');
-    assert.equal(dueAt('normal', at, 'PT', 'peak'), '2026-12-18T10:00:00.000Z');
-    assert.equal(dueAt('normal', at, 'PT', 'quiet'), '2026-12-16T10:00:00.000Z');
+    for (const mode of ['standard', 'peak', 'quiet']) {
+      assert.equal(dueAt('normal', at, 'PT', mode), '2026-12-17T10:00:00.000Z');
+      assert.equal(finishDueAt('normal', at, mode), '2026-12-22T10:00:00.000Z');
+    }
+    assert.equal(dueAt('low', at, 'PT', 'standard'), '2026-12-22T10:00:00.000Z'); // 5 working days
+    assert.equal(dueAt('low', at, 'PT', 'quiet'), '2026-12-22T10:00:00.000Z');
+    assert.equal(dueAt('low', at, 'PT', 'peak'), '2026-12-29T10:00:00.000Z'); // 10 working days
     assert.equal(finishDueAt('low', at, 'peak'), '2027-01-05T10:00:00.000Z');
   });
 
@@ -78,13 +82,16 @@ describe('operating modes: through the app', () => {
     (await app.call('POST', '/api/requests', { body: { text, channel: 'phone', propertyId: app.propertyId('LIS-007') }, staff: CARMEN })).body;
   const modes = async (staff = CARMEN) => (await app.call('GET', '/api/modes', { staff })).body;
 
-  test('a Normal request arriving in Peak gets the Peak target', async () => {
+  test('a request arriving in Peak keeps Peak: the same promise for Normal, more time for Low', async () => {
     assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' })).status, 201);
     const r = await newRequest();
     assert.equal(r.level, 'normal');
     assert.equal(r.mode, 'peak');
-    assert.equal(r.dueAt, dueAt('normal', r.receivedAt, 'PT', 'peak')); // 3 working days, not 2
-    assert.notEqual(r.dueAt, dueAt('normal', r.receivedAt, 'PT', 'standard'));
+    assert.equal(r.dueAt, dueAt('normal', r.receivedAt, 'PT', 'standard')); // staff scale with the work
+    await app.call('POST', `/api/requests/${r.id}/level`, { body: { level: 'low', reason: 'Cosmetic only' }, staff: CARMEN });
+    const low = await app.detail(r.id);
+    assert.equal(low.dueAt, dueAt('low', r.receivedAt, 'PT', 'peak')); // 10 working days, not 5
+    assert.notEqual(low.dueAt, dueAt('low', r.receivedAt, 'PT', 'standard'));
   });
 
   test('adding or removing a period does not move a request already open', async () => {
@@ -126,13 +133,15 @@ describe('operating modes: through the app', () => {
   });
 
   test('the summary lists what changes at each switch, and only that', async () => {
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-20', endsOn: '2027-01-04' })).status, 201);
     const m = await modes();
     assert.equal(m.current.mode, 'standard');
-    assert.deepEqual(m.switches.map((s) => [s.on, s.from, s.to]), [['2027-01-05', 'standard', 'quiet'], ['2027-02-02', 'quiet', 'standard']]);
-    const [toQuiet] = m.switches;
-    assert.deepEqual(toQuiet.changes.find((c) => c.setting === 'Normal: start within'), { setting: 'Normal: start within', before: '2 working days', after: '1 working day' });
-    assert.ok(!toQuiet.changes.some((c) => c.setting === 'On hold before an alert')); // 24 hours in both
-    assert.ok(!toQuiet.changes.some((c) => /Emergency|Urgent/.test(c.setting)));
+    assert.deepEqual(m.switches.map((s) => [s.on, s.from, s.to]), [['2026-12-20', 'standard', 'peak'], ['2027-01-05', 'peak', 'quiet'], ['2027-02-02', 'quiet', 'standard']]);
+    const [toPeak, , toStandard] = m.switches;
+    assert.deepEqual(toPeak.changes.find((c) => c.setting === 'Low: start within'), { setting: 'Low: start within', before: '5 working days', after: '10 working days' });
+    assert.ok(!toPeak.changes.some((c) => /^Normal/.test(c.setting))); // the promise for Normal never changes
+    assert.ok(!toPeak.changes.some((c) => /Emergency|Urgent/.test(c.setting)));
+    assert.deepEqual(toStandard.changes, []); // Quiet changes the rules that apply, not the deadlines
   });
 
   test('the status says which mode is in force', async () => {

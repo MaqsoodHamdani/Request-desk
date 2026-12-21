@@ -169,15 +169,15 @@ In order of impact:
 
 ## 5. Additional context: busy and quiet seasons
 
-**The problem.** Activity swings between near-full and half or less, and staffing, services and channels move with it. A system tuned for one steady state is wrong half the year. At peak, Normal and Low targets are missed in bulk and alerts become noise. When it is quiet, the same targets are looser than the team can deliver.
+**The problem.** Activity swings between near-full and half or less, and staffing, services and channels move with it. A system tuned for one steady state is wrong half the year, but not where it first looks. Staff scale with the work, so a tenant's deadline should not change with the season. What doesn't scale is the team lead, who still answers the decisions at peak. Neither do the seasonal staff who come and go, nor what each property is used for.
 
 **Built.**
-- **Operating modes.** The team lead plans Peak and Quiet periods ahead. A mode sets the Normal and Low targets, the finish limits, and how long a request may wait on hold or for a decision. Emergency, Urgent and the danger words are the same in every mode.
+- **Operating modes.** The team lead plans Peak and Quiet periods ahead. Normal is promised the same in every mode, because staff scale with the work. Peak lets Low jobs wait until the rush is over, and gives vendors and the team lead longer before an alert: a firm's choice, not an assumption. Emergency, Urgent and the danger words are the same in every mode. We first loosened Normal at peak too, and reversed it: that hid the overload instead of handling it.
 - **A request keeps the mode it arrived in.** A switch never moves work already open, and a later priority change uses the mode the request arrived in. Each request shows that mode.
 - **Days in the property's own timezone.** A period runs from 00:00 on its first day to 24:00 on its last, in Lisbon or Madrid time. This is the same clock the working-day targets already use.
 - **Compare like with like.** In a Peak or Quiet period, the team lead's share of decisions is measured since the period started, against the last period of the same mode, or else the 30 days before it began. A peak is never judged against the quiet month before it.
 - **Seasonal staff with an end date.** Properties and requests handed to them are recorded as loans and go back to whoever handed them over the day after their last day. Running the return twice changes nothing, places changed by hand are left alone, and if the original person has also left the work goes to the team lead, with the reason in the log. After their last day they can't sign in or be handed work.
-- **Spending rules by mode.** A rule can apply in every mode, Peak only or Quiet only, so staff can approve more on their own at peak.
+- **Spending rules by mode.** A rule can apply in every mode, Peak only or Quiet only. Coordinators scale with the season, but the team lead does not. At peak, a higher limit trades a little spending control for speed, when the team lead is busiest and a guest is waiting. When it is quiet, revenue is lower and the team lead has time, so control comes back. One limit for the whole year would get one of the two seasons wrong.
 - **A property's current use,** such as a holiday let or a monthly let, with dates. It shows on the property and on its requests, and uses that are about to end are listed for the team lead.
 - **No silent switches.** The Modes page lists each coming switch and exactly what it changes for new requests: the settings, the rules that switch on or off, seasonal staff leaving and uses ending.
 
@@ -185,6 +185,7 @@ In order of impact:
 - **Booking channels by mode** (Airbnb, Booking.com, direct). Each active channel is also a source of requests: a new mock behind the existing channel interface.
 - **Whether a change of use paid off.** Occupancy, revenue and operating costs before and after, which needs the firm's booking and accounting data.
 - **Quiet periods are when lasting fixes happen.** Problem 3's "Worth fixing for good" list and focus blocks are planned into them.
+- **Deadlines by property use.** A holiday let with guests in it needs a tighter deadline at peak, not a looser one: a guest staying three days can't wait three working days.
 - **Use-aware notes and targets.** Notes tagged with the use they were written under, and targets that depend on use, such as a faster turnaround between holiday guests.
 
 The mode settings are placeholders to tune with the firm, like the other settings in section 4.

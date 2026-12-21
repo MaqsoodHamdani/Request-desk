@@ -24,7 +24,7 @@ export function Modes({ me, act }) {
       <div className="page-head">
         <div>
           <h1>Operating modes</h1>
-          <p className="lead">The firm is busier in some seasons than others. Each request keeps the time limits of the mode it arrived in, so a switch never moves work already open. Emergency and Urgent are the same in every mode.</p>
+          <p className="lead">The firm is busier in some seasons than others. Staff scale with the work, so a tenant is promised the same whatever the season. A mode changes which rules apply and lets Low jobs wait out a busy season. Each request keeps the mode it arrived in.</p>
         </div>
         {lead && <button type="button" className="button primary" onClick={() => setPlanning(true)}><Icon name="plus" size={15} />Plan a period</button>}
       </div>
@@ -39,10 +39,12 @@ export function Modes({ me, act }) {
         {switches.length ? switches.map((s) => (
           <div className="mode-switch" key={s.on}>
             <h3>{day(s.on)}: {s.fromLabel} <span aria-hidden="true">→</span><span className="sr">to</span> {s.toLabel}</h3>
-            <table className="compare">
-              <thead><tr><th scope="col">What changes for new requests</th><th scope="col">{s.fromLabel}</th><th scope="col">{s.toLabel}</th></tr></thead>
-              <tbody>{s.changes.map((c) => <tr key={c.setting}><th scope="row">{c.setting}</th><td className="n">{c.before}</td><td className="n strong">{c.after}</td></tr>)}</tbody>
-            </table>
+            {s.changes.length ? (
+              <table className="compare">
+                <thead><tr><th scope="col">What changes for new requests</th><th scope="col">{s.fromLabel}</th><th scope="col">{s.toLabel}</th></tr></thead>
+                <tbody>{s.changes.map((c) => <tr key={c.setting}><th scope="row">{c.setting}</th><td className="n">{c.before}</td><td className="n strong">{c.after}</td></tr>)}</tbody>
+              </table>
+            ) : <p className="small">Deadlines and alert limits stay the same for new requests.</p>}
             {s.rulesOn.length > 0 && <p className="small">Rules that start to apply: {s.rulesOn.join('; ')}</p>}
             {s.rulesOff.length > 0 && <p className="small">Rules that stop: {s.rulesOff.join('; ')}</p>}
           </div>

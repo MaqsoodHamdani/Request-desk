@@ -29,11 +29,14 @@ const mode = ({ label, normalDays, lowDays, normalFinishDays, lowFinishDays, hol
   decisionHours: { emergency: 1, urgent: 4, normal: waitHours, low: waitHours },
 });
 
-// Placeholders, to be tuned with the firm.
+// Staff scale with the work, so a season does not change what a tenant is promised: Normal is the same in every mode.
+// Peak only lets Low (cosmetic) jobs wait until the rush is over, and gives vendors and the one team lead longer
+// before an alert. That is a choice for each firm. Quiet keeps the standard limits; what it changes is the rules
+// that apply (spending control), not the deadlines. Placeholders, to be tuned with the firm.
 export const MODES = {
   standard: mode({ label: 'Standard', normalDays: 2, lowDays: 5, normalFinishDays: 7, lowFinishDays: 14, holdHours: 24, waitHours: 24 }),
-  peak: mode({ label: 'Peak', normalDays: 3, lowDays: 10, normalFinishDays: 10, lowFinishDays: 21, holdHours: 48, waitHours: 48 }),
-  quiet: mode({ label: 'Quiet', normalDays: 1, lowDays: 3, normalFinishDays: 5, lowFinishDays: 10, holdHours: 24, waitHours: 24 }),
+  peak: mode({ label: 'Peak', normalDays: 2, lowDays: 10, normalFinishDays: 7, lowFinishDays: 21, holdHours: 48, waitHours: 48 }),
+  quiet: mode({ label: 'Quiet', normalDays: 2, lowDays: 5, normalFinishDays: 7, lowFinishDays: 14, holdHours: 24, waitHours: 24 }),
 };
 
 // Below this, AI counts as not sure and a person is asked to check. In two runs over 144 test
