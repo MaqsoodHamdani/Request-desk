@@ -11,7 +11,8 @@
  *   chooseRule({ question, cost, about, today, rules: [{ body, then }] })
  *     -> Promise<{ rule: number|null, confidence: number }>
  *
- * Which of the firm's written rules settles a staff question: its place in `rules`, or null for none.
+ * Which of the firm's written rules settles a staff question: its place in `rules`, or null for none. A rule on the
+ * right subject that doesn't clearly fit is still named, with a low confidence: then the team lead decides.
  * `about` is the category and summary of the request. Names, phones and emails are taken out before this is called.
  *
  * Both throw an Error with `code`: 'not_configured' (no AI; the app works by its own rules),

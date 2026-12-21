@@ -3,6 +3,7 @@ import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { ANA, CARMEN, JAVIER, startApp } from './helpers.js';
 import { withoutPersonalData } from '../server/domain/text.js';
+import { makeAnthropicLlm } from '../server/providers/llm/anthropic.js';
 
 let app, calls, reply;
 const llm = { name: 'fake', analyse: async () => { throw Object.assign(new Error(), { code: 'unknown_message' }); }, chooseRule: async (q) => { calls.push(q); return reply(q); } };
@@ -82,6 +83,60 @@ describe('what AI finds', () => {
       assert.deepEqual([...took(d), d.sentTo[0].id], ['waiting', null, CARMEN]);
       await post(`/api/decisions/${d.id}/withdraw`, {});
     }
+  });
+});
+
+describe('a €150 cost, a rule up to €200, and a written rule about vendors coming back', () => {
+  /** What the model itself answers, read by the real provider. */
+  const says = (out) => {
+    const answer = { rule: '1', subject: 'same', conditions: 'one is broken', outcome: 'fits', confidence: '20%', ...out };
+    const real = makeAnthropicLlm({ apiKey: 'x', fetchImpl: async () => new Response(JSON.stringify({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(answer) }] })) });
+    reply = (q) => real.chooseRule(q);
+  };
+  const cost = (euros, ref) => ask({ type: 'spending', costCents: euros * 100, question: 'Send Fixa Lda: the field team has no room' }, ref);
+  const written = () => rule({ body: 'We do not pay a vendor to come back when their own repair fails', action: 'tell' });
+  const upTo200 = () => rule({ type: 'spending', action: 'approve', upToCents: 20000 });
+
+  test('the written rule is about something else: the €200 rule approves, up to its limit and no further', async () => {
+    await written(); const { id } = await upTo200();
+    says({ subject: 'another' });
+    const d = await cost(150);
+    assert.deepEqual([d.status, d.answeredAs, d.rule.id, d.ai], ['approved', 'rule', id, null]);
+    assert.deepEqual(took(await cost(200, 'LIS-033')), ['approved', 'approve']);
+    const over = await cost(250, 'LIS-011');
+    assert.deepEqual([...took(over), over.sentTo[0].id], ['waiting', null, CARMEN]);
+    assert.equal(calls.length, 3);
+  });
+
+  test('on the right subject but unclear or not met: the team lead decides, however low the confidence', async () => {
+    await written(); await upTo200();
+    for (const [conditions, confidence] of [['one is broken', '10%'], ['one is not mentioned', '20%'], ['all met', '35%'], ['one is broken', '95%']]) {
+      says({ conditions, confidence });
+      const d = await cost(150);
+      assert.deepEqual([...took(d), d.sentTo[0].id, d.ai.sure], ['waiting', null, CARMEN, false], `${conditions}, ${confidence}`);
+      await post(`/api/decisions/${d.id}/withdraw`, {});
+    }
+  });
+
+  test('called another subject, but not that unsure: the team lead decides', async () => {
+    await written(); await upTo200();
+    says({ subject: 'another', confidence: '60%' });
+    assert.deepEqual(took(await cost(150)), ['waiting', null]);
+    says({ subject: 'another', conditions: 'all met', confidence: '95%' });
+    assert.deepEqual(took(await cost(150, 'LIS-033')), ['waiting', null]);
+  });
+
+  test('the written rule is about something else, and no other rule covers the cost: the team lead decides', async () => {
+    await written();
+    says({ subject: 'another' });
+    assert.deepEqual(took(await cost(150)), ['waiting', null]);
+  });
+
+  test('the written rule clearly fits: it is followed, not the €200 rule', async () => {
+    await written(); await upTo200();
+    says({ conditions: 'all met', confidence: '90%' });
+    const d = await cost(150);
+    assert.deepEqual([...took(d), d.ai.followed], ['told', 'tell', true]);
   });
 });
 

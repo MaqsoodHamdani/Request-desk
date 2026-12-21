@@ -39,10 +39,17 @@ describe('AI contract', () => {
     assert.deepEqual(await makeMockLlm().chooseRule(q), { rule: 1, confidence: 90 });
     let sent;
     const stub = (out) => makeAnthropicLlm({ apiKey: 'x', fetchImpl: async (url, init) => { sent = JSON.parse(init.body); return fakeFetch(reply(out))(); } });
-    const fits = { rule: '2', conditions: 'all met', outcome: 'fits', confidence: '85%' };
+    const fits = { rule: '2', subject: 'same', conditions: 'all met', outcome: 'fits', confidence: '85%' };
     assert.deepEqual(await stub(fits).chooseRule(q), { rule: 1, confidence: 85 });
     assert.deepEqual(await stub({ ...fits, conditions: 'one is broken' }).chooseRule(q), { rule: 1, confidence: 40 });
     assert.deepEqual(await stub({ ...fits, outcome: 'does not fit' }).chooseRule(q), { rule: 1, confidence: 40 });
+    // About something else and unsure: no rule. On the right subject, or not that unsure: a person looks at it.
+    const other = { ...fits, subject: 'another', conditions: 'one is broken' };
+    assert.deepEqual(await stub({ ...other, confidence: '35%' }).chooseRule(q), { rule: null, confidence: 35 });
+    assert.deepEqual(await stub({ ...other, confidence: '40%' }).chooseRule(q), { rule: 1, confidence: 40 });
+    assert.deepEqual(await stub({ ...fits, subject: 'another', confidence: '90%' }).chooseRule(q), { rule: 1, confidence: 40 });
+    assert.deepEqual(await stub({ ...other, subject: 'same', confidence: '10%' }).chooseRule(q), { rule: 1, confidence: 10 });
+    await assert.rejects(stub({ ...fits, subject: undefined }).chooseRule(q), { code: 'invalid_response' });
     assert.deepEqual(sent.output_config.format.schema.properties.rule.enum, ['none', '1', '2']);
     assert.match(sent.messages[0].content, /2\. Lost keys are paid by the tenant -> staff follow the rule[^]*Total cost: €20/);
     assert.deepEqual(await stub({ ...fits, rule: 'none', confidence: '95%' }).chooseRule(q), { rule: null, confidence: 95 });
