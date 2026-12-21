@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS requests (
   duplicate_of    INTEGER REFERENCES requests(id),
   merged_into     INTEGER REFERENCES requests(id),
   merged_at       TEXT, -- into the request that merged_into names now
-  mode            TEXT NOT NULL DEFAULT 'standard' CHECK (mode IN ('standard', 'peak', 'quiet')) -- operating mode it arrived in; keeps its time limits
+  mode            TEXT NOT NULL DEFAULT 'standard' CHECK (mode IN ('standard', 'peak')) -- operating mode it arrived in; keeps its time limits
 );
 
 -- A property's place, or an open request, given to a seasonal person, and who it goes back to after their last day.
@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS visits (
 -- Dates are days in each property's timezone, the last day included.
 CREATE TABLE IF NOT EXISTS mode_periods (
   id         INTEGER PRIMARY KEY,
-  mode       TEXT NOT NULL CHECK (mode IN ('peak', 'quiet')),
+  mode       TEXT NOT NULL CHECK (mode = 'peak'),
   starts_on  TEXT NOT NULL,
   ends_on    TEXT NOT NULL,
   created_by INTEGER REFERENCES staff(id),
@@ -186,7 +186,7 @@ CREATE TABLE IF NOT EXISTS rules (
   created_at  TEXT NOT NULL,
   removed_at  TEXT,
   removed_by  INTEGER REFERENCES staff(id),
-  mode        TEXT CHECK (mode IN ('peak', 'quiet')), -- only while this operating mode is in force; empty: always
+  mode        TEXT CHECK (mode = 'peak'), -- only while Peak is in force; empty: always
   CHECK ((body IS NULL) = (type IS NOT NULL)),
   CHECK (body IS NOT NULL OR action <> 'approve' OR (type = 'spending' AND up_to_cents IS NOT NULL)),
   CHECK (body IS NOT NULL OR type = 'spending' OR (over_cents IS NULL AND up_to_cents IS NULL)),

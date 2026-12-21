@@ -24,9 +24,9 @@ export function Modes({ me, act }) {
       <div className="page-head">
         <div>
           <h1>Operating modes</h1>
-          <p className="lead">The firm is busier in some seasons than others. Staff scale with the work, so a tenant is promised the same whatever the season. A mode changes which rules apply and lets Low jobs wait out a busy season. Each request keeps the mode it arrived in.</p>
+          <p className="lead">The firm runs on Standard, and on Peak in the busy season. At Peak, Low jobs may wait and staff can approve more spending on their own. Normal, Urgent and Emergency jobs keep their deadlines. Each request keeps the mode it arrived in.</p>
         </div>
-        {lead && <button type="button" className="button primary" onClick={() => setPlanning(true)}><Icon name="plus" size={15} />Plan a period</button>}
+        {lead && <button type="button" className="button primary" onClick={() => setPlanning(true)}><Icon name="plus" size={15} />Plan a Peak</button>}
       </div>
 
       <div className="grid start">
@@ -36,16 +36,14 @@ export function Modes({ me, act }) {
             {switches.length ? switches.map((s) => (
               <div className="mode-switch" key={s.on}>
                 <h3>{day(s.on)}: {s.fromLabel} <span aria-hidden="true">→</span><span className="sr">to</span> {s.toLabel}</h3>
-                {s.changes.length ? (
-                  <table className="compare">
-                    <thead><tr><th scope="col">What changes for new requests</th><th scope="col">{s.fromLabel}</th><th scope="col">{s.toLabel}</th></tr></thead>
-                    <tbody>{s.changes.map((c) => <tr key={c.setting}><th scope="row">{c.setting}</th><td className="n">{c.before}</td><td className="n strong">{c.after}</td></tr>)}</tbody>
-                  </table>
-                ) : <p className="small">Deadlines and alert limits stay the same for new requests.</p>}
+                <table className="compare">
+                  <thead><tr><th scope="col">What changes for new requests</th><th scope="col">{s.fromLabel}</th><th scope="col">{s.toLabel}</th></tr></thead>
+                  <tbody>{s.changes.map((c) => <tr key={c.setting}><th scope="row">{c.setting}</th><td className="n">{c.before}</td><td className="n strong">{c.after}</td></tr>)}</tbody>
+                </table>
                 {s.rulesOn.length > 0 && <p className="small">Rules that start to apply: {s.rulesOn.join('; ')}</p>}
                 {s.rulesOff.length > 0 && <p className="small">Rules that stop: {s.rulesOff.join('; ')}</p>}
               </div>
-            )) : <Empty title="No switches planned">The firm stays on {current.label} until a period is planned.</Empty>}
+            )) : <Empty title="No switches planned">The firm stays on Standard until a Peak is planned.</Empty>}
           </section>
           <section className="card flush" aria-labelledby="periods-title">
             <div className="card-head"><h2 id="periods-title">Planned periods</h2></div>
@@ -73,7 +71,7 @@ export function Modes({ me, act }) {
         <div className="span4 stack">
           <section className="card" aria-labelledby="now-title">
             <h2 id="now-title">Now: {current.label}</h2>
-            <p className="muted">{current.until ? `Until ${day(current.until)}, then the next planned mode or Standard.` : 'Standard settings, until a planned period starts.'}</p>
+            <p className="muted">{current.until ? `Until ${day(current.until)}.` : 'Until the next planned Peak starts.'}</p>
           </section>
           <Seasonal ending={staffEnding} lead={lead} act={act} />
           <section className="card" aria-labelledby="uses-title">
@@ -92,29 +90,26 @@ export function Modes({ me, act }) {
 
 function PlanPeriod({ onClose }) {
   const { refresh } = useContext(Refresh);
-  const [form, setForm] = useState({ mode: 'peak', startsOn: '', endsOn: '' });
+  const [form, setForm] = useState({ startsOn: '', endsOn: '' });
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true); setError(null);
     try {
-      await api('POST', '/modes/periods', form);
+      await api('POST', '/modes/periods', { mode: 'peak', ...form });
       refresh();
       onClose();
     } catch (err) { setError(err); setBusy(false); }
   }
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   return (
-    <Dialog title="Plan a period" subtitle="From 00:00 on the first day to the end of the last, in each property's timezone." onClose={onClose} onSubmit={save}
-      footer={<><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy}>Plan period</button></>}>
-      <Field label="Mode" error={error?.field === 'mode' && error.message}>
-        <select value={form.mode} onChange={set('mode')} autoFocus><option value="peak">Peak</option><option value="quiet">Quiet</option></select>
-      </Field>
+    <Dialog title="Plan a Peak" subtitle="From 00:00 on the first day to the end of the last, in each property's timezone." onClose={onClose} onSubmit={save}
+      footer={<><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy}>Plan Peak</button></>}>
       <div className="two">
-        <Field label="First day" error={error?.field === 'startsOn' && error.message}><input type="date" required value={form.startsOn} onChange={set('startsOn')} /></Field>
+        <Field label="First day" error={error?.field === 'startsOn' && error.message}><input type="date" required autoFocus value={form.startsOn} onChange={set('startsOn')} /></Field>
         <Field label="Last day" error={error?.field === 'endsOn' && error.message}><input type="date" required value={form.endsOn} onChange={set('endsOn')} /></Field>
       </div>
-      {error && !['mode', 'startsOn', 'endsOn'].includes(error.field) && <Problem>{error.message}</Problem>}
+      {error && !['startsOn', 'endsOn'].includes(error.field) && <Problem>{error.message}</Problem>}
     </Dialog>
   );
 }

@@ -91,7 +91,7 @@ function cents(v, field) {
   if (!Number.isInteger(v) || v < 1 || v > MAX_CENTS) throw badRequest('Enter an amount between €0.01 and €1,000,000', field);
   return v;
 }
-const ruleMode = (r) => (r.mode == null ? null : oneOf(r.mode, ['peak', 'quiet'], 'mode', 'Mode'));
+const ruleMode = (r) => (r.mode == null ? null : oneOf(r.mode, ['peak'], 'mode', 'Mode'));
 const ruleInput = (r) => {
   if (r === null || typeof r !== 'object') throw badRequest('A rule must be an object', 'rule');
   if (r.body != null) {

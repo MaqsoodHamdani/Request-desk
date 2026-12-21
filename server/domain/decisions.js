@@ -24,7 +24,7 @@ export const euros = (cents) => `€${(cents / 100).toLocaleString('en-GB', cent
  *   With a body, the rule is written in plain words: it has no type or category, and AI finds the questions it fits.
  */
 
-// The more specific rule wins: its property first, then its category, then its season. So a newer all-year rule can't undo a Quiet limit.
+// The more specific rule wins: its property first, then its category, then its season. So a newer all-year rule can't undo a Peak one.
 const rank = (r) => (r.propertyId ? 4 : 0) + (r.category ? 2 : 0) + (r.mode ? 1 : 0);
 const isOwner = (r) => r.action === 'owner';
 const floor = (r) => r.overCents ?? 0;
@@ -112,7 +112,7 @@ export function ruleProblem({ type, body = null, overCents, upToCents, action })
 /** "Spending up to €200 at any property: approve automatically" */
 export function ruleText(rule, names) {
   const text = baseText(rule, names);
-  return rule.mode ? `${text} (${{ peak: 'Peak', quiet: 'Quiet' }[rule.mode]} only)` : text;
+  return rule.mode ? `${text} (Peak only)` : text;
 }
 
 function baseText({ type, body, overCents, upToCents, action }, { propertyRef, categoryLabel }) {

@@ -14,19 +14,18 @@ describe('operating modes: settings', () => {
   test('staff scale with the work, so Normal is promised the same in every mode; at Peak, Low may wait', () => {
     // Tuesday 15 Dec 2026, 10:00 in Lisbon.
     const at = '2026-12-15T10:00:00Z';
-    for (const mode of ['standard', 'peak', 'quiet']) {
+    for (const mode of ['standard', 'peak']) {
       assert.equal(dueAt('normal', at, 'PT', mode), '2026-12-17T10:00:00.000Z');
       assert.equal(finishDueAt('normal', at, mode), '2026-12-22T10:00:00.000Z');
     }
     assert.equal(dueAt('low', at, 'PT', 'standard'), '2026-12-22T10:00:00.000Z'); // 5 working days
-    assert.equal(dueAt('low', at, 'PT', 'quiet'), '2026-12-22T10:00:00.000Z');
     assert.equal(dueAt('low', at, 'PT', 'peak'), '2026-12-29T10:00:00.000Z'); // 10 working days
     assert.equal(finishDueAt('low', at, 'peak'), '2027-01-05T10:00:00.000Z');
   });
 
   test('Emergency and Urgent are the same in every mode', () => {
     const at = '2026-12-15T10:00:00Z';
-    for (const mode of ['standard', 'peak', 'quiet']) {
+    for (const mode of ['standard', 'peak']) {
       assert.equal(dueAt('emergency', at, 'PT', mode), '2026-12-15T11:00:00.000Z');
       assert.equal(dueAt('urgent', at, 'PT', mode), '2026-12-15T14:00:00.000Z');
       assert.equal(finishDueAt('emergency', at, mode), '2026-12-16T10:00:00.000Z');
@@ -61,9 +60,9 @@ describe('operating modes: which mode a request arrives in', () => {
 
   test('the boundary holds across the change to summer time', () => {
     // Clocks go forward on Sunday 28 Mar 2027; that evening Lisbon is UTC+1.
-    const quiet = [{ mode: 'quiet', startsOn: '2027-01-04', endsOn: '2027-03-28' }];
-    assert.equal(modeAt(quiet, '2027-03-28T22:30:00Z', 'PT'), 'quiet'); // 23:30 on the 28th
-    assert.equal(modeAt(quiet, '2027-03-28T23:30:00Z', 'PT'), 'standard'); // 00:30 on the 29th
+    const spring = [{ mode: 'peak', startsOn: '2027-01-04', endsOn: '2027-03-28' }];
+    assert.equal(modeAt(spring, '2027-03-28T22:30:00Z', 'PT'), 'peak'); // 23:30 on the 28th
+    assert.equal(modeAt(spring, '2027-03-28T23:30:00Z', 'PT'), 'standard'); // 00:30 on the 29th
   });
 
   test('a request with no property uses Lisbon', () => {
@@ -72,7 +71,7 @@ describe('operating modes: which mode a request arrives in', () => {
 });
 
 describe('operating modes: through the app', () => {
-  // NOW is Tuesday 15 Dec 2026. The seed plans Quiet from 5 Jan to 1 Feb 2027.
+  // NOW is Tuesday 15 Dec 2026. The seed plans Peak from 5 Jan to 1 Feb 2027.
   let app;
   beforeEach(async () => { app = await startApp(); });
   afterEach(() => app.close());
@@ -118,30 +117,30 @@ describe('operating modes: through the app', () => {
   test('employees can see the modes but not change them', async () => {
     assert.equal((await app.call('GET', '/api/modes', { staff: ANA })).status, 200);
     assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, ANA)).status, 403);
-    const [quiet] = (await modes()).periods;
-    assert.equal((await app.call('DELETE', `/api/modes/periods/${quiet.id}`, { staff: ANA })).status, 403);
+    const [planned] = (await modes()).periods;
+    assert.equal((await app.call('DELETE', `/api/modes/periods/${planned.id}`, { staff: ANA })).status, 403);
   });
 
   test('periods that overlap, run backwards, have already ended or name no mode are refused', async () => {
-    // Quiet starts on 5 Jan: a period ending that day overlaps it, as the last day counts.
+    // The planned Peak starts on 5 Jan: a period ending that day overlaps it, as the last day counts.
     assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-20', endsOn: '2027-01-05' })).status, 400);
     assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-31', endsOn: '2026-12-20' })).status, 400);
     assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-01', endsOn: '2026-12-14' })).status, 400);
-    assert.equal((await addPeriod({ mode: 'party', startsOn: '2026-12-20', endsOn: '2026-12-31' })).status, 400);
+    assert.equal((await addPeriod({ mode: 'quiet', startsOn: '2026-12-20', endsOn: '2026-12-31' })).status, 400);
     assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-02-30', endsOn: '2026-12-31' })).status, 400);
     assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-20', endsOn: '2027-01-04' })).status, 201);
   });
 
   test('the summary lists what changes at each switch, and only that', async () => {
-    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-20', endsOn: '2027-01-04' })).status, 201);
+    assert.equal((await addPeriod({ mode: 'peak', startsOn: '2026-12-20', endsOn: '2027-01-03' })).status, 201);
     const m = await modes();
     assert.equal(m.current.mode, 'standard');
-    assert.deepEqual(m.switches.map((s) => [s.on, s.from, s.to]), [['2026-12-20', 'standard', 'peak'], ['2027-01-05', 'peak', 'quiet'], ['2027-02-02', 'quiet', 'standard']]);
-    const [toPeak, , toStandard] = m.switches;
+    assert.deepEqual(m.switches.map((s) => [s.on, s.from, s.to]), [['2026-12-20', 'standard', 'peak'], ['2027-01-04', 'peak', 'standard'], ['2027-01-05', 'standard', 'peak'], ['2027-02-02', 'peak', 'standard']]);
+    const [toPeak, toStandard] = m.switches;
     assert.deepEqual(toPeak.changes.find((c) => c.setting === 'Low: start within'), { setting: 'Low: start within', before: '5 working days', after: '10 working days' });
     assert.ok(!toPeak.changes.some((c) => /^Normal/.test(c.setting))); // the promise for Normal never changes
     assert.ok(!toPeak.changes.some((c) => /Emergency|Urgent/.test(c.setting)));
-    assert.deepEqual(toStandard.changes, []); // Quiet changes the rules that apply, not the deadlines
+    assert.deepEqual(toStandard.changes.find((c) => c.setting === 'Low: start within'), { setting: 'Low: start within', before: '10 working days', after: '5 working days' });
   });
 
   test('the status says which mode is in force', async () => {
@@ -179,7 +178,6 @@ describe('operating modes: the team lead\'s share compares like with like', () =
   });
 
   test('in Peak with no earlier Peak: against the 30 days before it started', async () => {
-    pastPeriod('quiet', '2026-10-01', '2026-12-05'); // a different mode does not count
     await app.call('POST', '/api/modes/periods', { body: { mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
     const d = await decisions();
     assert.equal(d.periods.before, 'the 30 days before Peak started');
@@ -305,9 +303,9 @@ describe('operating modes: rules by mode', () => {
 
   test('a rule for one mode does not replace the same rule for every mode', async () => {
     const always = (await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve' }, staff: CARMEN })).body;
-    const quiet = (await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve', mode: 'quiet' }, staff: CARMEN })).body;
+    const peak = (await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve', mode: 'peak' }, staff: CARMEN })).body;
     const live = (await app.call('GET', '/api/rules')).body.rules.map((r) => r.id);
-    assert.ok(live.includes(always.id) && live.includes(quiet.id));
+    assert.ok(live.includes(always.id) && live.includes(peak.id));
   });
 
   test('a rule for one mode wins over a newer rule for every mode', async () => {
@@ -318,24 +316,21 @@ describe('operating modes: rules by mode', () => {
     assert.equal((await ask()).status, 'waiting');
   });
 
-  test('the sample rules approve more at Peak and less when it is Quiet', async () => {
+  test('the sample rules approve more at Peak', async () => {
     const answer = async (costCents) => {
       const r = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-007') }, staff: CARMEN })).body;
       return (await app.call('POST', `/api/requests/${r.id}/decisions`, { body: { type: 'spending', question: 'Replace the fan', costCents }, staff: CARMEN })).body.status;
     };
     const all = async () => [await answer(8000), await answer(15000), await answer(35000), await answer(45000)];
     assert.deepEqual(await all(), ['approved', 'approved', 'waiting', 'waiting']);
-    const { body: period } = await app.call('POST', '/api/modes/periods', { body: { mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
+    await app.call('POST', '/api/modes/periods', { body: { mode: 'peak', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
     assert.deepEqual(await all(), ['approved', 'approved', 'approved', 'waiting']);
-    await app.call('DELETE', `/api/modes/periods/${period.id}`, { staff: CARMEN });
-    await app.call('POST', '/api/modes/periods', { body: { mode: 'quiet', startsOn: '2026-12-15', endsOn: '2026-12-31' }, staff: CARMEN });
-    assert.deepEqual(await all(), ['approved', 'waiting', 'waiting', 'waiting']);
   });
 
   test('each switch lists the rules it turns on and off', async () => {
-    const { body: rule } = await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve', mode: 'quiet' }, staff: CARMEN });
-    const [toQuiet, back] = (await app.call('GET', '/api/modes')).body.switches;
-    assert.deepEqual(toQuiet.rulesOn, [rule.text]);
+    const { body: rule } = await app.call('POST', '/api/rules', { body: { type: 'spending', upToCents: 100000, action: 'approve', mode: 'peak' }, staff: CARMEN });
+    const [toPeak, back] = (await app.call('GET', '/api/modes')).body.switches;
+    assert.deepEqual(toPeak.rulesOn, [rule.text]);
     assert.deepEqual(back.rulesOff, [rule.text]);
   });
 });

@@ -248,9 +248,8 @@ const INVOICING_NOTES = [
 const RULES = {
   small: [31, { type: 'spending', upToCents: 20000, action: 'approve' }],
   owner: [31, { type: 'spending', ref: 'LIS-014', overCents: 20000, upToCents: 100000, action: 'owner' }],
-  // By season: staff approve more on their own at Peak, and less when it is Quiet. Placeholders, to be tuned with the firm.
+  // Staff approve more on their own at Peak. A placeholder, to be tuned with the firm.
   peak: [1, { type: 'spending', upToCents: 40000, action: 'approve', mode: 'peak' }],
-  quiet: [1, { type: 'spending', overCents: 10000, action: 'lead', mode: 'quiet' }],
   // In plain words, for AI. Newer than every sample answer, so none of those was given by them.
   paint: [1, { body: 'Tenants may paint the walls if they use white, and we check it before they leave', action: 'approve' }],
   guarantee: [1, { body: 'We don\'t pay a vendor to come back when their own repair fails within six months', action: 'tell' }],
@@ -459,13 +458,13 @@ export async function seed(db, now = new Date()) {
     db.exec('UPDATE requests SET duplicate_of = NULL, merged_into = NULL');
     for (const t of ['visits', 'property_uses', 'loans', 'mode_periods', 'settings', 'absences', 'outbox', 'alerts', 'activity', 'notes', 'property_vendors', 'decisions', 'rules', 'requests', 'known_senders', 'tenants', 'contractors', 'properties', 'staff']) db.exec(`DELETE FROM ${t}`);
     const base = seedBase(db, repos, now);
-    // Rui works the busy weeks only: his last day is the day before the quiet month starts.
-    repos.staff.update(RUI, { endsOn: localDate(+now + 20 * DAY, 'PT') });
+    // Peak starts in three weeks, so the team lead sees a planned switch. Seasonal staff stay until its last day.
+    const peak = { startsOn: localDate(+now + 21 * DAY, 'PT'), endsOn: localDate(+now + 48 * DAY, 'PT') };
+    repos.modePeriods.insert({ mode: 'peak', ...peak, createdBy: CARMEN, createdAt: new Date(now).toISOString() });
+    repos.staff.update(RUI, { endsOn: peak.endsOn });
     for (const { seasonal, ...f } of FIELD) {
-      repos.staff.insert({ ...f, role: 'field', ...(seasonal && { startsOn: localDate(+now - 45 * DAY, 'PT'), endsOn: localDate(+now + 20 * DAY, 'PT') }) });
+      repos.staff.insert({ ...f, role: 'field', ...(seasonal && { startsOn: localDate(+now - 45 * DAY, 'PT'), endsOn: peak.endsOn }) });
     }
-    // A quiet month ahead, so the team lead sees a planned switch. Today runs on the standard settings.
-    repos.modePeriods.insert({ mode: 'quiet', startsOn: localDate(+now + 21 * DAY, 'PT'), endsOn: localDate(+now + 48 * DAY, 'PT'), createdBy: CARMEN, createdAt: new Date(now).toISOString() });
     return base;
   });
 

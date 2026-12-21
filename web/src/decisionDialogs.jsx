@@ -90,7 +90,7 @@ function RuleFields({ form, set, withType, tried }) {
         {!words && <Field label="Over, in euros (optional)"><Euro value={form.over} onChange={(e) => set({ over: e.target.value })} /></Field>}
         <Field hint={words ? 'Above this, the team lead decides. Empty: the usual spending rules apply to the cost.' : undefined} label={!words && form.action === 'approve' ? 'Up to, in euros' : 'Up to, in euros (optional)'}><Euro value={form.upTo} onChange={(e) => set({ upTo: e.target.value })} /></Field>
       </div>}
-      <Field label="When" hint="A rule for one operating mode applies only while that mode is in force."><select value={form.mode} onChange={(e) => set({ mode: e.target.value })}><option value="">In every mode</option><option value="peak">Peak only</option><option value="quiet">Quiet only</option></select></Field>
+      <Field label="When" hint="A Peak rule applies only while Peak is on, and goes before the same rule for every mode."><select value={form.mode} onChange={(e) => set({ mode: e.target.value })}><option value="">In every mode</option><option value="peak">Peak only</option></select></Field>
       <Field label="What happens?"><select value={form.action} onChange={(e) => set({ action: e.target.value })}>{Object.entries(ACTIONS).filter(([key]) => (key === 'tell' ? words : spending || key !== 'approve')).map(([key, text]) => <option key={key} value={key}>{capital(text)}</option>)}</select></Field>
       {problem ? tried && <Problem>{problem}.</Problem> : options && (
         <div className="rule-text" role="status">

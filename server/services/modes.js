@@ -1,4 +1,4 @@
-// Operating modes: the team lead plans Peak and Quiet periods ahead, and sees what each switch changes.
+// Operating modes: the team lead plans Peak periods ahead, and sees what each switch changes.
 // A request keeps the mode it arrived in (see intake), so nothing here moves an open request.
 import { MODES } from '../domain/weights.js';
 import { dayStart, localDate } from '../domain/targets.js';
@@ -69,7 +69,7 @@ export function makeModes({ repos, clock, seasons }) {
 
   function addPeriod({ mode, startsOn, endsOn }, actor) {
     if (actor.role !== 'lead') throw forbidden('Only a team lead can plan operating modes');
-    if (!['peak', 'quiet'].includes(mode)) throw badRequest('Choose Peak or Quiet', 'mode');
+    if (mode !== 'peak') throw badRequest('Only Peak periods can be planned', 'mode');
     if (!isDay(startsOn)) throw badRequest('Give the first day as a date', 'startsOn');
     if (!isDay(endsOn)) throw badRequest('Give the last day as a date', 'endsOn');
     if (endsOn < startsOn) throw badRequest('The last day comes before the first', 'endsOn');
