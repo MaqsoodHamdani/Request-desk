@@ -1,9 +1,9 @@
 // The field team's day: who does which visit, and a draft for each visit waiting for someone.
 // A draft changes nothing. Only the team lead's confirm moves anyone, and it is logged with the reasons.
 import { tx } from '../db/connection.js';
-import { activeOn, dayLoad, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
+import { activeOn, dayLoad, holdFor, lastHoldDay, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
 import { dangerToLife } from '../domain/queue.js';
-import { finishDueAt, localDate } from '../domain/targets.js';
+import { dueAt as startDueAt, finishDueAt, localDate } from '../domain/targets.js';
 import { ZONES } from '../domain/weights.js';
 import { shortSummary } from '../domain/text.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
@@ -40,6 +40,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
       requestId: v.requestId, level: v.requestId ? v.level : null, safetyHazard: v.safetyHazard,
       assigneeId: v.assigneeId, assignee: v.assigneeId ? { id: v.assigneeId, name: v.assigneeName } : null,
       dueAt: v.dueAt ?? (v.requestId ? finishDueAt(v.level, v.receivedAt, v.mode) : null), dueSet: Boolean(v.dueAt),
+      startDueAt: v.requestStatus === 'new' ? startDueAt(v.level, v.receivedAt, v.country, v.mode) : null,
       assignedAt: v.assignedAt, arrivedAt: v.arrivedAt, finishedAt: v.finishedAt, locked: Boolean(v.arrivedAt || v.finishedAt),
       // The vendor goes only if the cost isn't turned down. Until it is approved, they are still waiting.
       vendor: v.contractorId && !['declined', 'withdrawn'].includes(v.costStatus) ? { id: v.contractorId, name: v.vendorName, waiting: v.costStatus === 'waiting' } : null,
@@ -59,11 +60,17 @@ export function makeField({ db, repos, clock, access, decisions }) {
       : { ...v, assigneeId: null, assignee: null, why: `${v.assignee.name} isn't working that day` }));
   }
 
-  /** Where a visit waiting for someone should go: a later day when its zone fills, else today, moving others if it must. */
+  /**
+   * Where a visit waiting for someone should go: a later day when its zone fills, else today, moving others if it must.
+   * `hold` says a small Low job is better left waiting for more work there. The rest is what happens if it is sent anyway.
+   */
   function plan(day, team, visits, visit) {
     const ahead = Array.from({ length: WAIT_DAYS }).reduce((days) => [...days, nextDay(days.at(-1) ?? day)], []).map((d) => ({ day: d, visits: dayVisits(d, team) }));
     const wait = zoneDay({ day, people: team, visits, visit, ahead });
-    return wait ? { ...wait, moves: [], fails: [] } : { ...propose({ day, people: team, visits, visit, ahead }), day };
+    if (wait) return { ...wait, moves: [], fails: [], hold: null };
+    const last = lastHoldDay(visit);
+    const hold = last && holdFor({ day, people: team, visits, visit, lastVisits: dayVisits(last, team) });
+    return { ...propose({ day, people: team, visits, visit, ahead }), day, hold };
   }
 
   function draft(day, team, visits, visit) {
@@ -135,7 +142,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
     if (!p.to) throw conflict(p.reason);
     if (signature(p) !== expect) throw conflict('The day changed while you looked. Check the new draft and confirm again');
     tx(db, () => {
-      place(visit, p.to.id, p.day, p.reason, actor);
+      place(visit, p.to.id, p.day, `${p.hold ? 'Sent now instead of waiting for more work there. ' : ''}${p.reason}`, actor);
       for (const m of p.moves) place(visits.find((v) => v.id === m.visitId), m.toId, m.day, m.reason, actor);
     });
     return { to: p.to, day: p.day, moves: p.moves };

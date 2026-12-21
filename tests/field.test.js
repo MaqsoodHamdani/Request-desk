@@ -1,6 +1,6 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { travel, dayLoad, placingOrder, propose, activeOn, zoneDay, windowClash } from '../server/domain/plan.js';
+import { travel, dayLoad, placingOrder, propose, activeOn, zoneDay, windowClash, holdFor } from '../server/domain/plan.js';
 import { finishDueAt } from '../server/domain/targets.js';
 import { startApp, ANA, CARMEN } from './helpers.js';
 
@@ -342,6 +342,64 @@ describe('field: waiting for the zone to fill', () => {
   });
 });
 
+describe('field: less driving, and small jobs that wait for more work', () => {
+  const west = (v) => visit({ zone: 'lis-west', level: 'low', dueAt: '2026-12-29T10:00:00Z', ...v });
+  const hold = (v, { visits = [], lastVisits = [], people = [NUNO, MARCO] } = {}) => holdFor({ day: DAY, people, visits, visit: v, lastVisits });
+
+  test('someone already in the area goes, not a colleague with a freer day', () => {
+    const there = visit({ zone: 'lis-west', assigneeId: NUNO.id, minutes: 120 });
+    const p = propose({ day: DAY, people: [NUNO, MARCO], visits: [there], visit: west() });
+    assert.equal(p.to.name, 'Nuno Pires'); // 15 minutes more driving; Marco would need 90
+    assert.match(p.reason, /Lisbon west/);
+  });
+
+  test('a moved visit goes to the colleague already near it', () => {
+    const third = { ...MARCO, id: 14, name: 'Third' };
+    const flexible = visit({ zone: 'lis-north', assigneeId: NUNO.id, minutes: 60 });
+    const p = propose({ day: DAY, people: [NUNO, third, MARCO], visit: visit({ level: 'emergency', minutes: 240 }), visits: [
+      visit({ assigneeId: NUNO.id, fixed: true, windowFrom: '09:00', windowTo: '18:00', minutes: 180 }), flexible,
+      visit({ zone: 'lis-east', assigneeId: third.id, fixed: true, windowFrom: '09:00', windowTo: '18:00', minutes: 300 }),
+      visit({ zone: 'lis-north', assigneeId: MARCO.id, fixed: true, windowFrom: '09:00', windowTo: '18:00', minutes: 300 }),
+    ] });
+    assert.deepEqual([p.to.name, p.moves.map((m) => m.toName)], ['Nuno Pires', ['Marco Dias']]);
+  });
+
+  test('a small Low job alone in its area waits, two days before it is due at the latest', () => {
+    const h = hold(west());
+    assert.equal(h.until, '2026-12-27');
+    assert.match(h.reason, /1h of work waits in Lisbon west.*1h 30m.*27 Dec/);
+  });
+
+  test('enough waiting work there makes the trip worth it', () => {
+    assert.equal(hold(west({ minutes: 60 }), { visits: [west({ minutes: 30 })] }), null);
+    assert.ok(hold(west({ minutes: 30 }), { visits: [west({ minutes: 30 })] }));
+    assert.ok(hold(west(), { visits: [west({ skill: 'cleaning' }), west({ zone: 'lis-north' })] })); // other work doesn't count
+  });
+
+  test('it goes when someone is there today, and where someone lives', () => {
+    assert.equal(hold(west(), { visits: [visit({ zone: 'lis-west', assigneeId: NUNO.id })] }), null);
+    assert.equal(hold(west({ zone: 'lis-east' })), null);
+  });
+
+  test('only Low waits, and never a fixed visit', () => {
+    for (const level of ['emergency', 'urgent', 'normal']) assert.equal(hold(west({ level })), null);
+    assert.equal(hold(west({ fixed: true, windowFrom: '10:00', windowTo: '12:00' })), null);
+  });
+
+  test('it goes on the last safe day, and before a request still New must be started', () => {
+    assert.equal(hold(west({ dueAt: '2026-12-17T10:00:00Z' })), null);
+    assert.equal(hold(west({ startDueAt: '2026-12-22T10:00:00Z' })).until, '2026-12-21');
+    assert.equal(hold(west({ startDueAt: '2026-12-16T10:00:00Z' })), null);
+  });
+
+  test('it goes now when nobody has room for it on the last safe day', () => {
+    const full = (p) => visit({ assigneeId: p.id, minutes: 440 });
+    assert.equal(hold(west(), { lastVisits: [full(NUNO), full(MARCO)] }), null);
+    assert.ok(hold(west(), { lastVisits: [full(NUNO)] }));
+    assert.equal(hold(west(), { people: [{ ...NUNO, endsOn: '2026-12-20' }] }), null); // gone by then
+  });
+});
+
 describe('field: out of capacity', () => {
   let app;
   beforeEach(async () => { app = await startApp(); });
@@ -424,6 +482,40 @@ describe('field: a visit stays in step with its request', () => {
     const w = (await board()).waiting.find((x) => x.visit.id === visitId);
     return post('/api/field/confirm', { visitId, expect: w.proposal.expect });
   };
+
+  const lowIn = async (ref) => {
+    const { id, visit: v } = await sent(ref);
+    app.db.prepare("UPDATE requests SET level = 'low' WHERE id = ?").run(id);
+    return { id, visit: v };
+  };
+  const draftOf = async (visitId, day) => (await board(day)).waiting.find((w) => w.visit.id === visitId)?.proposal;
+
+  test('a small Low job is held, day after day, and goes with the next one there', async () => {
+    const a = await lowIn('LIS-044');
+    const held = (await draftOf(a.visit.id)).hold;
+    assert.match(held.reason, /1h of work waits in Lisbon north/);
+    assert.equal(held.until, '2026-12-21'); // it is still New, and must be started by the 22nd
+    app.db.prepare("UPDATE visits SET day = '2026-12-14' WHERE id = ?").run(a.visit.id);
+    assert.ok((await draftOf(a.visit.id)).hold); // left from yesterday: still on the list, still waiting
+
+    const b = await lowIn('LIS-044');
+    const [first, second] = [await draftOf(a.visit.id), await draftOf(b.visit.id)];
+    assert.deepEqual([first.hold, second.hold], [null, null]);
+    assert.equal((await post('/api/field/confirm', { visitId: a.visit.id, expect: first.expect })).status, 200);
+    const then = await draftOf(b.visit.id);
+    assert.equal(then.hold, null);
+    assert.equal(then.to.name, first.to.name); // one person, one trip
+  });
+
+  test('the team lead can send a held job now, and the log says so', async () => {
+    const { id, visit: v } = await lowIn('LIS-044');
+    const p = await draftOf(v.id);
+    assert.ok(p.hold && p.to);
+    assert.equal((await post('/api/field/confirm', { visitId: v.id, expect: p.expect })).status, 200);
+    const r = await app.detail(id);
+    assert.equal(r.visits[0].assignee.name, p.to.name);
+    assert.ok(r.activity.some((x) => x.type === 'visit_assigned' && /Sent now instead of waiting/.test(x.reason)));
+  });
 
   test('giving the visit to someone starts the request', async () => {
     const { id, visit: v } = await sent('LIS-007');

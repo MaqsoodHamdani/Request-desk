@@ -49,7 +49,7 @@ export function FieldTeam({ act }) {
 }
 
 function Draft({ visit, proposal, day, people, act }) {
-  const { to, moves, fails, reason, expect } = proposal;
+  const { to, moves, fails, reason, expect, hold } = proposal;
   const [vendor, setVendor] = useState(false);
   const choices = people.filter((p) => p.skill === visit.skill);
   return (
@@ -60,9 +60,11 @@ function Draft({ visit, proposal, day, people, act }) {
         <span className="muted small">{[mins(visit.minutes), visit.zoneLabel].filter(Boolean).join(', ')}</span>
       </h3>
       <p className="muted small">{visit.why}</p>
-      {to ? (
+      {hold && <p className="draft-note"><strong>Hold.</strong> {hold.reason}.</p>}
+      {hold && moves.length > 0 && <p className="small">If you send it now:</p>}
+      {hold && !moves.length ? null : to ? (
         <>
-          <p className="draft-note"><strong>Draft.</strong> {reason}.</p>
+          {!hold && <p className="draft-note"><strong>Draft.</strong> {reason}.</p>}
           <ol className="moves">
             <li><strong>{visit.label}</strong> <span aria-hidden="true">→</span><span className="sr">to</span> <strong>{to.name}{proposal.day !== day && `, ${dayLabel(proposal.day)}`}</strong></li>
             {moves.map((m) => (
@@ -79,11 +81,11 @@ function Draft({ visit, proposal, day, people, act }) {
           {visit.requestId ? 'Send a vendor, or move a fixed visit below to make room.' : 'Move a fixed visit below to make room, or move this one to another day.'}
         </div>
       )}
-      {fails.length > 0 && <ul className="small muted why-not">{fails.map((f) => <li key={f.id}>Not {f.name}: {f.why}</li>)}</ul>}
+      {!hold && fails.length > 0 && <ul className="small muted why-not">{fails.map((f) => <li key={f.id}>Not {f.name}: {f.why}</li>)}</ul>}
       <div className="draft-actions">
-        {to && <button type="button" className="button primary" onClick={() => act('POST', '/field/confirm', { visitId: visit.id, expect },
-          `Confirmed: ${to.name} goes${proposal.day !== day ? ` on ${dayLabel(proposal.day)}` : ''}${moves.length ? ` and ${plural(moves.length, 'visit')} moved` : ''}`)}><Icon name="check" size={15} />Confirm</button>}
-        {!to && visit.requestId && <button type="button" className="button primary" onClick={() => setVendor(true)}>Send a vendor</button>}
+        {to && <button type="button" className={`button${hold ? '' : ' primary'}`} onClick={() => act('POST', '/field/confirm', { visitId: visit.id, expect },
+          `Confirmed: ${to.name} goes${proposal.day !== day ? ` on ${dayLabel(proposal.day)}` : ''}${moves.length ? ` and ${plural(moves.length, 'visit')} moved` : ''}`)}>{hold ? `Send ${to.name} now` : <><Icon name="check" size={15} />Confirm</>}</button>}
+        {!to && !hold && visit.requestId && <button type="button" className="button primary" onClick={() => setVendor(true)}>Send a vendor</button>}
         <label className="field inline"><span className="field-label">Or give it to</span>
           <select value="" onChange={(e) => e.target.value && act('PATCH', `/visits/${visit.id}`, { assigneeId: Number(e.target.value) }, 'Given by hand. Nothing else moved')}>
             <option value="">Choose…</option>{choices.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.load.over ? `over by ${mins(p.load.total - p.load.capacity)}` : `${mins(p.load.capacity - p.load.total)} free`})</option>)}

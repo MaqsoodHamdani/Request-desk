@@ -2,7 +2,7 @@
 // between visits and back home again. It must fit in their hours.
 // ponytail: minutes, not a timeline. Fixed visits are checked against each other's windows, with the drive between
 // them, but not against the flexible work around them. Add clock times when the firm's days are that tight.
-import { LEVELS, TRAVEL_MINUTES, ZONES } from './weights.js';
+import { HOLD_SPARE_DAYS, LEVELS, TRAVEL_MINUTES, ZONES } from './weights.js';
 import { localDate } from './targets.js';
 import { dangerToLife } from './queue.js';
 
@@ -18,7 +18,8 @@ export const activeOn = (p, day) => (!p.startsOn || p.startsOn <= day) && (!p.en
 /** Whether someone can do a visit at all: the right skill, in their city. */
 const can = (p, v) => p.skill === v.skill && travel(p.homeZone, v.zone) !== null;
 
-export const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+export const nextDay = (day) => addDays(day, 1);
 
 const tier = (v) => (v.level === 'emergency' ? 0 : v.fixed ? 1 : 2);
 const levelOf = (v) => (v.level ? LEVELS.indexOf(v.level) : LEVELS.length);
@@ -56,6 +57,9 @@ export function dayLoad(person, visits) {
   return { stops, work, travel: drive, total: work + drive, capacity, over: work + drive > capacity };
 }
 
+/** The driving a visit adds to someone's day: little when they are already in its zone. */
+const addedDrive = (person, others, v) => dayLoad(person, [...others, v]).travel - dayLoad(person, others).travel;
+
 const clockTime = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 /** Whether these can all be done inside their windows, in some order, with the drive between them. */
 const inTime = (zone, now, left) => !left.length || (left.every((v) => now + v.minutes <= clockTime(v.windowTo))
@@ -87,6 +91,7 @@ export function windowProblem(person, others, visit) {
 export const minutes = (m) => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`);
 export const shownDay = (iso, country) => new Date(`${localDate(iso, country)}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const LEVEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
+const zoneName = (v) => ZONES[v.zone]?.label ?? 'that zone';
 const what = (v) => [v.level ? LEVEL[v.level] : null, v.dueAt ? `due ${shownDay(v.dueAt, v.country)}` : 'no deadline'].filter(Boolean).join(', ');
 
 /**
@@ -127,9 +132,9 @@ export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(da
     for (const v of movable) {
       if (!dayLoad(p, kept).over) break;
       const room = working.filter((q) => q.id !== p.id && can(q, v))
-        .map((q) => ({ q, load: dayLoad(q, [...of(q), ...(added.get(q.id) ?? []), v]) }))
+        .map((q) => { const theirs = [...of(q), ...(added.get(q.id) ?? [])]; return { q, load: dayLoad(q, [...theirs, v]), drive: addedDrive(q, theirs, v) }; })
         .filter((o) => !o.load.over)
-        .sort((a, b) => (b.load.capacity - b.load.total) - (a.load.capacity - a.load.total))[0];
+        .sort((a, b) => a.drive - b.drive || (b.load.capacity - b.load.total) - (a.load.capacity - a.load.total))[0];
       if (room) {
         added.set(room.q.id, [...(added.get(room.q.id) ?? []), v]);
         moves.push({ visitId: v.id, label: v.label, toId: room.q.id, toName: room.q.name, day,
@@ -144,7 +149,7 @@ export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(da
       kept = kept.filter((k) => k !== v);
     }
     const load = dayLoad(p, kept);
-    if (!load.over) { options.push({ p, moves, load }); continue; }
+    if (!load.over) { options.push({ p, moves, load, drive: addedDrive(p, of(p), visit) }); continue; }
     const fixed = of(p).filter((v) => v.fixed || v.locked || v.level === 'emergency');
     fails.push({ id: p.id, name: p.name, why: [
       `${minutes(dayLoad(p, of(p)).total)} of ${minutes(load.capacity)} already planned`,
@@ -153,9 +158,10 @@ export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(da
     ].filter(Boolean).join('; ') });
   }
 
-  // Fewest moves; then fewest visits pushed to tomorrow, as handing work to a colleague delays nothing; then the most room left.
+  // Fewest moves; then fewest visits pushed to tomorrow, as handing work to a colleague delays nothing;
+  // then the least extra driving, so visits in one zone go to one person; then the most room left.
   const late = (o) => o.moves.filter((m) => m.day !== day).length;
-  const best = options.sort((a, b) => a.moves.length - b.moves.length || late(a) - late(b)
+  const best = options.sort((a, b) => a.moves.length - b.moves.length || late(a) - late(b) || a.drive - b.drive
     || (b.load.capacity - b.load.total) - (a.load.capacity - a.load.total))[0];
   if (!best) {
     return { to: null, moves: [], fails,
@@ -164,7 +170,7 @@ export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(da
   }
   return { to: { id: best.p.id, name: best.p.name }, moves: best.moves, fails,
     reason: best.moves.length ? `${best.p.name} has room once ${best.moves.length === 1 ? '1 visit moves' : `${best.moves.length} visits move`}${late(best) ? '' : ', and nothing waits until tomorrow'}. Nobody needs fewer moves`
-      : `${best.p.name} has room: ${minutes(best.load.total)} of ${minutes(best.load.capacity)} planned with it` };
+      : `${best.p.name} ${of(best.p).some((v) => v.zone === visit.zone) ? `is in ${zoneName(visit)} already and ` : ''}has room: ${minutes(best.load.total)} of ${minutes(best.load.capacity)} planned with it` };
 }
 
 /**
@@ -182,8 +188,38 @@ export function zoneDay({ day, people, visits, visit, ahead }) {
     const p = there(a.day, a.visits).find((q) => !dayLoad(q, [...a.visits.filter((v) => v.assigneeId === q.id), visit]).over);
     if (p) {
       return { to: { id: p.id, name: p.name }, day: a.day,
-        reason: `Nobody works in ${ZONES[visit.zone]?.label ?? 'that zone'} today. ${p.name} is there on ${shownDay(`${a.day}T12:00:00Z`, 'PT')} with room, before it is due ${shownDay(visit.dueAt, visit.country)}` };
+        reason: `Nobody works in ${zoneName(visit)} today. ${p.name} is there on ${shownDay(`${a.day}T12:00:00Z`, 'PT')} with room, before it is due ${shownDay(visit.dueAt, visit.country)}` };
     }
   }
   return null;
+}
+
+/** The last day a small job may wait for more work in its area; null when it may not wait at all. */
+export function lastHoldDay(v) {
+  if (v.level !== 'low' || v.fixed || !v.dueAt) return null;
+  const finish = addDays(localDate(v.dueAt, v.country), -HOLD_SPARE_DAYS);
+  // A request still New must be started in time too, and sending someone is what starts it.
+  const start = v.startDueAt ? addDays(localDate(v.startDueAt, v.country), -1) : finish;
+  return start < finish ? start : finish;
+}
+
+/**
+ * A Low visit in an area nobody goes to waits until the work waiting there is worth the drive. It is asked again
+ * every day, so it goes early if its last day fills up. Ask zoneDay first: a trip already planned there beats waiting.
+ * @param {{day: string, people: object[], visits: object[], visit: object, lastVisits: object[]}} input lastVisits: those on lastHoldDay(visit)
+ * @returns {{until: string, reason: string}|null} null: it goes now
+ */
+export function holdFor({ day, people, visits, visit, lastVisits }) {
+  const until = lastHoldDay(visit);
+  if (!until || until <= day) return null;
+  const there = visits.filter((v) => v.id !== visit.id && v.zone === visit.zone && v.skill === visit.skill);
+  const team = people.filter((p) => activeOn(p, day) && can(p, visit));
+  if (!team.length || there.some((v) => v.assigneeId)) return null;
+  const waiting = [visit, ...there];
+  const work = waiting.reduce((sum, v) => sum + v.minutes, 0);
+  const drive = 2 * Math.min(...team.map((p) => travel(p.homeZone, visit.zone)));
+  if (work >= drive) return null;
+  const roomThen = people.some((p) => activeOn(p, until) && can(p, visit) && !dayLoad(p, [...lastVisits.filter((v) => v.assigneeId === p.id), ...waiting]).over);
+  if (!roomThen) return null;
+  return { until, reason: `Only ${minutes(work)} of work waits in ${zoneName(visit)}, and the drive there and back is ${minutes(drive)}. It goes with the next job there, or on ${shownDay(`${until}T12:00:00Z`, 'PT')} at the latest` };
 }

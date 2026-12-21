@@ -55,5 +55,8 @@ export const ZONES = {
 };
 export const TRAVEL_MINUTES = { sameZone: 15, otherZone: 45 };
 
+// A small Low job waiting for more work in its area goes at least this many days before it is due.
+export const HOLD_SPARE_DAYS = 2;
+
 // An Emergency someone is sent to: they must be there within this many hours of it arriving.
 export const ON_SITE_HOURS = 2;
