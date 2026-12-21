@@ -57,7 +57,7 @@ function Draft({ visit, proposal, day, people, act }) {
       <h3>
         {visit.requestId ? <a href={`#/request/${visit.requestId}`}>{visit.label}</a> : visit.label}
         {visit.level && <Level level={visit.level} />}
-        <span className="muted small">{mins(visit.minutes)}, {visit.zoneLabel}</span>
+        <span className="muted small">{[mins(visit.minutes), visit.zoneLabel].filter(Boolean).join(', ')}</span>
       </h3>
       {to ? (
         <>
@@ -85,7 +85,7 @@ function Draft({ visit, proposal, day, people, act }) {
         {!to && visit.requestId && <button type="button" className="button primary" onClick={() => setVendor(true)}>Send a vendor</button>}
         <label className="field inline"><span className="field-label">Or give it to</span>
           <select value="" onChange={(e) => e.target.value && act('PATCH', `/visits/${visit.id}`, { assigneeId: Number(e.target.value) }, 'Given by hand. Nothing else moved')}>
-            <option value="">Choose…</option>{choices.map((p) => <option key={p.id} value={p.id}>{p.name} ({mins(p.load.capacity - p.load.total)} free)</option>)}
+            <option value="">Choose…</option>{choices.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.load.over ? `over by ${mins(p.load.total - p.load.capacity)}` : `${mins(p.load.capacity - p.load.total)} free`})</option>)}
           </select>
         </label>
       </div>
@@ -195,10 +195,10 @@ export function RequestVisits({ r, canEdit, lead, act }) {
           {r.visits.map((v) => (
             <li key={v.id}>
               <strong>{dayLabel(v.day)}, {mins(v.minutes)}</strong>
-              <span className="block">{v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : v.assignee ? v.assignee.name : 'Waiting for someone: the team lead places it'}</span>
+              <span className="block">{v.vendor?.waiting ? `${v.vendor.name}, once the cost is approved` : v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : !open && !v.arrivedAt ? 'Not needed any more: the request is done' : v.assignee ? v.assignee.name : 'Waiting for someone: the team lead places it'}</span>
               <span className="muted small block">Due {new Date(v.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{v.dueSet ? ', set by the team lead' : ', when the request must be finished'}</span>
               {v.finishedAt ? <span className="tag good">Done</span> : v.arrivedAt ? <span className="tag">On site</span> : null}
-              {canEdit && v.assignee && !v.finishedAt && (
+              {canEdit && open && v.assignee && !v.finishedAt && (
                 <span className="stop-state">
                   {!v.arrivedAt && <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${v.id}/arrived`, undefined, `${v.assignee.name} is on site`)}>On site</button>}
                   <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${v.id}/finished`, undefined, 'Marked done')}>Done</button>

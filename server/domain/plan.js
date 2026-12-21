@@ -60,20 +60,32 @@ const what = (v) => [v.level ? LEVEL[v.level] : null, v.dueAt ? `due ${shownDay(
 /**
  * Where a visit waiting for someone could go on `day`, as a draft: nothing changes until the team lead confirms.
  * Only visits it outranks may move to make room, and never a fixed one, an emergency, or one already under way.
- * A moved visit goes to a colleague with room that day, else to the next day if its deadline allows.
- * @param {{day: string, people: object[], visits: object[], visit: object}} input visits: the day's, with assigneeId
+ * A moved visit goes to a colleague with room that day, else to the first later day with room before its deadline.
+ * @param {{day: string, people: object[], visits: object[], visit: object, ahead?: {day: string, visits: object[]}[]}} input
+ *   visits: the day's, with assigneeId. ahead: the next days, in order
  * @returns {{to: {id: number, name: string}|null, reason: string, moves: {visitId: number, label: string, toId: number|null, toName: string|null, day: string, reason: string}[], fails: {id: number, name: string, why: string}[]}}
  */
-export function propose({ day, people, visits, visit }) {
-  const tomorrow = nextDay(day);
+export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(day), visits: [] }] }) {
   const working = people.filter((p) => activeOn(p, day));
   const candidates = working.filter((p) => can(p, visit));
   const of = (p) => visits.filter((v) => v.assigneeId === p.id);
+
+  /** The first later day, before its deadline, that someone has room for it. Whoever had it comes first. */
+  const firstRoom = (v, team, pushed) => {
+    const last = v.dueAt ? localDate(v.dueAt, v.country) : '9999';
+    for (const a of ahead.filter((x) => x.day > day && x.day <= last)) {
+      const q = team.find((x) => activeOn(x, a.day) && can(x, v)
+        && !dayLoad(x, [...a.visits.filter((o) => o.assigneeId === x.id), ...pushed.filter((o) => o.on === a.day && o.assigneeId === x.id), v]).over);
+      if (q) return { q, day: a.day };
+    }
+    return null;
+  };
 
   const options = [], fails = [];
   for (const p of candidates) {
     let kept = [...of(p), visit];
     const added = new Map(); // what this option already moved to each colleague
+    const pushed = []; // and to later days
     const moves = [], stuck = [];
     const movable = of(p).filter((v) => !v.fixed && !v.locked && v.level !== 'emergency' && placingOrder(visit, v) < 0)
       .sort(placingOrder).reverse(); // the least urgent first
@@ -87,13 +99,12 @@ export function propose({ day, people, visits, visit }) {
         added.set(room.q.id, [...(added.get(room.q.id) ?? []), v]);
         moves.push({ visitId: v.id, label: v.label, toId: room.q.id, toName: room.q.name, day,
           reason: `Flexible and ${what(v)}: ${room.q.name} has room today (${minutes(room.load.capacity - room.load.total)} free with it)` });
-      } else if (!v.dueAt || localDate(v.dueAt, v.country) >= tomorrow) {
-        const keep = activeOn(p, tomorrow);
-        moves.push({ visitId: v.id, label: v.label, toId: keep ? p.id : null, toName: keep ? p.name : null, day: tomorrow,
-          reason: `Flexible and ${what(v)}: nobody has room for it today, so it waits until tomorrow` });
       } else {
-        stuck.push(v);
-        continue;
+        const later = firstRoom(v, [p, ...people.filter((q) => q.id !== p.id)], pushed);
+        if (!later) { stuck.push(v); continue; }
+        pushed.push({ ...v, assigneeId: later.q.id, on: later.day });
+        moves.push({ visitId: v.id, label: v.label, toId: later.q.id, toName: later.q.name, day: later.day,
+          reason: `Flexible and ${what(v)}: nobody has room for it today, so it waits until ${later.day === nextDay(day) ? 'tomorrow' : shownDay(`${later.day}T12:00:00Z`, 'PT')}` });
       }
       kept = kept.filter((k) => k !== v);
     }
@@ -103,7 +114,7 @@ export function propose({ day, people, visits, visit }) {
     fails.push({ id: p.id, name: p.name, why: [
       `${minutes(dayLoad(p, of(p)).total)} of ${minutes(load.capacity)} already planned`,
       fixed.length ? `fixed: ${fixed.map((v) => v.label).join(', ')}` : null,
-      stuck.length ? `${stuck.map((v) => v.label).join(', ')} can't wait: due today` : null,
+      ...stuck.map((v) => (v.dueAt && localDate(v.dueAt, v.country) <= day ? `${v.label} can't wait: due today` : `${v.label} can't wait: no room before it is due`)),
     ].filter(Boolean).join('; ') });
   }
 

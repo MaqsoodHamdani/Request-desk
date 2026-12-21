@@ -21,7 +21,7 @@ function why(v) {
 
 /** What the planner compares: a draft still stands if the same visits go to the same people on the same days. */
 const signature = (p) => JSON.stringify([p.to?.id ?? null, p.day, p.moves.map((m) => [m.visitId, m.toId, m.day])]);
-// How far ahead a Normal or Low visit may wait for its zone to fill, at most. Its deadline usually comes first.
+// How far ahead a visit may wait: for its zone to fill, or for a day with room. Its deadline usually comes first.
 const WAIT_DAYS = 7;
 
 export function makeField({ db, repos, clock, access, decisions }) {
@@ -40,23 +40,29 @@ export function makeField({ db, repos, clock, access, decisions }) {
       assigneeId: v.assigneeId, assignee: v.assigneeId ? { id: v.assigneeId, name: v.assigneeName } : null,
       dueAt: v.dueAt ?? (v.requestId ? finishDueAt(v.level, v.receivedAt, v.mode) : null), dueSet: Boolean(v.dueAt),
       assignedAt: v.assignedAt, arrivedAt: v.arrivedAt, finishedAt: v.finishedAt, locked: Boolean(v.arrivedAt || v.finishedAt),
-      vendor: v.contractorId ? { id: v.contractorId, name: v.vendorName } : null,
+      // The vendor goes only if the cost isn't turned down. Until it is approved, they are still waiting.
+      vendor: v.contractorId && !['declined', 'withdrawn'].includes(v.costStatus) ? { id: v.contractorId, name: v.vendorName, waiting: v.costStatus === 'waiting' } : null,
     };
   }
 
-  /** The day's visits for the field team: not those handed to a vendor. One given to someone not working that day waits for someone again. */
+  /**
+   * The day's visits for the field team: not those handed to a vendor. One given to someone not working that day waits
+   * for someone again. Today also has those from earlier days that nobody was given, so none is forgotten overnight.
+   * ponytail: one given to someone and never marked done stays on its own day. Its request is still open, with its alerts.
+   */
   function dayVisits(day, team) {
     const on = new Set(team.filter((p) => activeOn(p, day)).map((p) => p.id));
-    return repos.visits.onDay(day).filter((v) => !v.contractorId).map(toVisit).map((v) => (!v.assigneeId || on.has(v.assigneeId) ? v
+    const left = day === today() ? repos.visits.leftBefore(day).map(toVisit)
+      .map((v) => ({ ...v, why: `Planned for ${shownDay(`${v.day}T12:00:00Z`, 'PT')}, but nobody was given it. ${why(v)}` })) : [];
+    return [...repos.visits.onDay(day).map(toVisit), ...left].filter((v) => !v.vendor).map((v) => (!v.assigneeId || on.has(v.assigneeId) ? v
       : { ...v, assigneeId: null, assignee: null, why: `${v.assignee.name} isn't working that day` }));
   }
 
   /** Where a visit waiting for someone should go: a later day when its zone fills, else today, moving others if it must. */
   function plan(day, team, visits, visit) {
-    const ahead = ['normal', 'low'].includes(visit.level)
-      ? Array.from({ length: WAIT_DAYS }).reduce((days) => [...days, nextDay(days.at(-1) ?? day)], []).map((d) => ({ day: d, visits: dayVisits(d, team) })) : [];
+    const ahead = Array.from({ length: WAIT_DAYS }).reduce((days) => [...days, nextDay(days.at(-1) ?? day)], []).map((d) => ({ day: d, visits: dayVisits(d, team) }));
     const wait = zoneDay({ day, people: team, visits, visit, ahead });
-    return wait ? { ...wait, moves: [], fails: [] } : { ...propose({ day, people: team, visits, visit }), day };
+    return wait ? { ...wait, moves: [], fails: [] } : { ...propose({ day, people: team, visits, visit, ahead }), day };
   }
 
   function draft(day, team, visits, visit) {
@@ -78,7 +84,8 @@ export function makeField({ db, repos, clock, access, decisions }) {
           load, stops: stops.map((s) => ({ ...s, why: why(s) })),
         };
       }),
-      waiting: visits.filter((v) => !v.assigneeId && !v.finishedAt).sort(placingOrder)
+      // A past day can't be planned any more: what nobody was given waits on today's page.
+      waiting: day < today() ? [] : visits.filter((v) => !v.assigneeId && !v.finishedAt).sort(placingOrder)
         .map((v) => ({ visit: { ...v, why: v.why ?? why(v) }, proposal: draft(day, team, visits, v) })),
     };
   }
@@ -93,10 +100,20 @@ export function makeField({ db, repos, clock, access, decisions }) {
     repos.activity.insert({ ...(v.requestId ? { requestId: v.requestId } : { propertyId: v.property.id }), actorId: actor?.id ?? null, createdAt: clock.now().toISOString(), ...entry });
   }
 
+  /** Someone is sent, so the request is no longer New. Whoever handles it stays the same. */
+  function start(v, actor) {
+    const r = v.requestId && repos.requests.get(v.requestId);
+    if (r?.status !== 'new') return;
+    const at = clock.now().toISOString();
+    repos.requests.update(r.id, { status: 'in_progress', respondedAt: r.respondedAt ?? at });
+    repos.activity.insert({ requestId: r.id, actorId: actor.id, type: 'status_changed', fromValue: 'new', toValue: 'in_progress', createdAt: at });
+  }
+
   /** Gives a visit to someone, or to nobody, on a day. Runs inside the caller's transaction. */
   function place(v, toId, day, reason, actor) {
     const name = toId && repos.field.people().find((p) => p.id === toId).name;
-    repos.visits.update(v.id, { assigneeId: toId, day, ...(toId !== v.assigneeId && { assignedAt: toId ? clock.now().toISOString() : null }) });
+    repos.visits.update(v.id, { assigneeId: toId, day, ...(toId && { contractorId: null, decisionId: null }), ...(toId !== v.assigneeId && { assignedAt: toId ? clock.now().toISOString() : null }) });
+    if (toId) start(v, actor);
     log(v, actor, { type: 'visit_assigned', fromValue: v.assignee?.name ?? null, toValue: name || null,
       reason: `${v.label}${day !== v.day ? `, moved to ${shownDay(`${day}T12:00:00Z`, v.country)}` : ''}. ${reason}` });
   }
@@ -104,10 +121,12 @@ export function makeField({ db, repos, clock, access, decisions }) {
   /** Applies the draft the team lead saw, if it still stands. */
   function confirm(visitId, expect, actor) {
     mustLead(actor, 'confirm a plan');
-    const { day } = mustGet(visitId);
+    const found = mustGet(visitId);
+    const day = found.day < today() ? today() : found.day;
     const team = repos.field.people();
     const visits = dayVisits(day, team);
     const visit = visits.find((v) => v.id === visitId);
+    if (!visit) throw conflict(found.vendor ? `${found.vendor.name} does this visit` : 'This visit is no longer needed: its request is done');
     if (visit.assigneeId) throw conflict(`${visit.assignee.name} already does this visit`);
     const p = plan(day, team, visits, visit);
     if (!p.to) throw conflict(p.reason);
@@ -129,7 +148,8 @@ export function makeField({ db, repos, clock, access, decisions }) {
     if (v.vendor) throw conflict(`${v.vendor.name} does this visit`);
     tx(db, () => {
       const toId = 'assigneeId' in patch ? patch.assigneeId : v.assigneeId;
-      const day = patch.day ?? v.day;
+      // Given to someone by hand after its day has passed: they go today.
+      const day = patch.day ?? (patch.assigneeId && v.day < today() ? today() : v.day);
       if (toId !== v.assigneeId || day !== v.day) {
         if (day !== v.day && (!isDay(day) || day < today())) throw badRequest('Choose today or a day ahead', 'day');
         const f = toId && repos.field.people().find((p) => p.id === toId);
@@ -138,7 +158,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
         if (f && !activeOn(f, day)) throw badRequest(`${f.name} isn't working that day`, 'assigneeId');
         if (f && travel(f.homeZone, v.zone) === null) throw badRequest(`${f.name} doesn't work in that city`, 'assigneeId');
         // Placing a fixed visit nobody has yet is not moving it.
-        const moving = v.fixed && (v.assigneeId || day !== v.day);
+        const moving = v.fixed && (v.assigneeId || (patch.day && patch.day !== v.day));
         if (moving && !patch.reason) throw badRequest('A fixed visit moves only for a reason. Say why', 'reason');
         place(v, toId, day, moving ? `Fixed visit moved by the team lead: ${patch.reason}` : 'Chosen by the team lead', actor);
       }
@@ -187,14 +207,10 @@ export function makeField({ db, repos, clock, access, decisions }) {
     const decision = await decisions.ask(v.requestId, {
       type: 'spending', costCents, question: `Send ${c.name} to ${v.label}: the field team has no room on ${shownDay(`${v.day}T12:00:00Z`, v.country)}`,
     }, actor);
-    const r = repos.requests.get(v.requestId);
     tx(db, () => {
-      repos.visits.update(v.id, { contractorId: c.id, assigneeId: null });
-      if (r.contractorId !== c.id) {
-        repos.requests.update(r.id, { contractorId: c.id });
-        repos.activity.insert({ requestId: r.id, actorId: actor.id, type: 'contractor_set', fromValue: r.contractorName, toValue: c.name, createdAt: clock.now().toISOString() });
-      }
-      log(v, actor, { type: 'visit_assigned', fromValue: v.assignee?.name ?? null, toValue: c.name, reason: `${v.label}. Handed to a vendor: the field team has no room` });
+      repos.visits.update(v.id, { contractorId: c.id, decisionId: decision.id, assigneeId: null });
+      if (decision.status === 'approved') decisions.setVendor(v.requestId, c.id, actor);
+      log(v, actor, { type: 'visit_assigned', fromValue: v.assignee?.name ?? null, toValue: c.name, reason: `${v.label}. ${decision.status === 'approved' ? 'Handed to a vendor' : 'A vendor goes once the cost is approved'}: the field team has no room` });
     });
     return { visit: toVisit(repos.visits.get(v.id)), decision };
   }
@@ -204,6 +220,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
     const v = mustGet(visitId);
     if (v.requestId) access.mustChange(actor, repos.requests.get(v.requestId));
     if (!v.assignee) throw conflict('Nobody has been sent yet');
+    start(v, actor);
     const at = clock.now().toISOString();
     if (what === 'arrived' && !v.arrivedAt) {
       repos.visits.update(v.id, { arrivedAt: at });
@@ -216,11 +233,20 @@ export function makeField({ db, repos, clock, access, decisions }) {
     return toVisit(repos.visits.get(visitId));
   }
 
+  /** The request turned out to be about another property: a visit not begun goes there, and is planned again. Runs inside the caller's transaction. */
+  function follow(requestId, propertyId, actor) {
+    for (const v of repos.visits.ofRequest(requestId).map(toVisit).filter((x) => !x.locked && x.property.id !== propertyId)) {
+      repos.visits.update(v.id, { propertyId, assigneeId: null, assignedAt: null });
+      const now = toVisit(repos.visits.get(v.id));
+      log(now, actor, { type: 'visit_assigned', fromValue: v.assignee?.name ?? null, toValue: now.vendor?.name ?? null, reason: `${now.label}. The request moved here from ${v.property.ref}${now.vendor ? '' : ', so the visit waits for someone again'}` });
+    }
+  }
+
   /** For the request page: its visits, and whether the field team works there. */
   const forRequest = (r) => ({
     visits: repos.visits.ofRequest(r.id).map(toVisit),
     fieldTeam: Boolean(r.propertyId && repos.properties.get(r.propertyId).zone),
   });
 
-  return { board, confirm, update, add, mark, toVendor, forRequest, today };
+  return { board, confirm, update, add, mark, toVendor, follow, forRequest, today };
 }

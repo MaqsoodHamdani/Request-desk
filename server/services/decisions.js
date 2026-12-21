@@ -227,6 +227,15 @@ export function makeDecisions({ db, repos, clock, properties, away, modes, llm, 
     return one(mustGet(id));
   }
 
+  /** The vendor on a request, once their cost is approved. Working together once is enough to know the property. */
+  function setVendor(requestId, contractorId, actor) {
+    const r = repos.requests.get(requestId);
+    if (r.contractorId === contractorId) return;
+    repos.requests.update(requestId, { contractorId });
+    log(requestId, actor.id, { type: 'contractor_set', fromValue: r.contractorName, toValue: contractorId && repos.contractors.get(contractorId).name });
+    if (contractorId && r.propertyId) properties.attachVendor(r.propertyId, contractorId, actor);
+  }
+
   /** @param {{answer: 'approved'|'declined', reason: string, rule?: object|null}} input rule: save this one for next time */
   function answer(id, { answer: status, reason, rule = null }, actor) {
     const d = mustGet(id);
@@ -241,6 +250,10 @@ export function makeDecisions({ db, repos, clock, properties, away, modes, llm, 
     tx(db, () => {
       repos.decisions.update(id, { status, reason, answeredBy: actor.id, answeredAs: d.ruleAction === 'owner' ? 'owner' : 'lead', answeredAt: clock.now().toISOString() });
       log(d.requestId, actor.id, { type: 'decision_answered', fromValue: title(d), toValue: d.ruleAction === 'owner' ? `owner_${status}` : status, reason });
+      // It was about sending a vendor in the field team's place: the request has that vendor only if the cost is approved.
+      const sent = repos.visits.ofDecision(id);
+      if (sent && status === 'approved') setVendor(d.requestId, sent.contractorId, actor);
+      else if (sent && sent.contractorId === d.contractorId) setVendor(d.requestId, null, actor);
       if (rule) saveRule(rule, actor);
     });
     return view(mustGet(id));
@@ -305,5 +318,5 @@ export function makeDecisions({ db, repos, clock, properties, away, modes, llm, 
   }
   const rules = () => ({ rules: repos.rules.live().map(toRule), removed: repos.rules.removed().map(toRule) });
 
-  return { list, countFor, forRequest, ask, answer, withdraw, reopen, setExample, rules, addRule, removeRule };
+  return { setVendor, list, countFor, forRequest, ask, answer, withdraw, reopen, setExample, rules, addRule, removeRule };
 }

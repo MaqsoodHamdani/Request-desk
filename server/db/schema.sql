@@ -135,6 +135,7 @@ CREATE TABLE IF NOT EXISTS visits (
   minutes     INTEGER NOT NULL CHECK (minutes > 0),
   assignee_id INTEGER REFERENCES staff(id),
   contractor_id INTEGER REFERENCES contractors(id), -- the field team had no room: an outside vendor does it instead
+  decision_id INTEGER REFERENCES decisions(id), -- the vendor's cost: declined, the visit waits for the field team again
   due_at      TEXT,
   assigned_at TEXT,
   arrived_at  TEXT,

@@ -290,6 +290,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
 
     tx(db, () => {
       if (Object.keys(changes).length) repos.requests.update(id, changes);
+      if (changes.propertyId) field.follow(id, changes.propertyId, actor);
       if (patch.rememberSender) repos.knownSenders.remember(r.sender, propertyId);
       else if (patch.rememberSender === false) repos.knownSenders.forget(r.sender);
       for (const entry of log) repos.activity.insert({ requestId: id, actorId: actor.id, createdAt: nowIso, ...entry });
@@ -343,6 +344,7 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
     const raise = LEVELS.indexOf(dup.level) < LEVELS.indexOf(original.level);
     tx(db, () => {
       repos.requests.repoint(dup.id, original.id, nowIso);
+      repos.visits.repoint(dup.id, original.id);
       repos.requests.update(dup.id, { status: 'closed', closedAt: nowIso, mergedInto: original.id, mergedAt: nowIso, duplicateOf: null, holdReason: null, heldAt: null });
       repos.activity.insert({ requestId: dup.id, actorId: actor.id, type: 'merged', toValue: String(original.id), createdAt: nowIso });
       repos.activity.insert({ requestId: original.id, actorId: actor.id, type: 'merged', fromValue: String(dup.id), createdAt: nowIso });

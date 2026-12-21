@@ -47,12 +47,16 @@ const PROPERTY_SELECT = `
 
 const VISIT_SELECT = `
   SELECT v.*, p.ref AS property_ref, p.address AS property_address, p.country, p.zone, p.importance,
-         s.name AS assignee_name, c.name AS vendor_name, r.level, r.received_at, r.mode, r.status AS request_status
+         s.name AS assignee_name, c.name AS vendor_name, r.level, r.received_at, r.mode, r.status AS request_status, d.status AS cost_status
   FROM visits v
+  LEFT JOIN decisions d ON d.id = v.decision_id
   LEFT JOIN contractors c ON c.id = v.contractor_id
   JOIN properties p ON p.id = v.property_id
   LEFT JOIN staff s ON s.id = v.assignee_id
   LEFT JOIN requests r ON r.id = v.request_id`;
+
+// A request that is done needs nobody any more, unless they were already there.
+const VISIT_NEEDED = "(v.request_id IS NULL OR r.status <> 'closed' OR v.arrived_at IS NOT NULL)";
 
 const NOTE_SELECT = `
   SELECT n.*, a.name AS author_name, x.name AS remover_name, c.name AS contractor_name, t.full_name AS tenant_name,
@@ -120,10 +124,15 @@ export function makeRepos(db) {
     },
     visits: {
       get: (id) => one(`${VISIT_SELECT} WHERE v.id = ?`, id),
-      onDay: (day) => all(`${VISIT_SELECT} WHERE v.day = ? ORDER BY v.id`, day),
+      onDay: (day) => all(`${VISIT_SELECT} WHERE v.day = ? AND ${VISIT_NEEDED} ORDER BY v.id`, day),
+      /** From earlier days, and nobody was ever given them. */
+      leftBefore: (day) => all(`${VISIT_SELECT} WHERE v.day < ? AND v.assignee_id IS NULL AND v.finished_at IS NULL AND ${VISIT_NEEDED} ORDER BY v.id`, day),
+      ofDecision: (decisionId) => one('SELECT * FROM visits WHERE decision_id = ?', decisionId),
       ofRequest: (requestId) => all(`${VISIT_SELECT} WHERE v.request_id = ? ORDER BY v.day, v.id`, requestId),
       /** Not finished and not handed to a vendor, for requests still open. */
-      openForRequests: () => all(`${VISIT_SELECT} WHERE v.request_id IS NOT NULL AND v.finished_at IS NULL AND v.contractor_id IS NULL AND r.status <> 'closed'`),
+      openForRequests: () => all(`${VISIT_SELECT} WHERE v.request_id IS NOT NULL AND v.finished_at IS NULL AND (v.contractor_id IS NULL OR d.status IN ('declined', 'withdrawn')) AND r.status <> 'closed'`),
+      /** A merged report's visits belong to the request it joined. */
+      repoint: (fromId, toId) => db.prepare('UPDATE visits SET request_id = ? WHERE request_id = ?').run(toId, fromId),
       insert: (v) => insert(db, 'visits', v),
       update: (id, patch) => update(db, 'visits', id, patch),
     },

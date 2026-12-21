@@ -357,3 +357,122 @@ describe('field: out of capacity', () => {
     assert.deepEqual([(await app.detail(id)).visits[0].day, (await app.detail(id)).visits[0].assignee.name], ['2026-12-16', 'Marco Dias']);
   });
 });
+
+describe('field: a visit stays in step with its request', () => {
+  let app;
+  beforeEach(async () => { app = await startApp(); app.db.exec("DELETE FROM visits WHERE skill = 'maintenance'"); });
+  afterEach(() => app.close());
+
+  const TODAY = '2026-12-15', TOMORROW = '2026-12-16';
+  const post = (path, body = {}) => app.call('POST', path, { body, staff: CARMEN });
+  const board = async (day = TODAY) => (await app.call('GET', `/api/field?day=${day}`, { staff: CARMEN })).body;
+  const stops = async (name, day) => (await board(day)).people.find((p) => p.name === name).stops;
+  const personId = (name) => app.db.prepare('SELECT id FROM staff WHERE name = ?').get(name).id;
+  const planned = (ref, name, day, minutes, fixed = 1) => app.db.prepare(`INSERT INTO visits (property_id, title, skill, fixed, day, window_from, window_to, minutes, assignee_id, created_at)
+    VALUES (?, 'Work', 'maintenance', ?, ?, '09:00', '18:00', ?, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId(ref), fixed, day, minutes, personId(name)).lastInsertRowid;
+  const request = async (ref, text = 'The bathroom extractor fan is noisy') => (await post('/api/requests', { text, channel: 'phone', propertyId: app.propertyId(ref) })).body.id;
+  /** A request with a visit nobody has been given yet. */
+  const sent = async (ref, text) => { const id = await request(ref, text); return { id, visit: (await post(`/api/requests/${id}/visits`)).body }; };
+  const confirm = async (visitId) => {
+    const w = (await board()).waiting.find((x) => x.visit.id === visitId);
+    return post('/api/field/confirm', { visitId, expect: w.proposal.expect });
+  };
+
+  test('giving the visit to someone starts the request', async () => {
+    const { id, visit: v } = await sent('LIS-007');
+    assert.equal((await app.detail(id)).status, 'new');
+    assert.equal((await confirm(v.id)).status, 200);
+    const r = await app.detail(id);
+    assert.equal(r.status, 'in_progress');
+    assert.ok(r.activity.some((a) => a.type === 'status_changed' && a.toValue === 'in_progress'));
+  });
+
+  test('a visit that makes way waits for a day with room, never one already full', async () => {
+    planned('LIS-027', 'Marco Dias', TODAY, 300);
+    const inspection = planned('LIS-007', 'Marco Dias', TODAY, 120, 0);
+    planned('LIS-022', 'Nuno Pires', TODAY, 440);
+    planned('LIS-011', 'Marco Dias', TOMORROW, 440);
+    planned('LIS-022', 'Nuno Pires', TOMORROW, 440);
+    const { visit: v } = await sent('LIS-019', 'Water is pouring through the bathroom ceiling');
+    const { proposal } = (await board()).waiting.find((w) => w.visit.id === v.id);
+    assert.deepEqual(proposal.moves.map((m) => [m.visitId, m.day]), [[Number(inspection), '2026-12-17']]);
+    assert.match(proposal.moves[0].reason, /waits until Thu 17 Dec/);
+  });
+
+  test('when no day before its deadline has room either, that visit does not move', async () => {
+    planned('LIS-027', 'Marco Dias', TODAY, 300);
+    const due = planned('LIS-007', 'Marco Dias', TODAY, 120, 0);
+    app.db.prepare("UPDATE visits SET due_at = '2026-12-16T18:00:00.000Z' WHERE id = ?").run(due);
+    for (const day of [TODAY, TOMORROW]) planned('LIS-022', 'Nuno Pires', day, 440);
+    planned('LIS-011', 'Marco Dias', TOMORROW, 440);
+    const { visit: v } = await sent('LIS-019', 'Water is pouring through the bathroom ceiling');
+    const { proposal } = (await board()).waiting.find((w) => w.visit.id === v.id);
+    assert.equal(proposal.to, null);
+    assert.match(proposal.fails.find((f) => f.name === 'Marco Dias').why, /no room before it is due/);
+  });
+
+  test('a vendor waits for the approval; declined, the visit waits for someone again', async () => {
+    const { id, visit: v } = await sent('LIS-019');
+    const vendorId = app.db.prepare("SELECT id FROM contractors WHERE name = 'Fixa Lda'").get().id;
+    const { decision } = (await post(`/api/visits/${v.id}/vendor`, { vendorId, costCents: 35000 })).body;
+    let r = await app.detail(id);
+    assert.deepEqual([decision.status, r.visits[0].vendor.name, r.visits[0].vendor.waiting, r.contractor], ['waiting', 'Fixa Lda', true, null]);
+
+    assert.equal((await post(`/api/decisions/${decision.id}/answer`, { answer: 'declined', reason: 'Use our own team' })).status, 200);
+    r = await app.detail(id);
+    assert.deepEqual([r.visits[0].vendor, r.contractor], [null, null]);
+    assert.ok((await board()).waiting.some((w) => w.visit.id === v.id));
+
+    // Asked again and approved this time: the request, its visit and the property all know the vendor.
+    const again = (await post(`/api/visits/${v.id}/vendor`, { vendorId, costCents: 30000 })).body.decision;
+    await post(`/api/decisions/${again.id}/answer`, { answer: 'approved', reason: 'Fine' });
+    r = await app.detail(id);
+    assert.deepEqual([r.visits[0].vendor.name, r.visits[0].vendor.waiting, r.contractor.name], ['Fixa Lda', false, 'Fixa Lda']);
+    assert.ok(!(await board()).waiting.some((w) => w.visit.id === v.id));
+  });
+
+  test('a visit nobody was given yesterday waits today, and is placed today', async () => {
+    const { id, visit: v } = await sent('LIS-007');
+    await post('/api/demo/skip', { hours: 24 });
+    const w = (await board(TOMORROW)).waiting.find((x) => x.visit.id === v.id);
+    assert.match(w.visit.why, /Planned for Tue 15 Dec/);
+    assert.equal((await board(TODAY)).waiting.length, 0); // not on two days at once
+    assert.equal((await post('/api/field/confirm', { visitId: v.id, expect: w.proposal.expect })).status, 200);
+    assert.ok((await app.detail(id)).visits[0].day >= TOMORROW);
+
+    const second = await sent('LIS-011');
+    await post('/api/demo/skip', { hours: 24 });
+    assert.equal((await app.call('PATCH', `/api/visits/${second.visit.id}`, { body: { assigneeId: personId('Marco Dias') }, staff: CARMEN })).status, 200);
+    assert.equal((await app.detail(second.id)).visits[0].day, '2026-12-17');
+  });
+
+  test('a finished request sends nobody, and its visit can no longer be confirmed', async () => {
+    const { id, visit: v } = await sent('LIS-007');
+    await confirm(v.id);
+    const { id: other, visit: open } = await sent('LIS-011');
+    const { proposal } = (await board()).waiting.find((w) => w.visit.id === open.id);
+    for (const x of [id, other]) assert.equal((await post(`/api/requests/${x}/close`, { note: 'The tenant fixed it' })).status, 200);
+    const after = await board();
+    assert.equal(after.waiting.length, 0);
+    assert.ok(after.people.every((p) => p.stops.every((s) => s.requestId !== id)));
+    assert.equal((await post('/api/field/confirm', { visitId: open.id, expect: proposal.expect })).status, 409);
+  });
+
+  test('a visit follows its request to another property, and waits for someone again', async () => {
+    const { id, visit: v } = await sent('LIS-007');
+    await confirm(v.id);
+    assert.equal((await app.call('PATCH', `/api/requests/${id}`, { body: { propertyId: app.propertyId('LIS-011') }, staff: CARMEN })).status, 200);
+    const [moved] = (await app.detail(id)).visits;
+    assert.deepEqual([moved.property.ref, moved.assignee], ['LIS-011', null]);
+    assert.ok((await app.detail(id)).activity.some((a) => a.type === 'visit_assigned' && /LIS-011/.test(a.reason)));
+  });
+
+  test('a merged report brings its visit to the request it joins', async () => {
+    const first = await request('LIS-007');
+    const second = await sent('LIS-007');
+    app.db.prepare('UPDATE requests SET duplicate_of = ? WHERE id = ?').run(first, second.id);
+    assert.equal((await post(`/api/requests/${second.id}/merge`)).status, 200);
+    assert.deepEqual((await app.detail(first)).visits.map((v) => v.id), [second.visit.id]);
+    assert.ok((await stops('Marco Dias')).length + (await board()).waiting.length === 1);
+  });
+});
