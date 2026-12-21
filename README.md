@@ -5,8 +5,8 @@ A working prototype for property management firms in Portugal and Spain. It addr
 - **Triage degradation under load (4).** Tenant messages arrive through a webhook, are ranked by urgency, and are followed until done. Late ones raise alerts.
 - **Knowledge concentrated in individuals (2).** Each property has a page with its quirks, tenants, vendors, invoicing exceptions and a full log. It shows on the request being handled, and finishing a request adds to it. Someone's work is covered or handed over in one step.
 - **Decision concentration at leadership (1).** Rules set by the team lead answer the common decisions. The rest reach the lead with the facts and similar past decisions, and an answer can become a rule.
-- **Busy and quiet seasons (additional context).** The team lead plans Peak and Quiet periods. Staff scale with the work, so tenants are promised the same all year. At Peak, Low jobs may wait and rules can let staff approve more; when it is Quiet, spending control comes back. Seasonal staff hand their work back after their last day, and each property records what it is used for.
-- **Field capacity (additional context).** The team lead plans the field team's day. Each person's day counts the work and the drive. When an emergency lands on a full day, the planner drafts which flexible visits move, and why. Small jobs wait for a day someone already works in their zone. Fixed visits move only with the team lead's reason, nothing changes until the team lead confirms, and when nobody has room a vendor goes through the decision rules.
+- **Busy and quiet seasons (additional context 1).** The firm runs on Standard, and on Peak in the busy season, which the team lead plans ahead. Staff scale with the work, so Normal, Urgent and Emergency jobs keep the same deadlines all year. At Peak, Low jobs may wait and staff can approve more spending on their own. Seasonal staff hand their work back after their last day, and each property records what it is used for.
+- **Field capacity (additional context 2).** The team lead plans the field team's day, counting the work and the drive. When an emergency lands on a full day, the app drafts which flexible visits move, and why. A small Low job waits until there is enough work in its area to be worth the drive. Fixed visits never move by themselves, and nothing changes until the team lead confirms. When nobody has room, a vendor goes through the decision rules.
 
 Why these three, the design for problem 3, the trade-offs and what a real firm would need are in the [scope document](docs/scope.md).
 
@@ -21,7 +21,7 @@ npm start
 
 Open http://localhost:3000 and sign in with an account below. The sign-in page lists them too. Every account uses the password `demo`.
 
-Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 8 rules (one for Peak, one for Quiet), 25 decisions, a seasonal coordinator, a quiet month planned three weeks ahead, and a Lisbon field team of four with a full day of visits. **Reset demo data** in the sidebar starts over.
+Sample data is created on the first start: 50 properties, 12 vendors, 16 open requests, about 90 finished ones, 7 rules (one for Peak only), 25 decisions, a four-week Peak planned three weeks ahead, seasonal staff who leave when it ends, and a Lisbon field team of four with a full day of visits. **Reset demo data** in the sidebar starts over.
 
 - Tests: `npm test` (about 10 seconds).
 - Port 3000 taken: `PORT=3001 npm start` (PowerShell: `$env:PORT=3001; npm start`).
@@ -33,12 +33,14 @@ Sample data is created on the first start: 50 properties, 12 vendors, 16 open re
 |---|---|---|
 | Carmen López, `carmen@desk.test` | Team lead | Every request and alert. Assigns work to anyone, answers decisions. |
 | Ana Costa, `ana@desk.test`<br>Javier Ruiz, `javier@desk.test` | Coordinators | Their own requests, unassigned ones, and a colleague's while covering for them. A colleague's request in progress, on hold or done shows read only on its property page. |
-| Rui Santos, `rui@desk.test` | Seasonal coordinator | The same as a coordinator, until his last day (20 days after the sample data is created). After it he can't sign in, and work handed to him goes back. |
+| Rui Santos, `rui@desk.test` | Seasonal coordinator | The same as a coordinator, until his last day, when the planned Peak ends (48 days after the sample data is created). After it he can't sign in, and work handed to him goes back. |
 | Nuno Pires, Marco Dias (seasonal), Inês Rocha, Paula Gomes | Field team, Lisbon | They don't sign in. The team lead plans their day on **Field team**, and the office marks when they are on site and done. |
 
 To switch, click **Sign out** (bottom left). A browser keeps one sign-in for all tabs, so open a private window to see two people side by side.
 
-## Walkthrough (about 17 minutes)
+## Walkthrough
+
+Parts 1 to 3 show the main product and take about 10 minutes. Parts 4 and 5 show the additional context, about 5 minutes each.
 
 Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of WhatsApp or email and posts to the app's real webhook.
 
@@ -68,26 +70,31 @@ Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of 
 
 ### 4. Busy and quiet seasons
 
-1. Still as Carmen, open **Operating modes**. The header shows **Standard**. **Coming switches** shows what the planned quiet month changes for new requests.
-2. Click **Plan a period** and choose **Peak**, from today for two weeks. The header now shows **Peak**.
-3. Click **Log a call or visit** and log "The bathroom extractor fan is noisy". It shows **Arrived in Peak**, and a Normal job keeps the usual deadline: staff scale with the work, so the promise to tenants doesn't change. Click **Change priority** and set it to Low: at Peak it may wait 10 working days instead of 5, until the rush is over. On **Decisions**, the team lead's share is now measured since Peak started, against the last Peak if there was one.
-4. On **Properties**, filter by Javier Ruiz, click **Hand over**, choose **Rui Santos** and tick the properties. **Operating modes** shows where each goes back after Rui's last day. Under **Seasonal staff**, set his last day to today and click **Skip ahead 1 day**: Javier has them back, and each property's log says why.
-5. Open any property and click **Plan a use**: a holiday let until the end of next month. It shows on the property, on its requests, and on **Operating modes**.
+1. Still as Carmen, open **Operating modes**. The header shows **Mode: Standard**. **Coming switches** shows what the planned Peak changes for new requests, and the rule that starts with it.
+2. Click **Plan a Peak**, from today for two weeks. The header now shows **Mode: Peak**.
+3. Click **Log a call or visit** and log "The bathroom extractor fan is noisy" at LIS-044. The request shows **Arrived in Peak**. Click **Change priority** and set it to Low: at Peak a Low job may wait 10 working days instead of 5. Normal keeps its usual 2.
+4. On the same request, click **Ask for a decision** and ask for €350. The Peak rule approves it at once. In Standard the limit is €200, so it would wait for the team lead.
+5. On **Properties**, filter by Javier Ruiz, click **Hand over**, choose **Rui Santos** and tick the properties. **Operating modes** shows where each goes back after Rui's last day. Under **Seasonal staff**, set his last day to today and click **Skip ahead 1 day**: Javier has them back, and each property's log says why.
+6. Open any property and click **Plan a use**: a holiday let until the end of next month. It shows on the property, on its requests, and on **Operating modes**.
 
 ### 5. A full day in the field
 
 The skips above moved the clock past the sample day, so click **Reset demo data** first.
 
-1. As Carmen, open **Field team**. Each person's day counts the work and the drive: from home to the first visit, between visits and back home. Fixed visits, such as a changeover before guests arrive, never move.
+1. As Carmen, open **Field team**. Each person's day counts the work and the drive: from home to the first visit, between visits and back home. Fixed visits, such as a changeover before guests arrive, never move by themselves.
 2. Click **Log a call or visit** and log "Water is pouring through the bathroom ceiling" at LIS-019. It is an Emergency. Under **Field team** on the request, click **Send someone**, then **Send today**. The bell shows **Nobody sent**.
 3. Open **Field team**. The draft gives the flood to Marco Dias, who works in that zone, and moves his yearly safety inspection to Nuno Pires, who has room. Each move gives its reason. Nothing has changed yet.
-4. Click **Confirm**. The alert clears, and the moves are in the request's and properties' logs. On the request, click **On site**: otherwise **Nobody on site** is raised 2 hours after the flood came in.
-5. Log "The bathroom extractor fan is noisy" at LIS-044 and click **Send someone**. Nobody works in Lisbon north today, so on **Field team** the draft waits until tomorrow, when Marco is there anyway, and still before it is due. Click **Confirm**.
-6. On any fixed visit, click **Move**. It can change person or day, never its window, and only with a reason, which goes in the property's log. When nobody has room for a request's visit, the draft offers **Send a vendor**: the cost goes through the decision rules, so up to €200 is approved at once and more waits for the team lead.
+4. Click **Confirm**. The alert clears, the request is now in progress, and the moves are in the request's and properties' logs. On the request, click **On site**: otherwise **Nobody on site** is raised 2 hours after the flood came in.
+5. Under Paula Gomes, click **Move** on the changeover at LIS-024 and choose Inês Rocha. It is refused: she can't do it in its time window as well as her own changeovers. A fixed visit can change person or day, never its window, and only with a reason, which goes in the property's log.
+6. Log "The bathroom extractor fan is noisy" at LIS-044 and click **Send someone**, then **Send today**. Nobody works in Lisbon north today, so on **Field team** the draft waits until tomorrow, when Marco is there anyway. Click **Confirm**.
+7. Click **Skip ahead 1 day** twice. Log "The bathroom extractor fan is noisy" at LIS-021, set it to Low with **Change priority** if it isn't already, and send someone. Nobody is due in Lisbon north this week, so **Field team** says **Hold**: one hour of work isn't worth a drive of an hour and a half. It gives the last day the job can wait, and **Send … now** skips the wait.
+8. Log "The living room blind is stuck" at LIS-044, also Low, and send someone. Two jobs are worth the trip, so both now have a draft. Confirm one, and the other goes to the same person.
+
+When nobody has room for a request's visit, the draft offers **Send a vendor**. The cost goes through the decision rules: up to €200 is approved at once, and more waits for the team lead. The vendor is final only once the cost is approved.
 
 Last, click **Skip ahead 1 day**. Late requests and unanswered decisions appear in **Alerts**, and their emails in **Outbox**.
 
-Also worth a look: search on every list (press `/`), **Add property**, and on **Properties** the homes that depend on one person's memory (**No backup**, **Known by one person**).
+Also worth a look: search on every list (press `/`), **Add property**, **Mark as key property** on a property's page (as Carmen: its visit goes first among those due the same day with the same priority), and on **Properties** the homes that depend on one person's memory (**No backup**, **Known by one person**).
 
 ## AI and other settings
 
@@ -101,7 +108,7 @@ Everything above runs without any key. To change a setting, copy `.env.example` 
 | `LOGIN_PASSWORD` | The shared password | `demo` |
 | `DEMO_MODE=0` | Hides Simulate, Skip ahead and Reset | |
 
-Danger words (gas, fire, flooding and others, in English, Portuguese and Spanish) always mean Emergency, and AI cannot lower it. When AI fails or is slow, keyword rules take over. When the app is unsure, the request still gets the higher possible priority and is marked **Needs a check** for a person to confirm. AI never decides by itself: it only says which of the team lead's rules fits a question. With AI on (a key, or `LLM_PROVIDER=mock`), choose **Exception** on a request and ask "The tenant would like to paint the bedroom white. Is that all right?" A rule approves it. Ask about dark green instead, and it goes to Carmen.
+Danger words (gas, fire, flooding and others, in English, Portuguese and Spanish) always mean Emergency, and AI cannot lower it. When AI fails or is slow, keyword rules take over. When the app is unsure, the request still gets the higher possible priority and is marked **Needs a check** for a person to confirm. AI never decides by itself: it only says which of the team lead's rules fits a question. With AI on (a key, or `LLM_PROVIDER=mock`), choose **Exception** on a request and ask "The tenant would like to paint the bedroom white. Is that all right?" A rule approves it. Ask about dark green instead, and it goes to Carmen: when a rule is on the right subject but doesn't clearly fit, a person decides.
 
 Replies to tenants are always simulated, so the demo can never message a stranger.
 

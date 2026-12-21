@@ -41,7 +41,7 @@ The three feed each other. Closing a request writes knowledge, and that knowledg
 - **Rules answer the common questions.** Rules come in two kinds:
   - by type and amount, which the app matches itself;
   - in plain words, where AI only picks which rule applies.
-- **The app, not AI, checks amounts.** Under 70% sure, the question goes to the team lead.
+- **The app, not AI, checks amounts.** When AI is under 70% sure that a plain-word rule fits, the question goes to the team lead. The one exception is a rule about another subject, which is ignored.
 - **What reaches the team lead.** Each question comes with the facts and up to three similar past decisions. Any answer can become a rule.
 - **The bottleneck is measured.** The app shows the team lead's share of answers against the previous 30 days.
 
@@ -114,6 +114,8 @@ No new outside services are needed.
 | AI also returns a summary and a reason | Priority, category and confidence only | Accuracy didn't change over 144 messages, and it uses fewer tokens |
 | Unsure requests wait for a person | Ranked at once at the higher priority, and flagged | Holding a message back is the failure problem 4 describes |
 | No AI in decisions | AI picks among the team lead's plain-word rules | Rules by type and amount can't express "white paint only". On 30 new questions AI picked right 29 times, and after hardening 0 of 16 attempts to trick it worked. |
+| Any plain-word rule AI is unsure about sends the question to the team lead | Not when AI says the rule is about another subject and is under 40% sure | A rule about vendors coming back sent a €150 job that the €200 rule allows to the team lead in 11 of 25 runs, and in 1 of 25 after the change. Ignoring every rule under 40% would be unsafe: AI was often only 10–35% sure of a rule on the right subject whose condition was broken, so the app would have paid a vendor it shouldn't. |
+
 The test messages were written for testing, not taken from real tenants, so accuracy on real messages may be lower.
 
 ### What we cut
@@ -154,6 +156,7 @@ In order of impact:
   - Response targets, working hours and regional holidays.
   - Categories, and danger words reviewed by native Portuguese and Spanish speakers.
   - Spending limits and owner rules.
+  - Time limits by mode, zones and travel times.
   - The screens in Portuguese and Spanish.
 - **Privacy (GDPR).**
   - Tenant messages are personal data, and vulnerability flags are sensitive.
@@ -169,22 +172,23 @@ In order of impact:
 
 ## 5. Additional context: busy and quiet seasons
 
-**The problem.** Activity swings between near-full and half or less, and staffing, services and channels move with it. A system tuned for one steady state is wrong half the year, but not where it first looks. Staff scale with the work, so a tenant's deadline should not change with the season. What doesn't scale is the team lead, who still answers the decisions at peak. Neither do the seasonal staff who come and go, nor what each property is used for.
+**The problem.** Activity swings between near-full and half or less, and staffing, services and channels move with it. A system tuned for one steady state is wrong half the year, but not where it first looks. Staff scale with the work, so a tenant's deadline should not change with the season. What doesn't scale is the team lead, who still answers the decisions at peak. What does change is who works there and what each property is used for.
 
 **Built.**
-- **Operating modes.** The team lead plans Peak and Quiet periods ahead. Normal is promised the same in every mode, because staff scale with the work. Peak lets Low jobs wait until the rush is over, and gives vendors and the team lead longer before an alert: a firm's choice, not an assumption. Emergency, Urgent and the danger words are the same in every mode. We first loosened Normal at peak too, and reversed it: that hid the overload instead of handling it.
+- **Two operating modes.** The firm runs on Standard, and the team lead plans Peak periods ahead. Peak lets Low jobs wait until the rush is over, and gives vendors and the team lead longer before an alert: a firm's choice, not an assumption. Normal, Urgent, Emergency and the danger words are the same in both. We first loosened Normal at peak too, and reversed it: that hid the overload instead of handling it.
+- **No mode for slow months.** We built a third mode, Quiet, and removed it. Its deadlines were the same as Standard's, because staff scale down with the work, and Standard's spending limits already suit a month when the team lead has time. What a slow month does change is who works and how homes are used, and both have their own dates below.
+- **Spending rules by mode.** A rule can apply in every mode or at Peak only. In the sample data, staff can approve up to €200 alone, and up to €400 at Peak. Coordinators scale with the season, but the team lead does not, so a higher limit trades a little spending control for speed when a guest is waiting. A rule that asks the owner still applies at Peak.
 - **A request keeps the mode it arrived in.** A switch never moves work already open, and a later priority change uses the mode the request arrived in. Each request shows that mode.
 - **Days in the property's own timezone.** A period runs from 00:00 on its first day to 24:00 on its last, in Lisbon or Madrid time. This is the same clock the working-day targets already use.
-- **Compare like with like.** In a Peak or Quiet period, the team lead's share of decisions is measured since the period started, against the last period of the same mode, or else the 30 days before it began. A peak is never judged against the quiet month before it.
-- **Seasonal staff with an end date.** Properties and requests handed to them are recorded as loans and go back to whoever handed them over the day after their last day. Running the return twice changes nothing, places changed by hand are left alone, and if the original person has also left the work goes to the team lead, with the reason in the log. After their last day they can't sign in or be handed work.
-- **Spending rules by mode.** A rule can apply in every mode, Peak only or Quiet only. Coordinators scale with the season, but the team lead does not. At peak, a higher limit trades a little spending control for speed, when the team lead is busiest and a guest is waiting. When it is quiet, revenue is lower and the team lead has time, so control comes back. One limit for the whole year would get one of the two seasons wrong.
-- **A property's current use,** such as a holiday let or a monthly let, with dates. It shows on the property and on its requests, and uses that are about to end are listed for the team lead.
-- **No silent switches.** The Modes page lists each coming switch and exactly what it changes for new requests: the settings, the rules that switch on or off, seasonal staff leaving and uses ending.
+- **Compare like with like.** During a Peak, the team lead's share of decisions is measured since it started, against the last Peak, or else the 30 days before it began. A peak is never judged against a slow month when an earlier peak is on record.
+- **Seasonal staff with an end date.** Properties and requests handed to them are recorded as loans and go back to whoever handed them over the day after their last day. Running the return twice changes nothing, places changed by hand are left alone, and if the original person has also left, the work goes to the team lead, with the reason in the log. After their last day they can't sign in or be handed work.
+- **A property's current use,** such as a holiday let or a monthly let, with dates. This is how a home repurposed for the slow months is recorded. It shows on the property and on its requests.
+- **No silent switches.** The Operating modes page lists each coming switch and what it changes for new requests: the settings, and the rules that start or stop. Beside it are the last days of seasonal staff, with where their work goes, and the property uses that are about to end.
 
 **Design only.**
 - **Booking channels by mode** (Airbnb, Booking.com, direct). Each active channel is also a source of requests: a new mock behind the existing channel interface.
 - **Whether a change of use paid off.** Occupancy, revenue and operating costs before and after, which needs the firm's booking and accounting data.
-- **Quiet periods are when lasting fixes happen.** Problem 3's "Worth fixing for good" list and focus blocks are planned into them.
+- **Slow months are when lasting fixes happen.** Problem 3's "Worth fixing for good" list and focus blocks are planned into them.
 - **Deadlines by property use.** A holiday let with guests in it needs a tighter deadline at peak, not a looser one: a guest staying three days can't wait three working days.
 - **Use-aware notes and targets.** Notes tagged with the use they were written under, and targets that depend on use, such as a faster turnaround between holiday guests.
 
@@ -194,20 +198,33 @@ The mode settings are placeholders to tune with the firm, like the other setting
 
 **The problem.** A few people do the physical work: cleaning between guests, inspections and repairs. Their hours are fixed, travel eats into them, and some work can't move, such as a changeover before guests arrive. An emergency on a full day means something else gives way. Today that choice is made by phone, and nobody records why.
 
+The additional context names three informal rules firms already use. Each one is now explicit, and gives its reason on screen:
+
+| Firms already | In the app |
+|---|---|
+| Defer reactive work until a cluster justifies the trip | A small Low job waits until the work in its area is worth the drive |
+| Compete for the same staff in narrow time windows on peak days | One person can't be given fixed visits that don't all fit in their windows |
+| Let a property's commercial importance influence priority | A key property goes first, but only among visits due the same day with the same priority |
+
 **Built.**
 - **Requests, visits and assignments are separate.** A request is the problem. A visit is physical work on one day, and a request can have several. The visit's assignee says who does it, and every change is in the log. Scheduled work, such as changeovers and inspections, is a visit with no request.
-- **Each day counts work and travel.** It includes the drive from home to the first visit, between visits, and back home, against the person's hours. Travel comes from a zone-to-zone table: 15 minutes within a zone and 45 between zones, as placeholders. Visits in one zone are done together.
-- **A visit's deadline follows its request,** read live, so a priority change moves it too. The team lead can set a date instead.
-- **A placing order the team can predict.** Emergencies go first, then fixed visits, then the rest by deadline, then priority. A key property only decides between visits of the same priority.
-- **Drafts, not changes.** When a visit waits for someone, the planner drafts a plan. It gives the visit to whoever needs the fewest moves, and only visits it outranks can move. A moved visit goes to a colleague with room that day before it waits until tomorrow, never past its deadline. Each move gives its reason. Nothing changes until the team lead confirms, and a draft that went stale in the meantime is refused.
-- **Never silent.** The planner never moves fixed visits or work already under way. When no plan works, the board says who is full and with what. An Emergency nobody was given raises an alert at once, and one with nobody on site after 2 hours raises another.
+- **Each day counts work and travel.** It includes the drive from home to the first visit, between visits, and back home, against the person's hours. Travel comes from a zone-to-zone table: 15 minutes within a zone and 45 between zones, as placeholders.
+- **A placing order the team can predict:**
+  1. Emergencies, with danger to life (such as gas) before the rest, then the oldest.
+  2. Fixed visits, by their window.
+  3. Everything else by the day it is due, then priority, then key property. The team lead marks key properties, and each change is logged.
+- **Drafts, not changes.** When a visit waits for someone, the app drafts a plan with the fewest moves, and then the least extra driving. Only visits it outranks can move. A moved visit goes to a colleague with room that day, or else to the first later day with room, never past its deadline. Each move gives its reason. Nothing changes until the team lead confirms, and a draft that went stale in the meantime is refused.
+- **Small jobs share a trip.** When nobody works in a Normal or Low job's area today, it is drafted for the first day in the next week that someone is there with room. If nobody is due there, a Low job is held until the work waiting in that area takes at least as long as the drive there and back. The hold always ends two days before the job is due, and sooner if the request is new and must be started, or if that last day fills up. The team lead can send someone at once. Normal, Urgent and Emergency jobs are never held.
+- **Never silent.** The app never moves fixed visits or work already under way by itself. When no plan works, the page says who is full and with what. An Emergency nobody was given raises an alert at once, and one with nobody on site after 2 hours raises another. A visit nobody was given stays on the list the next day.
+- **Two ways out when nobody has room, both on the record.** A request's visit can go to an outside vendor, and the cost goes through the decision flow from problem 1. The vendor is final only once the cost is approved; if it is declined, the visit waits for the field team again. Or the team lead moves a fixed visit to another person or day, never to another window, and gives a reason.
+- **Visits follow their request.** Its deadline moves with the request's priority, unless the team lead sets a date. Sending someone starts the request. If a request is merged or linked to another property, its open visits go with it. Once it is finished, they come off the plan.
 - **Seasonal field staff** use the same first and last day as seasonal office staff. Outside those days they aren't planned, and their visits wait for someone again.
-- **Small jobs wait for their zone.** A Normal or Low visit that nobody works near today is drafted for the first day someone already works in its zone and has room. It never waits past its deadline: if the zone fills only later, it is placed today. Emergency and Urgent never wait.
-- **Out of capacity has two ways out, both on the record.** A request's visit can go to an outside vendor, and the cost goes through the decision flow from problem 1: a rule approves it at once, or the team lead decides. A fixed visit can change person or day, never its window, and only when the team lead gives a reason, which goes in the log.
 
 **Trade-offs.**
-- **Minutes, not a timeline.** The planner checks that a day fits, not that the drive before a fixed visit arrives inside its window. That is the next step once the firm's days are that tight.
-- **Field staff don't sign in.** The office marks arrival and completion when they call in. A phone app and location tracking are a separate product.
+- **Minutes, not a timeline.** Fixed visits are checked against each other's windows, with the drive between them. Flexible work is only checked to fit in the day, not around those windows by the clock. That is the next step once the firm's days are that tight.
+- **Holding makes a tenant wait to save a drive.** So it applies to Low jobs only, and the page shows the last day.
+- **Importance breaks ties only.** Letting a key property overtake more urgent work would undo what problem 4 fixes.
+- **Field staff don't sign in.** The office marks arrival and completion when they call in. A visit that is never marked done stays on its own day. A phone app and location tracking are a separate product.
 - **The sample field team works in Lisbon only.** Elsewhere the request page says to send a vendor.
 
-**Design only.** Real routing and live traffic. Several people on one visit, which needs an assignment table. Matching on more than one skill. Vendors' own calendars. Planning more than one day ahead.
+**Design only.** Real routing and live traffic. Several people on one visit, which needs an assignment table. Matching on more than one skill. Vendors' own calendars. Planning a whole week at once: today each day is planned on its own, and later days are only checked for room.
