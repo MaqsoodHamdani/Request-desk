@@ -59,6 +59,7 @@ function Draft({ visit, proposal, day, people, act }) {
         {visit.level && <Level level={visit.level} />}
         <span className="muted small">{[mins(visit.minutes), visit.zoneLabel].filter(Boolean).join(', ')}</span>
       </h3>
+      <p className="muted small">{visit.why}</p>
       {to ? (
         <>
           <p className="draft-note"><strong>Draft.</strong> {reason}.</p>
