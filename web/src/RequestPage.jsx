@@ -32,6 +32,7 @@ export function RequestPage({ id, me, staff, now, act }) {
   const late = alerts?.open.filter((a) => a.request.id === r.id) ?? [];
   const assigneeAway = staff.find((s) => s.id === r.assignee?.id)?.away;
   const changeStatus = (value) => {
+    if (value === 'closed') { setDialog('done'); return; } // done asks what was done, as Mark as done does
     const [status, holdReason] = value.split(':');
     patch(holdReason ? { status, holdReason } : { status }, holdReason ? 'Put on hold' : 'Status changed');
   };
@@ -122,6 +123,7 @@ export function RequestPage({ id, me, staff, now, act }) {
                 <option value="waiting:contractor">On hold: waiting for vendor</option>
                 <option value="waiting:tenant">On hold: waiting for tenant</option>
                 <option value="waiting:other">On hold: other reason</option>
+                <option value="closed" disabled={Boolean(asked)}>Done</option>
               </Select>
               {me.role === 'lead' ? (
                 <Select label="Assignee" value={r.assignee?.id ?? ''} onChange={(v) => patch({ assigneeId: v ? Number(v) : null }, 'Assignee changed')}>
