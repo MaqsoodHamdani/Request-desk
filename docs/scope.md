@@ -16,22 +16,14 @@ The additional context adds no new problem; it changes each of these three. Acti
 
 **Why.** It is the problem tenants feel. Requests reach Iberian property managers through WhatsApp, phone and email, into personal inboxes, and whoever sees a message first handles it.
 
-**Approach.**
-- **One queue** fed by a webhook.
-- **Ranking, in order:**
-  1. Danger words, in English, Portuguese and Spanish, always mean Emergency.
-  2. AI sets priority and category.
-  3. Keyword rules take over when AI is off or fails.
-- **The reason is shown.** Every request shows why it is ranked where it is.
-- **Unsure never means later.** When the app is unsure, the request takes the higher priority and is flagged for a person to check.
-- **Nothing starts without an owner.** An employee takes a request, or the team lead gives it to one, seeing how much work each person has. Only then can it start. Taking a request doesn't stop its clock; starting it does.
-- **Late requests raise alerts.**
-- **Seasons change what may wait, not what is urgent.** The firm runs on Standard, and the team lead plans Peak periods ahead. Peak lets Low jobs wait until the rush is over, and gives vendors and the team lead longer before an alert: a firm's choice, not an assumption. Normal, Urgent, Emergency and the danger words are the same in both. The cycle comes back every year, so a planned period has **Repeat next year**, which plans the same dates a year on.
-- **A request keeps the mode it arrived in.** A switch never moves work already open, and a later priority change uses the mode the request arrived in. Each request shows that mode.
-- **Days in the property's own timezone.** A period runs from 00:00 on its first day to 24:00 on its last, in Lisbon or Madrid time. This is the same clock the working-day targets already use.
-- **No silent switches.** The Operating modes page lists each coming switch and what it changes for new requests: the settings, and the rules that start or stop. Beside it are the last days of seasonal staff, with where their work goes, and the property uses that are about to end.
+**Approach.** One queue, fed by a webhook, replaces personal inboxes. The choices that matter:
+- **Ranking is layered, and the safety layer doesn't depend on AI.** Danger words in English, Portuguese and Spanish force Emergency. AI sets priority and category. Keyword rules take over when AI is off or fails. Every request shows why it ranked where it did.
+- **Uncertainty escalates; it never defers.** An unsure request takes the higher priority and is flagged for a person. Guessing high costs a few minutes; guessing low costs a tenant.
+- **Nothing starts without an owner.** An employee takes a request, or the team lead assigns it with everyone's load in view. The clock runs until the request is started, not merely taken, and late requests raise alerts.
+- **Seasons change what may wait, never what is urgent.** The firm runs on Standard; the team lead plans Peak periods ahead, and **Repeat next year** copies one a year on. Peak only lets Low jobs wait and gives vendors and the team lead longer before an alert. Normal, Urgent, Emergency and the danger words are the same in both.
+- **Mode switches are predictable.** A request keeps the mode it arrived in, including for later priority changes. Periods run midnight to midnight in the property's timezone. The Operating modes page previews each coming switch: the settings and rules it changes, the seasonal staff whose last day is near, and the property uses about to end.
 
-**From ranked to done: the field team.** A few people do the physical work: cleaning between guests, inspections and repairs. Their hours are fixed, travel eats into them, and some work can't move, such as a changeover before guests arrive. An emergency on a full day means something else gives way. Today that choice is made by phone, and nobody records why. The additional context names three informal rules firms already use. Each one is now explicit, and gives its reason on screen:
+**From ranked to done: the field team.** A request isn't done until someone has been to the property. A small team does that work on fixed hours, travel eats into them, and some visits can't move. Today those trade-offs are made by phone and nobody records why. The additional context names three informal rules firms already use; we made each one explicit, with its reason on screen:
 
 | Firms already | In the app |
 |---|---|
@@ -39,48 +31,42 @@ The additional context adds no new problem; it changes each of these three. Acti
 | Compete for the same staff in narrow time windows on peak days | One person can't be given fixed visits that don't all fit in their windows |
 | Let a property's commercial importance influence priority | A key property goes first, but only among visits due the same day with the same priority |
 
-- **Requests, visits and assignments are separate.** A request is the problem. A visit is physical work on one day, and a request can have several. The visit's assignee says who does it, and every change is in the log. Scheduled work, such as changeovers and inspections, is a visit with no request.
-- **Each day counts work and travel.** It includes the drive from home to the first visit, between visits, and back home, against the person's hours. Travel comes from a zone-to-zone table: 15 minutes within a zone and 45 between zones, as placeholders.
-- **A placing order the team can predict:**
-  1. Emergencies, with danger to life (such as gas) before the rest, then the oldest.
+- **The problem and the work are separate records.** A request is the problem; a visit is one day's physical work, and a request can have several. Scheduled work, such as changeovers and inspections, is a visit with no request. Every assignment change is logged.
+- **Capacity includes travel.** Each day counts the drive from home, between visits and back against the person's hours, from a zone-to-zone table (15 minutes within a zone, 45 between; placeholders).
+- **A placing order anyone can predict:**
+  1. Emergencies: danger to life first, then the oldest.
   2. Fixed visits, by their window.
-  3. Everything else by the day it is due, then priority, then key property. The team lead marks key properties, and each change is logged.
-- **System-led, coordinator-managed, manager-visible.** When a coordinator clicks **Assign someone**, the scheduler first gives the time the job should take, then lists everyone who could go: their visits that day, their free time, the driving it adds, and what would have to move for each, with the reason. The best is marked **Recommended**: fewest moves, then fewest moved to a later day, then least extra driving, then most room left. The coordinator confirms it or picks another, and the visit is made and placed in one step. Only a request someone has can get a visit. Only visits it outranks can move, never fixed ones or work under way. A moved visit goes to a colleague with room that day, or else to the first later day with room, never past its deadline. The log says the scheduler rescheduled it, with the reason, and who confirmed. A list that went stale in the meantime is refused. Everyone in the office sees each day on **Field team**, which only shows who is busy with what; the team lead isn't asked. A request a coordinator has is locked to them, so the team lead can't move it away while they may have sent the field team: only they give it back.
-- **Change the plan, within limits.** Whoever plans a visit (the request's owner, the team lead, or for scheduled work the property's main person or backup) can give it to someone else or another day, with a reason. That is allowed until 24 hours before a fixed visit's window opens, because the tenant or guest was told, or until 18:00 the evening before for other visits. It is never allowed once someone is on site. The new person must do that work, be working, have room and fit any window, and a fixed visit keeps its window.
-- **Lengths are learned.** A new visit takes the middle value of how long the last 10 finished visits of the same kind took, from on site to done, once there are 3. Until then it is 1h, or 1h 30m for an emergency. The coordinator can change it, and finished visits show the estimate beside the actual time.
-- **Field staff have their own page.** Each person signs in to a dashboard: today's visits, work and driving, what is next, today's route and the week ahead. **My week** lists each day's visits in driving order, with the problem, the tenant's phone and how to get in. Nothing else is visible to them: no money, no other people's work. They mark **On site** and **Done** with a note, or send a visit back as **Can't make it**, before going or once there, with a reason; it then waits for someone again, and the request's owner gets an alert until someone is sent. On site is only theirs to mark. The request's owner can mark a visit done, and the field page shows it. The office and the field page read the same data, so each sees the other's changes within a second, and the field page lists what the office changed for them in the last day.
-- **Small jobs share a trip.** When nobody works in a Normal or Low job's area today, it goes to the first day in the next week that someone is there with room. If nobody is due there, a Low job is held until the work waiting in that area takes at least as long as the drive there and back. The hold always ends two days before the job is due, and sooner if the request is new and must be started, or if that last day fills up. The coordinator can still send someone at once. Normal, Urgent and Emergency jobs are never held.
-- **Never silent.** The app never moves fixed visits or work already under way by itself. When no plan works, the page says who is full and with what. An Emergency nobody was given raises an alert at once, and one with nobody on site after 2 hours raises another. A visit nobody was given stays on the list the next day.
-- **Visits follow their request.** Its deadline moves with the request's priority, unless the team lead sets a date. Sending someone starts the request. If a request is merged or linked to another property, its open visits go with it. Once it is finished, they come off the plan.
+  3. Everything else by due day, then priority, then key property. The team lead marks key properties, and each change is logged.
+- **System-led, coordinator-managed, manager-visible.** **Assign someone** estimates the job's length and lists everyone who could go: their free time, the driving it adds and what would have to move. One is **Recommended**: fewest moves, then fewest pushed to a later day, then least extra driving, then most room left. The coordinator confirms in one click, and a list that went stale is refused. A move only displaces lower-ranked work, never a fixed visit or work under way, and never past a deadline; the log records why and who confirmed. The team lead sees every day on **Field team** but is not in the loop, and can't take a request from a coordinator who may already have sent someone.
+- **Replanning has cut-offs.** Whoever planned a visit can move it, with a reason, until 24 hours before a fixed window opens (the tenant was told) or 18:00 the evening before otherwise, and never once someone is on site. The new person must have the skill, be working, have room and fit the window.
+- **Estimates learn.** A new visit takes the median of the last 10 finished visits of the same kind, once there are 3; until then 1h, or 1h 30m for an emergency. Finished visits show the estimate beside the actual time.
+- **Field staff get a narrow view.** Their own dashboard and **My week**: visits in driving order, the problem, the tenant's phone and how to get in. No money, no one else's work. They mark **On site**, **Done** with a note, or **Can't make it** with a reason, which puts the visit back and alerts the request's owner until someone is sent. Office and field read the same data, so each sees the other's changes within a second.
+- **Small jobs share a trip.** A Normal or Low job goes to the first day next week when someone is in its area with room. A Low job with nobody due there is held until the area's waiting work is worth the round trip, and never later than two days before it is due. Normal and above are never held, and a coordinator can always send someone at once.
+- **Never silent.** Nothing moves fixed visits or work under way by itself. When no plan fits, the page says who is full and with what. An Emergency nobody was given alerts at once, and again if nobody is on site after 2 hours. Visits follow their request: its deadline, merges, links and closing.
 
 ### Problem 2: knowledge in individuals (built second)
 
 **Why.** It is triage's other half. Ranking a request and handling it both need context that usually sits in one person's head. Closing a request is the cheapest moment to write that context down.
 
-**Approach.**
-- **A page per property** holds its quirks, tenants, vendors, invoicing exceptions, a main person, a backup, and a log built from what people did.
-- **Shown where it's used.** The request page shows what was fixed there before. Closing a request asks one optional question for the next person.
-- **Absence and leaving.** A colleague covers someone who is away until their first day back. **Hand over** is for someone who leaves.
-- **Risk view.** Properties shows where the firm depends on one person's memory.
-- **Read on site.** A field person's visit card shows how to get in, the shut-offs, the heating and the property's notes, and their done note goes into the request's log.
-- **Seasonal staff with an end date.** Properties and requests handed to them are recorded as loans and go back to whoever handed them over the day after their last day. Running the return twice changes nothing, places changed by hand are left alone, and if the original person has also left, the work goes to the team lead, with the reason in the log. After their last day they can't sign in or be handed work. Seasonal field staff use the same first and last day: outside those days they aren't planned, and a last day is refused while they have visits planned after it, so the office changes the plan first and nothing is dropped silently.
-- **The team lead keeps the team.** The **Team** page lists everyone, office and field, with their first and last day. **Add a person** adds a coordinator or a field person (skill, area, hours a day); a last day makes them seasonal. They sign in at once, and field staff are planned from their first day.
-- **A property's current use,** such as a holiday let or a monthly let, with dates. This is how a home repurposed for the slow months is recorded. It shows on the property and on its requests.
+**Approach.** Capture knowledge as a side effect of the work, and show it where the next person needs it.
+- **A page per property.** Quirks, tenants, vendors, invoicing exceptions, a main person and a backup, and a log built from what people did rather than what they remembered to write down.
+- **Write at closing, read at the request.** Closing asks one optional question for the next person; the request page shows what was fixed there before. On site, the visit card shows access, shut-offs, heating and notes, and the done note goes back into the log.
+- **Absence and leaving are different cases.** A colleague covers someone away until their first day back; **Hand over** moves the work of someone who leaves. Properties flags where the firm depends on one person's memory.
+- **Seasonal staff end cleanly.** Work handed to them is a loan, returned the day after their last day to whoever lent it, or to the team lead if that person has left too, with the reason logged. Running the return twice changes nothing, and manual changes are left alone. A field person's last day is refused while they still have visits after it, so nothing is dropped silently.
+- **The team lead owns the roster.** The **Team** page lists office and field staff with their first and last days. **Add a person** adds a coordinator or a field person (skill, area, hours a day); a last day makes them seasonal.
+- **Property use is dated.** A holiday let or a monthly let, with dates, so a home repurposed for the slow months shows as such on the property and its requests.
 
 ### Problem 1: decisions at the leader (added third)
 
 **Why.** We first planned it as a design only. Once the request page held the cost, vendor, invoicing exceptions and history, asking for a decision there was a small step. That fits the brief's "integrated" better than a separate approvals tool would.
 
-**Approach.**
-- **Rules answer the common questions.** Rules come in two kinds:
-  - by type and amount, which the app matches itself;
-  - in plain words, where AI only picks which rule applies.
-- **The app, not AI, checks amounts.** When AI is under 70% sure that a plain-word rule fits, the question goes to the team lead. The one exception is a rule about another subject, which is ignored.
-- **Only whoever has the request asks.** They know the job. A request nobody has shows only **Assign** (team lead) or **Assign to me**; its status, vendor, category, decisions and field team appear once someone has it. A colleague covering for them can ask too.
-- **What reaches the team lead.** Each question comes with the facts and up to three similar past decisions. Any answer can become a rule.
-- **Spending rules by mode.** A rule can apply in every mode or at Peak only. In the sample data, staff can approve up to €200 alone, and up to €400 at Peak. Coordinators scale with the season, but the team lead does not, so a higher limit trades a little spending control for speed when a guest is waiting. A rule that asks the owner still applies at Peak.
-- **The bottleneck is measured, like with like.** The app shows the team lead's share of answers against the previous 30 days. During a Peak it is measured since the Peak started, against the last Peak, or else the 30 days before it began: a peak is never judged against a slow month when an earlier peak is on record.
-- **A vendor when the field team is full.** When nobody has room, a request's visit can go to an outside vendor, and the cost goes through these same rules. The vendor is final only once the cost is approved; if it is declined, the visit waits for the field team again. The other way out is to change the plan for another visit, within its limits. Both are on the record.
+**Approach.** Take the routine questions off the team lead, and make the rest quick to answer.
+- **Two kinds of rule, and code checks the money.** Rules by type and amount are matched by the app. For rules in plain words, AI only picks which one applies; amounts are always checked by code. When AI is under 70% sure, the question goes to the team lead, unless AI says the rule is about another subject.
+- **Only the owner asks.** They know the job; a colleague covering for them can ask too. A request nobody has shows only **Assign** (team lead) or **Assign to me**.
+- **Questions arrive ready to decide.** The facts, plus up to three similar past decisions. Any answer can become a rule.
+- **Limits flex with the season; oversight doesn't.** A rule applies in every mode or at Peak only. In the sample data staff approve up to €200 alone, €400 at Peak. Coordinators scale with the season and the team lead doesn't, so we trade a little spending control for speed when a guest is waiting. Rules that ask the owner still apply at Peak.
+- **The bottleneck is measured like with like.** The app shows the team lead's share of answers against the previous 30 days. During a Peak it compares with the last Peak, or the 30 days before this one, never with a slow month.
+- **A vendor when the field team is full.** The cost goes through the same rules, and the vendor is final only once it is approved; if declined, the visit waits for the field team again. The alternative is to move another visit within its limits. Both are on the record.
 
 ## 2. The problem we did not build: activity without progress (problem 3)
 
