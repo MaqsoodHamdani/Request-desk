@@ -99,7 +99,7 @@ function Draft({ visit, proposal, day, people, act }) {
 
 const keyOf = (c) => `${c.to.id}:${c.day}`;
 
-const lengths = (...extra) => [...new Set([15, 30, 45, 60, 75, 90, 120, 180, 240, ...extra].filter(Boolean))].sort((a, b) => a - b);
+const lengths = (...extra) => [...new Set([15, 30, 45, 60, 75, 90, 120, 180, 240, 360, 480, ...extra].filter(Boolean))].sort((a, b) => a - b);
 
 /**
  * Assign someone: the scheduler's estimate of how long the job takes, then everyone who could go, how busy they are,
