@@ -31,7 +31,7 @@ Sample data is created on the first start: 50 properties, 12 vendors, 16 open re
 
 | Account | Role | Sees and does |
 |---|---|---|
-| Carmen López, `carmen@desk.test` | Team lead | Every request and alert. Assigns unassigned work to anyone, answers decisions. Once a coordinator has a request it is locked to them: only they can give it back. |
+| Carmen López, `carmen@desk.test` | Team lead | Every request and alert. Assigns unassigned work to anyone, answers decisions. Adds people and sets their first and last days on **Team**. Once a coordinator has a request it is locked to them: only they can give it back. |
 | Ana Costa, `ana@desk.test`<br>Javier Ruiz, `javier@desk.test` | Coordinators | Their own requests, unassigned ones, and a colleague's while covering for them. Only whoever has a request changes it, asks for a decision on it or sends the field team. A colleague's request in progress, on hold or done shows read only on its property page. |
 | Rui Santos, `rui@desk.test` | Seasonal coordinator | The same as a coordinator, until his last day, when the planned Peak ends (48 days after the sample data is created). After it he can't sign in, and work handed to him goes back. |
 | Nuno Pires `nuno@field.test`, Marco Dias `marco@field.test` (seasonal), Inês Rocha `ines@field.test`, Paula Gomes `paula@field.test` | Field team, Lisbon | Their own visits for the week and nothing else. They mark when they are on site and done, and can send a visit back to the office. |
@@ -75,7 +75,8 @@ Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of 
 3. Click **Log a call or visit** and log "The bathroom extractor fan is noisy" at LIS-044. The request shows **Arrived in Peak**. Click **Change priority** and set it to Low: at Peak a Low job may wait 10 working days instead of 5. Normal keeps its usual 2.
 4. On the same request, click **Ask for a decision** and ask for €350. The Peak rule approves it at once. In Standard the limit is €200, so it would wait for the team lead.
 5. On **Properties**, filter by Javier Ruiz, click **Hand over**, choose **Rui Santos** and tick the properties. **Operating modes** shows where each goes back after Rui's last day. Under **Seasonal staff**, set his last day to today and click **Skip ahead 1 day**: Javier has them back, and each property's log says why.
-6. Open any property and click **Plan a use**: a holiday let until the end of next month. It shows on the property, on its requests, and on **Operating modes**.
+6. Open **Team** and click **Add a person**: a field person for maintenance in Lisbon north, with a last day at the end of the season. They show on **Field team** from their first day and sign in at once with the demo password. Each row's **Last day** makes anyone seasonal, field staff included, and **Stays on** clears it.
+7. Open any property and click **Plan a use**: a holiday let until the end of next month. It shows on the property, on its requests, and on **Operating modes**.
 
 ### 5. A full day in the field
 

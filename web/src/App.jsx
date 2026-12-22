@@ -10,6 +10,7 @@ import { Properties } from './Properties.jsx';
 import { PropertyPage } from './PropertyPage.jsx';
 import { Decisions } from './Decisions.jsx';
 import { Modes } from './Modes.jsx';
+import { Team } from './Team.jsx';
 import { FieldTeam } from './Field.jsx';
 import { FieldPortal } from './FieldPortal.jsx';
 import { VendorPage, Vendors } from './Vendors.jsx';
@@ -35,7 +36,7 @@ function useRoute() {
   return route;
 }
 
-const TITLES = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests', decisions: 'Decisions', properties: 'Properties', property: 'Properties', vendors: 'Vendors', vendor: 'Vendors', modes: 'Operating modes', field: 'Field team' };
+const TITLES = { alerts: 'Alerts', outbox: 'Outbox', requests: 'Requests', request: 'Requests', decisions: 'Decisions', properties: 'Properties', property: 'Properties', vendors: 'Vendors', vendor: 'Vendors', modes: 'Operating modes', field: 'Field team', team: 'Team' };
 
 function NavLink({ to, icon, current, count, hot, children }) {
   return (
@@ -177,6 +178,7 @@ function Shell({ who, refresh, onOut }) {
         <NavLink to="outbox" icon="send" current={route.page === 'outbox'}>Outbox</NavLink>
         {me && <NavLink to="field" icon="route" current={route.page === 'field'}>Field team</NavLink>}
         {me?.role === 'lead' && <NavLink to="modes" icon="calendar" current={route.page === 'modes'}>Operating modes</NavLink>}
+        {me?.role === 'lead' && <NavLink to="team" icon="person" current={route.page === 'team'}>Team</NavLink>}
         {status?.demoMode && <>
           <p className="nav-head">Demo</p>
           <button type="button" className="nav-item" title="Simulate message" onClick={() => setDialog('simulate')}><Icon name="whatsapp" /><span className="nav-label">Simulate message</span></button>
@@ -228,6 +230,7 @@ function Shell({ who, refresh, onOut }) {
               : route.page === 'vendor' ? <VendorPage key={route.id} id={route.id} act={act} />
               : route.page === 'modes' ? <Modes me={me} act={act} />
               : route.page === 'field' ? <FieldTeam act={act} />
+              : route.page === 'team' ? <Team act={act} />
                 : route.page === 'alerts' ? <Alerts now={now} filters={readAlertFilters(route.query)} requests={items} act={act} />
                   : route.page === 'outbox' ? <Outbox now={now} status={status} q={new URLSearchParams(route.query).get('q') ?? ''} />
                     : <p>That page does not exist. <a href="#/">Go to the dashboard</a></p>

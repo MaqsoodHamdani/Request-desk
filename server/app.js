@@ -225,6 +225,19 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   // Not people whose last day has passed: nothing can be given to them.
   on('GET', '/api/staff', () => away.staff().filter(seasons.active));
   on('PATCH', '/api/staff/:id', ({ params, body, staff }) => seasons.setLastDay(reqId(params), body.endsOn == null ? null : text(body.endsOn, 'endsOn', { max: 10, label: 'The last day' }), staff));
+  on('GET', '/api/team', ({ staff }) => seasons.team(staff));
+  on('POST', '/api/team', ({ body, staff }) => {
+    const role = oneOf(body.role, ['coordinator', 'field'], 'role', 'The role');
+    const field = role === 'field';
+    return seasons.add({
+      name: text(body.name, 'name', { min: 2, max: 80, label: 'A name' }), email: text(body.email, 'email', { max: 120, label: 'An email' }), role,
+      skill: field ? oneOf(body.skill, ['maintenance', 'cleaning'], 'skill', 'The skill') : null,
+      homeZone: field ? text(body.homeZone, 'homeZone', { max: 30, label: 'The area' }) : null,
+      hoursPerDay: field ? oneOf(body.hoursPerDay, [4, 6, 8], 'hoursPerDay', 'Hours a day') : null,
+      startsOn: body.startsOn ? text(body.startsOn, 'startsOn', { max: 10, label: 'The first day' }) : null,
+      endsOn: body.endsOn ? text(body.endsOn, 'endsOn', { max: 10, label: 'The last day' }) : null,
+    }, staff);
+  });
   on('POST', '/api/staff/:id/away', ({ params, body, staff }) => away.set(reqId(params), {
     coverId: id(body.coverId, 'coverId'), backAt: text(body.backAt, 'backAt', { max: 30, label: 'The first day back' }),
   }, staff));

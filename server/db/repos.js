@@ -121,6 +121,9 @@ export function makeRepos(db) {
       account: (id) => one('SELECT * FROM staff WHERE id = ?', id),
       accountByEmail: (email) => one('SELECT * FROM staff WHERE email = ?', email),
       update: (id, patch) => update(db, 'staff', id, patch),
+      // The Team page: everyone, the field team and people who have left included.
+      everyone: () => all("SELECT * FROM staff ORDER BY CASE role WHEN 'lead' THEN 0 WHEN 'coordinator' THEN 1 ELSE 2 END, name"),
+      visitsAfter: (id, day) => db.prepare('SELECT COUNT(*) AS n FROM visits WHERE assignee_id = ? AND day > ? AND finished_at IS NULL').get(id, day).n,
     },
     field: {
       people: () => all("SELECT * FROM staff WHERE role = 'field' ORDER BY name"),

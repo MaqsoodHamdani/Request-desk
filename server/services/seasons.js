@@ -2,7 +2,8 @@
 // the day after their last day, each goes back to whoever had it, and their open requests follow.
 import { tx } from '../db/connection.js';
 import { localDate } from '../domain/targets.js';
-import { badRequest, forbidden, notFound } from './errors.js';
+import { ZONES } from '../domain/weights.js';
+import { badRequest, conflict, forbidden, notFound } from './errors.js';
 import { isDay } from './modes.js';
 
 const ROLE = { main: ['mainStaffId', 'Main person'], backup: ['backupStaffId', 'Backup'], assignee: ['assigneeId', 'Request'] };
@@ -13,15 +14,51 @@ export function makeSeasons({ db, repos, clock }) {
   const hasLeft = (s) => Boolean(s?.endsOn && s.endsOn < today());
   const active = (s) => Boolean(s) && !hasLeft(s);
 
+  const mustLead = (actor, what) => { if (actor.role !== 'lead') throw forbidden(`Only a team lead can ${what}`); };
+
   function setLastDay(staffId, endsOn, actor) {
-    if (actor.role !== 'lead') throw forbidden('Only a team lead can set a last day');
-    const who = repos.staff.get(staffId);
+    mustLead(actor, 'set a last day');
+    const who = repos.staff.account(staffId);
     if (!who) throw notFound('That staff member does not exist');
     if (who.role === 'lead') throw badRequest('A team lead has no last day here', 'endsOn');
     if (endsOn !== null && !isDay(endsOn)) throw badRequest('Give the last day as a date', 'endsOn');
     if (endsOn !== null && endsOn < today()) throw badRequest('The last day can\'t be in the past', 'endsOn');
+    if (endsOn !== null && who.startsOn && endsOn < who.startsOn) throw badRequest('The last day comes before the first', 'endsOn');
+    // The app never takes planned work off someone by itself: the office moves it first.
+    const after = endsOn === null || who.role !== 'field' ? 0 : repos.staff.visitsAfter(staffId, endsOn);
+    if (after) throw conflict(`${who.name} has ${after} visit${after === 1 ? '' : 's'} planned after that day. Change the plan for ${after === 1 ? 'it' : 'them'} first`);
     repos.staff.update(staffId, { endsOn });
     return { id: staffId, endsOn };
+  }
+
+  /** The Team page: everyone, with their first and last day. Only the team lead sees it. */
+  function team(actor) {
+    mustLead(actor, 'see the team');
+    return { zones: Object.entries(ZONES).map(([key, z]) => ({ key, label: z.label })), people: people() };
+  }
+  function people() {
+    return repos.staff.everyone().map((s) => ({
+      id: s.id, name: s.name, email: s.email, role: s.role, startsOn: s.startsOn, endsOn: s.endsOn, left: hasLeft(s),
+      ...(s.role === 'field' && { skill: s.skill, zoneLabel: ZONES[s.homeZone]?.label ?? s.homeZone, hoursPerDay: s.hoursPerDay }),
+    }));
+  }
+
+  /** Adds a coordinator or a field person. A last day makes them seasonal; a first day only counts for the field team's plan. */
+  function add({ name, email, role, skill, homeZone, hoursPerDay, startsOn, endsOn }, actor) {
+    mustLead(actor, 'add someone to the team');
+    email = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw badRequest('Give an email address', 'email');
+    if (repos.staff.accountByEmail(email)) throw conflict('Someone already signs in with that email');
+    for (const [v, f, label] of [[startsOn, 'startsOn', 'first'], [endsOn, 'endsOn', 'last']]) if (v != null && !isDay(v)) throw badRequest(`Give the ${label} day as a date`, f);
+    if (endsOn != null && endsOn < today()) throw badRequest('The last day can\'t be in the past', 'endsOn');
+    if (startsOn != null && endsOn != null && endsOn < startsOn) throw badRequest('The last day comes before the first', 'endsOn');
+    const field = role === 'field';
+    if (field && !ZONES[homeZone]) throw badRequest('Choose where their day starts', 'homeZone');
+    const id = repos.staff.insert({
+      name: name.trim(), email, role, endsOn: endsOn ?? null,
+      startsOn: field ? startsOn ?? null : null, skill: field ? skill : null, homeZone: field ? homeZone : null, hoursPerDay: field ? hoursPerDay : null,
+    });
+    return people().find((s) => s.id === id);
   }
 
   /**
@@ -98,5 +135,5 @@ export function makeSeasons({ db, repos, clock }) {
     }));
   }
 
-  return { active, setLastDay, lend, returnEnded, ending };
+  return { active, setLastDay, lend, returnEnded, ending, team, add };
 }
