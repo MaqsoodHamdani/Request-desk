@@ -2,10 +2,10 @@
 // The scheduler lists everyone who could go, best first, with what would move for each and why. Whoever owns the
 // request confirms one; nothing is placed or moved before that, and the log keeps the scheduler's reasons.
 import { tx } from '../db/connection.js';
-import { activeOn, dayLoad, holdFor, lastHoldDay, minutes, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
+import { activeOn, dayLoad, estimate, holdFor, lastHoldDay, minutes, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
 import { dangerToLife } from '../domain/queue.js';
 import { dueAt as startDueAt, finishDueAt, localDate, wallTime } from '../domain/targets.js';
-import { CHANGE_FIXED_HOURS, CHANGE_FLEXIBLE_BY, ZONES } from '../domain/weights.js';
+import { CHANGE_FIXED_HOURS, CHANGE_FLEXIBLE_BY, ESTIMATE_OVER, ZONES } from '../domain/weights.js';
 import { shortSummary } from '../domain/text.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
 import { isDay } from './modes.js';
@@ -52,6 +52,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
       dueAt: v.dueAt ?? (v.requestId ? finishDueAt(v.level, v.receivedAt, v.mode) : null), dueSet: Boolean(v.dueAt),
       startDueAt: v.requestStatus === 'new' ? startDueAt(v.level, v.receivedAt, v.country, v.mode) : null,
       assignedAt: v.assignedAt, arrivedAt: v.arrivedAt, finishedAt: v.finishedAt, locked: Boolean(v.arrivedAt || v.finishedAt),
+      took: v.arrivedAt && v.finishedAt ? Math.round((Date.parse(v.finishedAt) - Date.parse(v.arrivedAt)) / 60_000) : null,
       changeBy: changeBy(v), changeOpen: Boolean(changeBy(v) && Date.parse(changeBy(v)) > clock.now().getTime()),
       // The vendor goes only if the cost isn't turned down. Until it is approved, they are still waiting.
       vendor: v.contractorId && !['declined', 'withdrawn'].includes(v.costStatus) ? { id: v.contractorId, name: v.vendorName, waiting: v.costStatus === 'waiting' } : null,
@@ -260,7 +261,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
     const p = repos.properties.get(r.propertyId);
     if (!p.zone) throw badRequest(`Nobody from the field team works in ${p.city}. Send a vendor instead`);
     if (!isDay(day) || day < today()) throw badRequest('Choose today or a day ahead', 'day');
-    const length = minutes ?? (r.level === 'emergency' ? 90 : 60);
+    const length = minutes ?? guess(r).minutes;
     if (!Number.isInteger(length) || length < 15 || length > 480) throw badRequest('A visit takes between 15 minutes and 8 hours', 'minutes');
     take(r, actor);
     const id = repos.visits.insert({
@@ -322,11 +323,15 @@ export function makeField({ db, repos, clock, access, decisions }) {
     }
   }
 
+  /** How long a visit for this request should take, from how long the last ones of its kind took. */
+  const guess = (r) => estimate(r.level, r.category ? repos.visits.took(r.category, ESTIMATE_OVER) : []);
+
   /** For the request page: its visits, and whether the field team works there. */
   const forRequest = (r) => ({
     visits: repos.visits.ofRequest(r.id).map(toVisit),
     fieldTeam: Boolean(r.propertyId && repos.properties.get(r.propertyId).zone),
     fieldPeople: repos.field.people().map((p) => ({ id: p.id, name: p.name, skill: p.skill })),
+    estimate: guess(r),
   });
 
   return { board, choicesFor, confirm, update, add, mark, toVendor, follow, forRequest, today };

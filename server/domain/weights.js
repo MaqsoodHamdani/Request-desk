@@ -61,6 +61,10 @@ export const HOLD_SPARE_DAYS = 2;
 // or guest, so it can change until a day before it opens; flexible work until the evening before its day.
 // Never once someone is on site. Placeholders to tune with the firm.
 export const CHANGE_FIXED_HOURS = 24;
+// How long a visit should take: the middle of the last ESTIMATE_OVER finished visits of its kind (on site to done),
+// once there are ESTIMATE_FROM of them. Until then a set length. Placeholders to tune.
+export const ESTIMATE_FROM = 3;
+export const ESTIMATE_OVER = 10;
 export const CHANGE_FLEXIBLE_BY = '18:00';
 
 // An Emergency someone is sent to: they must be there within this many hours of it arriving.

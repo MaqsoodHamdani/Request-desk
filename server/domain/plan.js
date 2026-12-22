@@ -2,7 +2,7 @@
 // between visits and back home again. It must fit in their hours.
 // ponytail: minutes, not a timeline. Fixed visits are checked against each other's windows, with the drive between
 // them, but not against the flexible work around them. Add clock times when the firm's days are that tight.
-import { HOLD_SPARE_DAYS, LEVELS, TRAVEL_MINUTES, ZONES } from './weights.js';
+import { ESTIMATE_FROM, HOLD_SPARE_DAYS, LEVELS, TRAVEL_MINUTES, ZONES } from './weights.js';
 import { localDate } from './targets.js';
 import { dangerToLife } from './queue.js';
 
@@ -10,6 +10,19 @@ import { dangerToLife } from './queue.js';
 export function travel(a, b) {
   if (a === b) return TRAVEL_MINUTES.sameZone;
   return ZONES[a] && ZONES[a].city === ZONES[b]?.city ? TRAVEL_MINUTES.otherZone : null;
+}
+
+/**
+ * How long a visit should take, learned from how long recent ones of the same kind took. The middle value, so one
+ * long job doesn't skew it; rounded to 15 minutes. Until there are enough, an Emergency gets 1h 30m and the rest 1h.
+ * @param {number[]} took minutes on site, newest first
+ * @returns {{minutes: number, from: number}} from: how many finished visits it learned from (0: none, the set length)
+ */
+export function estimate(level, took) {
+  if (took.length < ESTIMATE_FROM) return { minutes: level === 'emergency' ? 90 : 60, from: 0 };
+  const s = [...took].sort((a, b) => a - b), n = s.length;
+  const mid = n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2;
+  return { minutes: Math.min(480, Math.max(15, Math.round(mid / 15) * 15)), from: n };
 }
 
 /** Seasonal people work only from their first day to their last. */

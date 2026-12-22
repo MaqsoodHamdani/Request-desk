@@ -41,6 +41,8 @@ const FIELD = [
   { name: 'Paula Gomes', email: 'paula@field.test', skill: 'cleaning', homeZone: 'lis-centre', hoursPerDay: 6 },
 ];
 const NUNO = 5, MARCO = 6, INES = 7, PAULA = 8;
+// Minutes on site that past jobs of each kind took, before a little variation.
+const TOOK = { water_leak: 75, heating: 90, electrical: 45, drains: 60, locks: 30, appliances: 60, windows_walls: 60, pests: 45, general: 45 };
 const LIS_ZONES = {
   'Rua da Prata': 'lis-centre', 'Rua dos Fanqueiros': 'lis-centre',
   'Rua de São Bento': 'lis-west', 'Calçada do Combro': 'lis-west', 'Rua Ferreira Borges': 'lis-west',
@@ -353,6 +355,7 @@ function seedBase(db, repos, now) {
   };
   const tenantAt = (ref) => tenants.findIndex((t) => t.propertyId === propIdByRef[ref]) + 1;
 
+  const past = []; // finished Lisbon requests: the field team went, and how long it took is known
   function closed({ ref, category, text, note, daysAgo, by, nextNote = null }) {
     const prop = props.find((p) => p.ref === ref);
     const vendor = contractorFor(category, prop.city);
@@ -370,6 +373,7 @@ function seedBase(db, repos, now) {
     });
     repos.activity.insert({ requestId: id, actorId: null, type: 'created', toValue: channel, createdAt: receivedAt });
     repos.activity.insert({ requestId: id, actorId: by, type: 'closed', toValue: 'closed', reason: note, createdAt: closedAt });
+    if (prop.zone) past.push({ id, ref, category, text, closedAt });
     if (nextNote) {
       repos.notes.insert({ propertyId: propIdByRef[ref], body: nextNote, authorId: by, sourceRequestId: id, createdAt: closedAt });
     }
@@ -425,7 +429,7 @@ function seedBase(db, repos, now) {
     });
   }
 
-  return { propIdByRef, tenantIdByName, contractorId, ruleIds };
+  return { propIdByRef, tenantIdByName, contractorId, ruleIds, past };
 }
 
 // ---------- The open queue (16) ----------
@@ -464,6 +468,13 @@ export async function seed(db, now = new Date()) {
     repos.staff.update(RUI, { endsOn: peak.endsOn });
     for (const { seasonal, ...f } of FIELD) {
       repos.staff.insert({ ...f, role: 'field', ...(seasonal && { startsOn: localDate(+now - 45 * DAY, 'PT'), endsOn: peak.endsOn }) });
+    }
+    // How long past jobs took, so Send someone starts from what each kind of job usually takes.
+    for (const p of base.past) {
+      const took = (TOOK[p.category] ?? 60) + [0, 15, -15, 30, 0][p.id % 5];
+      const done = new Date(Date.parse(p.closedAt) - 2 * HOUR);
+      repos.visits.insert({ propertyId: base.propIdByRef[p.ref], requestId: p.id, title: shortSummary(p.text, 50), skill: 'maintenance', day: localDate(done, 'PT'),
+        minutes: 60, assigneeId: NUNO, assignedAt: at(+now - Date.parse(p.closedAt) + DAY), arrivedAt: new Date(+done - took * 60_000).toISOString(), finishedAt: done.toISOString(), createdAt: at(+now - Date.parse(p.closedAt) + DAY) });
     }
     return base;
   });

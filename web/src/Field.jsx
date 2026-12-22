@@ -237,6 +237,7 @@ function Person({ p, people, act }) {
               </span>
               <span className="muted small block">{mins(s.minutes)}. {s.why}</span>
               <span className="stop-state">
+                {s.took != null && <span className="muted small">took {mins(s.took)} of {mins(s.minutes)}</span>}
                 {s.finishedAt ? <span className="tag good">Done</span> : s.arrivedAt ? <><span className="tag">On site</span><button type="button" className="button small-button" onClick={() => act('POST', `/visits/${s.id}/finished`, undefined, 'Marked done')}>Done</button></>
                   : <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${s.id}/arrived`, undefined, `${p.name} is on site`)}>On site</button>}
                 {!s.locked && <button type="button" className="button small-button" onClick={() => setMoving(s)}>Change</button>}
@@ -255,7 +256,7 @@ export function RequestVisits({ r, canEdit, lead, act }) {
   const [sending, setSending] = useState(false);
   const [choosing, setChoosing] = useState(null);
   const [changing, setChanging] = useState(null);
-  const [length, setLength] = useState(r.level === 'emergency' ? 90 : 60);
+  const [length, setLength] = useState(r.estimate?.minutes ?? (r.level === 'emergency' ? 90 : 60));
   if (!r.fieldTeam && !r.visits.length) return null;
   const open = r.status !== 'closed';
   return (
@@ -269,6 +270,7 @@ export function RequestVisits({ r, canEdit, lead, act }) {
               <span className="block">{v.vendor?.waiting ? `${v.vendor.name}, once the cost is approved` : v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : !open && !v.arrivedAt ? 'Not needed any more: the request is done' : v.assignee ? v.assignee.name : 'Waiting: choose who goes'}</span>
               <span className="muted small block">Due {new Date(v.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{v.dueSet ? ', set by the team lead' : ', when the request must be finished'}</span>
               {v.finishedAt ? <span className="tag good">Done</span> : v.arrivedAt ? <span className="tag">On site</span> : null}
+              {v.took != null && <span className="muted small block">Took {mins(v.took)}, estimated {mins(v.minutes)}</span>}
               {canEdit && open && !v.assignee && !v.vendor && !v.finishedAt && <button type="button" className="button small-button" onClick={() => setChoosing(v.id)}>Choose who goes</button>}
               {canEdit && open && v.assignee && !v.locked && (v.changeOpen
                 ? <span className="muted small block">Can change until {changeText(v.changeBy)} <button type="button" className="link" onClick={() => setChanging(v)}>Change the plan</button></span>
@@ -286,8 +288,9 @@ export function RequestVisits({ r, canEdit, lead, act }) {
       {canEdit && open && r.fieldTeam && (sending ? (
         <div className="send-row">
           <label className="field inline"><span className="field-label">It takes about</span>
-            <select value={length} onChange={(e) => setLength(Number(e.target.value))}>{[30, 45, 60, 90, 120, 180, 240].map((m) => <option key={m} value={m}>{mins(m)}</option>)}</select>
+            <select value={length} onChange={(e) => setLength(Number(e.target.value))}>{[...new Set([15, 30, 45, 60, 75, 90, 120, 180, 240, r.estimate?.minutes].filter(Boolean))].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{mins(m)}</option>)}</select>
           </label>
+          <span className="muted small">{r.estimate?.from ? `Usual for ${r.categoryLabel ?? 'this kind of job'}: ${mins(r.estimate.minutes)}, from ${plural(r.estimate.from, 'finished visit')}` : `No past visits for ${r.categoryLabel ?? 'this kind of job'} yet: ${mins(r.estimate?.minutes ?? length)} to start with`}</span>
           <button type="button" className="button primary" onClick={async () => { const v = await act('POST', `/requests/${r.id}/visits`, { minutes: length }); if (v) { setSending(false); setChoosing(v.id); } }}>Find someone</button>
           <button type="button" className="button" onClick={() => setSending(false)}>Cancel</button>
         </div>

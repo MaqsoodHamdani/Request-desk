@@ -1,6 +1,6 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { travel, dayLoad, placingOrder, propose, activeOn, zoneDay, windowClash, holdFor } from '../server/domain/plan.js';
+import { travel, dayLoad, placingOrder, propose, activeOn, zoneDay, windowClash, holdFor, estimate } from '../server/domain/plan.js';
 import { finishDueAt } from '../server/domain/targets.js';
 import { startApp, ANA, CARMEN, JAVIER } from './helpers.js';
 
@@ -283,6 +283,25 @@ describe('field: visits through the app', () => {
     assert.equal((await app.call('PATCH', `/api/visits/${v2.id}`, { body: { assigneeId: marco, reason: 'Marco knows this boiler' }, staff: ANA })).status, 200);
     await app.call('POST', `/api/visits/${v2.id}/arrived`, { staff: ANA });
     assert.equal((await app.call('PATCH', `/api/visits/${v2.id}`, { body: { assigneeId: nuno, reason: 'Swap after all' }, staff: CARMEN })).status, 409);
+  });
+
+  test('a visit\'s length is learned from how long the last ones of its kind took', async () => {
+    assert.deepEqual(estimate('normal', [50, 70]), { minutes: 60, from: 0 }); // too few: the set length
+    assert.deepEqual(estimate('emergency', []), { minutes: 90, from: 0 });
+    assert.deepEqual(estimate('normal', [40, 200, 70]), { minutes: 75, from: 3 }); // the middle one, so one long job doesn't skew it
+    assert.deepEqual(estimate('normal', [40, 50, 70, 80]), { minutes: 60, from: 4 }); // two middles: their average, to 15 minutes
+    assert.deepEqual(estimate('normal', [1, 2, 3]), { minutes: 15, from: 3 });
+
+    const id = await flood(); // heating has history in the sample data; a new kind of job starts from the set length
+    app.db.prepare("UPDATE requests SET category = 'heating', level = 'urgent' WHERE id = ?").run(id);
+    const r = await app.detail(id);
+    assert.deepEqual(r.estimate, { minutes: 90, from: 7 });
+    const { body: v } = await send(id, {}, ANA);
+    assert.equal(v.minutes, 90);
+    await app.call('POST', '/api/demo/skip', { body: { hours: 1 }, staff: CARMEN });
+    app.db.prepare("UPDATE visits SET assignee_id = (SELECT id FROM staff WHERE name = 'Nuno Pires'), day = '2026-12-15', arrived_at = '2026-12-15T10:00:00.000Z', finished_at = '2026-12-15T11:10:00.000Z' WHERE id = ?").run(v.id);
+    assert.equal((await app.detail(id)).visits.find((x) => x.id === v.id).took, 70);
+    assert.deepEqual((await app.detail(id)).estimate, { minutes: 90, from: 8 });
   });
 
   test('the scheduler lists everyone who could go, recommended first, with what each would change', async () => {

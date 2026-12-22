@@ -128,6 +128,10 @@ export function makeRepos(db) {
       /** From earlier days, and nobody was ever given them. */
       leftBefore: (day) => all(`${VISIT_SELECT} WHERE v.day < ? AND v.assignee_id IS NULL AND v.finished_at IS NULL AND ${VISIT_NEEDED} ORDER BY v.id`, day),
       ofDecision: (decisionId) => one('SELECT * FROM visits WHERE decision_id = ?', decisionId),
+      /** Minutes on site of the latest finished visits for requests of one category, newest first. */
+      took: (category, limit) => all(`SELECT CAST(ROUND((julianday(v.finished_at) - julianday(v.arrived_at)) * 1440) AS INTEGER) AS minutes FROM visits v
+        JOIN requests r ON r.id = v.request_id WHERE r.category = ? AND v.arrived_at IS NOT NULL AND v.finished_at IS NOT NULL
+        ORDER BY v.finished_at DESC LIMIT ?`, category, limit).map((x) => x.minutes),
       ofRequest: (requestId) => all(`${VISIT_SELECT} WHERE v.request_id = ? ORDER BY v.day, v.id`, requestId),
       /** Not finished and not handed to a vendor, for requests still open. */
       openForRequests: () => all(`${VISIT_SELECT} WHERE v.request_id IS NOT NULL AND v.finished_at IS NULL AND (v.contractor_id IS NULL OR d.status IN ('declined', 'withdrawn')) AND r.status <> 'closed'`),
