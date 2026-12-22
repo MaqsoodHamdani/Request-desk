@@ -6,6 +6,8 @@ import { Dialog, Empty, Field, Icon, NotLoaded, Problem, askFirst } from './ui.j
 
 // Period days are plain dates: read them at noon so no timezone shifts them a day.
 const day = (d) => date(`${d}T12:00:00Z`);
+/** The same dates a year on: the season comes back. 29 February becomes the 28th. */
+const nextYear = (d) => { const [y, m, dd] = d.split('-'); return `${Number(y) + 1}-${m}-${m === '02' && dd === '29' ? '28' : dd}`; };
 
 export function Modes({ me, act }) {
   const { data, error } = useData('/modes');
@@ -51,6 +53,7 @@ export function Modes({ me, act }) {
               <ul className="rows">{periods.map((p) => (
                 <li key={p.id}>
                   <span className="row-main"><span className="strong">{p.label}{p.current && <> <span className="tag">Now</span></>}</span><span className="muted small">{day(p.startsOn)} to {day(p.endsOn)}{p.createdBy && `, planned by ${p.createdBy}`}</span></span>
+                  {lead && !periods.some((x) => x.startsOn === nextYear(p.startsOn)) && <button type="button" className="button small-button" onClick={() => act('POST', '/modes/periods', { mode: p.mode, startsOn: nextYear(p.startsOn), endsOn: nextYear(p.endsOn) }, `${p.label} planned again for ${day(nextYear(p.startsOn))} to ${day(nextYear(p.endsOn))}`)}>Repeat next year</button>}
                   {lead && <button type="button" className="button small-button" aria-label={`Remove ${p.label}, ${day(p.startsOn)} to ${day(p.endsOn)}`} onClick={() => remove(p)}>Remove</button>}
                 </li>
               ))}</ul>

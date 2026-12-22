@@ -40,7 +40,20 @@ To switch, click **Sign out** (bottom left). A browser keeps one sign-in for all
 
 ## Walkthrough
 
-Parts 1 to 3 show the main product and take about 10 minutes. Parts 4 and 5 show the additional context, about 5 minutes each.
+### The 10-minute demo
+
+One pass through the three problems and both additional contexts. Click **Reset demo data** first. The password is `demo` for everyone.
+
+1. **Triage.** Sign in as **Ana Costa**. Click **Simulate message** and send "Há um cheiro forte a gás na cozinha". It goes to the top of the **Dashboard** as an Emergency. Open it: **Why it is Emergency** names the danger word.
+2. **Knowledge.** On **Requests**, set the assignee to **All**, open Marta Silva's "No heating since last night…" and click **Assign to me**. **Fixed here before** shows that Fixa Lda repaired the same boiler three weeks ago, and **Good to know** shows how to reset it.
+3. **Knowledge kept.** Set the vendor to **Fixa Lda** and click **Mark as done**. Under **Anything the next person should know?** write "Valve must be replaced next time". Click **Open property**: the note is under **Property quirks**, where the next person finds it.
+4. **Decisions.** Open "Water dripping under the kitchen sink", click **Assign to me**, then **Ask for a decision** for €120. A rule approves it at once, and Carmen is never asked.
+5. **The field team (context 2).** Sign in as **Carmen López**. Click **Log a call or visit** and log "Water is pouring through the bathroom ceiling" at LIS-019. Nobody has it yet: click **Assign** and choose yourself. Under **Field team**, click **Assign someone**. Marco Dias is **Recommended** once his flexible inspection moves to Nuno Pires; fixed visits never move. Click **Confirm Marco Dias**. In a private window, sign in as `marco@field.test`: the flood is **Next up**.
+6. **Busy and quiet seasons (context 1).** Open **Operating modes** and click **Plan a Peak** from today for two weeks: the header shows **Mode: Peak**, and **Repeat next year** plans the same weeks again. Open **Team** and click **Seasonal**: Rui Santos and Marco Dias have a last day, and work handed to them goes back the day after it.
+
+### The full walkthrough
+
+Parts 1 to 3 show the main product and take about 10 minutes. Parts 4 and 5 show the additional context, about 5 minutes each. Start again with **Reset demo data**.
 
 Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of WhatsApp or email and posts to the app's real webhook.
 
@@ -71,16 +84,16 @@ Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of 
 ### 4. Busy and quiet seasons
 
 1. Still as Carmen, open **Operating modes**. The header shows **Mode: Standard**. **Coming switches** shows what the planned Peak changes for new requests, and the rule that starts with it.
-2. Click **Plan a Peak**, from today for two weeks. The header now shows **Mode: Peak**.
+2. Click **Plan a Peak**, from today for two weeks. The header now shows **Mode: Peak**. The season comes back every year: **Repeat next year** plans the same dates again.
 3. Click **Log a call or visit** and log "The bathroom extractor fan is noisy" at LIS-044. The request shows **Arrived in Peak**. Click **Change priority** and set it to Low: at Peak a Low job may wait 10 working days instead of 5. Normal keeps its usual 2.
-4. On the same request, click **Ask for a decision** and ask for €350. The Peak rule approves it at once. In Standard the limit is €200, so it would wait for the team lead.
+4. On the same request, click **Assign** and choose yourself (a logged call has no owner yet), then **Ask for a decision** and ask for €350. The Peak rule approves it at once. In Standard the limit is €200, so it would wait for the team lead.
 5. On **Properties**, filter by Javier Ruiz, click **Hand over**, choose **Rui Santos** and tick the properties. **Operating modes** shows where each goes back after Rui's last day. Under **Seasonal staff**, set his last day to today and click **Skip ahead 1 day**: Javier has them back, and each property's log says why.
 6. Open **Team** and click **Add a person**: a field person for maintenance in Lisbon north, with a last day at the end of the season. They show on **Field team** from their first day and sign in at once with the demo password. The bubbles above the table show **Coordinators**, **Field team**, **Seasonal** or **Left**, and the search finds a name, email or area. **Set last day** on a row opens a pop-up that makes anyone seasonal, field staff included; **Stays on** in it clears the date.
 7. Open any property and click **Plan a use**: a holiday let until the end of next month. It shows on the property, on its requests, and on **Operating modes**.
 
 ### 5. A full day in the field
 
-The skips above moved the clock past the sample day, so click **Reset demo data** first.
+The skips above moved the clock past the sample day, so click **Reset demo data** first. A request you log is nobody's yet: before **Assign someone**, click **Assign** and choose yourself.
 
 1. As Carmen, open **Field team**. Each person's day counts the work and the drive: from home to the first visit, between visits and back home. Fixed visits, such as a changeover before guests arrive, never move by themselves. The page only shows who is busy with what: coordinators see it too, and there are no buttons on it.
 2. Click **Log a call or visit** and log "Water is pouring through the bathroom ceiling" at LIS-019. It is an Emergency. Under **Field team** on the request, click **Assign someone**. At the top, the pop-up gives the time the job should take, from how long past jobs of this kind took; you can change it. Below, **Who goes** lists everyone who could go, with their visits that day, their free time and the driving it adds. Marco Dias is **Recommended**: he fits once his yearly safety inspection moves to Nuno Pires, who has room, and the reason for each move is shown. Nothing is made or moved until you confirm.
@@ -127,7 +140,7 @@ Properties, tenants and vendors are sample data. All access to them goes through
 
 ## Deploy on Vercel
 
-Import the repository in Vercel and deploy. No settings are needed: `vercel.json` builds the screens and runs the server as one function (`api/index.js`). Vercel keeps the database in a temporary folder, so it goes back to the sample data whenever Vercel starts the app fresh, for example after a quiet spell.
+Import the repository in Vercel and deploy. No settings are needed: `vercel.json` builds the screens and runs the server as one function (`api/index.js`). Vercel keeps the database in a temporary folder, so it goes back to the sample data whenever Vercel starts the app fresh, for example after a quiet spell. Under load Vercel may also run two copies of the app, each with its own data, so a change made in one may not show in the other. For the walkthrough, run it locally as above.
 
 ## Code
 
