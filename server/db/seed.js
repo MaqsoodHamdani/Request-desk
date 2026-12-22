@@ -469,7 +469,7 @@ export async function seed(db, now = new Date()) {
     for (const { seasonal, ...f } of FIELD) {
       repos.staff.insert({ ...f, role: 'field', ...(seasonal && { startsOn: localDate(+now - 45 * DAY, 'PT'), endsOn: peak.endsOn }) });
     }
-    // How long past jobs took, so Send someone starts from what each kind of job usually takes.
+    // How long past jobs took, so Assign someone starts from what each kind of job usually takes.
     for (const p of base.past) {
       const took = (TOOK[p.category] ?? 60) + [0, 15, -15, 30, 0][p.id % 5];
       const done = new Date(Date.parse(p.closedAt) - 2 * HOUR);

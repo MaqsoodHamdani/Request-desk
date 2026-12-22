@@ -195,8 +195,12 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     expect: text(body.expect, 'expect', { max: 10_000, label: 'The choice' }),
   }, staff));
   on('GET', '/api/visits/:id/choices', ({ params, staff }) => field.choicesFor(reqId(params), staff));
+  on('GET', '/api/requests/:id/field-choices', ({ params, query }) => field.preview(reqId(params), {
+    minutes: query.get('minutes') ? Number(query.get('minutes')) : undefined,
+  }), { request: true });
   on('POST', '/api/requests/:id/visits', ({ params, body, staff }) => ({ status: 201, body: field.add(reqId(params), {
     day: body.day ?? undefined, minutes: body.minutes ?? undefined,
+    choice: body.choice ? { toId: id(body.choice.toId, 'toId', { nullable: false }), day: body.choice.day == null ? null : text(body.choice.day, 'day', { max: 10, label: 'The day' }), expect: text(body.choice.expect, 'expect', { max: 10_000, label: 'The choice' }) } : null,
   }, staff) }), { request: true });
   on('PATCH', '/api/visits/:id', ({ params, body, staff }) => {
     const patch = {};

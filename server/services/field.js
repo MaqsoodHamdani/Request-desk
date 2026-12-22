@@ -186,7 +186,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
    * Places a visit with the person chosen from the scheduler's list, and makes the moves that choice needs. It still
    * stands only if nothing changed since the list was shown. The log speaks for the scheduler and names who confirmed.
    */
-  function confirm(visitId, { toId, day: onDay, expect }, actor) {
+  function confirm(visitId, choice, actor) {
     const found = mustGet(visitId);
     mustPlan(actor, found);
     const day = found.day < today() ? today() : found.day;
@@ -195,15 +195,19 @@ export function makeField({ db, repos, clock, access, decisions }) {
     const visit = visits.find((v) => v.id === visitId);
     if (!visit) throw conflict(found.vendor ? `${found.vendor.name} does this visit` : 'This visit is no longer needed: its request is done');
     if (visit.assigneeId) throw conflict(`${visit.assignee.name} already does this visit`);
+    return tx(db, () => apply(day, team, visits, visit, choice, actor));
+  }
+
+  /** Places the visit with the chosen person, and makes the moves that needs. Runs inside the caller's transaction. */
+  function apply(day, team, visits, visit, { toId, day: onDay, expect }, actor) {
     const p = choose(day, team, visits, visit);
     const c = p.choices.find((x) => x.to.id === toId && (!onDay || x.day === onDay));
-    if (!c) throw conflict(p.fails.find((f) => f.id === toId)?.why ? `${p.fails.find((f) => f.id === toId).name} can't take it now: ${p.fails.find((f) => f.id === toId).why}` : 'That person can no longer take it. Check the new list');
+    const fail = p.fails.find((f) => f.id === toId);
+    if (!c) throw conflict(fail ? `${fail.name} can't take it now: ${fail.why}` : 'That person can no longer take it. Check the new list');
     if (c.expect !== expect) throw conflict('The day changed while you looked. Check the new list and confirm again');
     const by = `Confirmed by ${actor.name}`;
-    tx(db, () => {
-      place(visit, c.to.id, c.day, `Planned by the scheduler${p.hold ? ', sent now instead of waiting for more work there' : ''}: ${c.reason}. ${by}`, actor);
-      for (const m of c.moves) place(visits.find((v) => v.id === m.visitId), m.toId, m.day, `Rescheduled by the scheduler to make room for ${visit.label}: ${m.reason}. ${by}`, actor, null);
-    });
+    place(visit, c.to.id, c.day, `Planned by the scheduler${p.hold ? ', sent now instead of waiting for more work there' : ''}: ${c.reason}. ${by}`, actor);
+    for (const m of c.moves) place(visits.find((v) => v.id === m.visitId), m.toId, m.day, `Rescheduled by the scheduler to make room for ${visit.label}: ${m.reason}. ${by}`, actor, null);
     return { to: c.to, day: c.day, moves: c.moves };
   }
 
@@ -254,9 +258,8 @@ export function makeField({ db, repos, clock, access, decisions }) {
     return toVisit(repos.visits.get(visitId));
   }
 
-  /** Someone from the office sends the field team to a request. It waits until they choose who goes from the scheduler's list. */
-  function add(requestId, { day = today(), minutes }, actor) {
-    const r = repos.requests.get(requestId);
+  /** Whether the field team can go to this request at all, and for how long. */
+  function fieldable(r, day, minutes) {
     if (r.status === 'closed') throw conflict('This request is finished');
     if (!r.propertyId) throw badRequest('Match the request to a property first');
     const p = repos.properties.get(r.propertyId);
@@ -264,14 +267,47 @@ export function makeField({ db, repos, clock, access, decisions }) {
     if (!isDay(day) || day < today()) throw badRequest('Choose today or a day ahead', 'day');
     const length = minutes ?? guess(r).minutes;
     if (!Number.isInteger(length) || length < 15 || length > 480) throw badRequest('A visit takes between 15 minutes and 8 hours', 'minutes');
-    take(r, actor);
-    repos.visits.clearBack(requestId); // someone goes again: what the field team sent back is dealt with
-    const id = repos.visits.insert({
-      propertyId: p.id, requestId, title: shortSummary(r.summary, 50), skill: 'maintenance', day, minutes: length, createdAt: clock.now().toISOString(),
+    return { p, length };
+  }
+
+  /**
+   * Asking the scheduler before anyone is sent: the same list as for a visit waiting for someone, for a visit not made
+   * yet. It is the newest visit, as it will be once made, so the list still stands when someone is chosen from it.
+   */
+  function preview(requestId, { minutes } = {}) {
+    const r = repos.requests.get(requestId);
+    const day = today();
+    const { p, length } = fieldable(r, day, minutes);
+    const visit = toVisit({ id: Number.MAX_SAFE_INTEGER, title: shortSummary(r.summary, 50), propertyRef: p.ref, propertyAddress: p.address, propertyId: p.id,
+      day, skill: 'maintenance', fixed: 0, minutes: length, zone: p.zone, country: p.country, importance: p.importance,
+      requestId: r.id, level: r.level, safetyHazard: r.safetyHazard, receivedAt: r.receivedAt, mode: r.mode, requestStatus: r.status });
+    const team = repos.field.people();
+    const visits = [...dayVisits(day, team), visit];
+    return { visit: { ...visit, id: null, why: why(visit) }, ...choose(day, team, visits, visit), planDay: day, estimate: guess(r), minutes: length };
+  }
+
+  /**
+   * Someone from the office sends the field team to a request. With a choice from the scheduler's list, the visit is
+   * made and placed in one go; without one it waits on the list (held, or for a vendor).
+   */
+  function add(requestId, { day = today(), minutes, choice = null }, actor) {
+    const r = repos.requests.get(requestId);
+    const { p, length } = fieldable(r, day, minutes);
+    return tx(db, () => {
+      take(r, actor);
+      repos.visits.clearBack(requestId); // someone goes again: what the field team sent back is dealt with
+      const id = repos.visits.insert({
+        propertyId: p.id, requestId, title: shortSummary(r.summary, 50), skill: 'maintenance', day, minutes: length, createdAt: clock.now().toISOString(),
+      });
+      const v = toVisit(repos.visits.get(id));
+      log(v, actor, { type: 'visit_planned', toValue: shownDay(`${day}T12:00:00Z`, v.country), reason: v.label });
+      if (choice) {
+        const team = repos.field.people();
+        const visits = dayVisits(day, team);
+        apply(day, team, visits, visits.find((x) => x.id === id), choice, actor);
+      }
+      return toVisit(repos.visits.get(id));
     });
-    const v = toVisit(repos.visits.get(id));
-    log(v, actor, { type: 'visit_planned', toValue: shownDay(`${day}T12:00:00Z`, v.country), reason: v.label });
-    return v;
   }
 
   /**
@@ -399,5 +435,5 @@ export function makeField({ db, repos, clock, access, decisions }) {
     estimate: guess(r),
   });
 
-  return { board, choicesFor, confirm, update, add, mark, sendBack, mine, toVendor, follow, forRequest, today };
+  return { board, choicesFor, preview, confirm, update, add, mark, sendBack, mine, toVendor, follow, forRequest, today };
 }

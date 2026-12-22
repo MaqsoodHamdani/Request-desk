@@ -99,34 +99,64 @@ function Draft({ visit, proposal, day, people, act }) {
 
 const keyOf = (c) => `${c.to.id}:${c.day}`;
 
+const lengths = (...extra) => [...new Set([15, 30, 45, 60, 75, 90, 120, 180, 240, ...extra].filter(Boolean))].sort((a, b) => a - b);
+
 /**
- * The scheduler's list for one visit: everyone who could go, how busy they are, what it adds and what would move.
- * The recommended one comes first and is chosen; the person who owns the request confirms.
+ * Assign someone: the scheduler's estimate of how long the job takes, then everyone who could go, how busy they are,
+ * what it adds and what would move. The recommended one comes first and is chosen; the person who owns the request
+ * confirms. With a request and no visit yet, confirming makes the visit and places it in one go.
  */
-export function ChooseWho({ visitId, onClose, act }) {
-  const { data, error } = useData(`/visits/${visitId}/choices`);
+export function ChooseWho({ visitId, r, onClose, act }) {
+  const [length, setLength] = useState(r?.estimate?.minutes ?? null);
+  const { data, error } = useData(visitId ? `/visits/${visitId}/choices` : `/requests/${r.id}/field-choices${length ? `?minutes=${length}` : ''}`);
   const [picked, setPicked] = useState(null);
-  const [vendor, setVendor] = useState(false);
+  const [vendor, setVendor] = useState(null);
   const [busy, setBusy] = useState(false);
   const c = data && (data.choices.find((x) => keyOf(x) === picked) ?? data.choices[0]);
+  const minutes = visitId ? data?.visit.minutes : (length ?? data?.minutes);
+  const est = visitId ? null : (data?.estimate ?? r.estimate);
+  const toast = (x) => `${x.to.name} goes, ${dayLabel(x.day)}${x.moves.length ? `. ${plural(x.moves.length, 'visit')} rescheduled` : ''}`;
   async function confirm() {
     setBusy(true);
-    const done = await act('POST', '/field/confirm', { visitId, toId: c.to.id, day: c.day, expect: c.expect },
-      `${c.to.name} goes, ${dayLabel(c.day)}${c.moves.length ? `. ${plural(c.moves.length, 'visit')} rescheduled` : ''}`);
+    const done = visitId
+      ? await act('POST', '/field/confirm', { visitId, toId: c.to.id, day: c.day, expect: c.expect }, toast(c))
+      : await act('POST', `/requests/${r.id}/visits`, { minutes, choice: { toId: c.to.id, day: c.day, expect: c.expect } }, toast(c));
     if (done) onClose(); else setBusy(false);
   }
-  if (vendor) return <SendVendor visit={data.visit} onClose={onClose} act={act} />;
+  /** Not sent now: the visit waits on the list, for more work there or for a vendor. */
+  async function leave(then) {
+    setBusy(true);
+    const v = visitId ? data.visit : await act('POST', `/requests/${r.id}/visits`, { minutes }, then === 'vendor' ? null : 'Waiting for more work there. The scheduler suggests someone when there is');
+    setBusy(false);
+    if (!v) return;
+    if (then === 'vendor') setVendor(v === true ? data.visit : v); else onClose();
+  }
+  if (vendor) return <SendVendor visit={vendor} onClose={onClose} act={act} />;
   return (
-    <Dialog title="Who goes" subtitle={data ? `${data.visit.label}, ${mins(data.visit.minutes)}. The scheduler recommends the first; choose another if you know better.` : 'Asking the scheduler…'}
+    <Dialog title="Assign someone" subtitle={data ? `${data.visit.label}. The scheduler recommends the first; choose another if you know better.` : 'Asking the scheduler…'}
       onClose={onClose} onSubmit={() => c && !busy && confirm()}
       footer={<>
         <button type="button" className="button" onClick={onClose}>Not now</button>
+        {data?.hold && !visitId && <button type="button" className="button" disabled={busy} onClick={() => leave('wait')}>Wait for more work there</button>}
         {c ? <button type="submit" className="button primary" disabled={busy}><Icon name="check" size={15} />Confirm {c.to.name}</button>
-          : data && data.visit.requestId && <button type="button" className="button primary" onClick={() => setVendor(true)}>Send a vendor</button>}
+          : data && data.visit.requestId && <button type="button" className="button primary" disabled={busy} onClick={() => leave('vendor')}>Send a vendor</button>}
       </>}>
+      {minutes != null && (
+        <div className="estimate-bar">
+          <span className="estimate-label">Time to get it done</span>
+          <strong className="estimate-time">About {mins(minutes)}</strong>
+          <span className="muted small">{visitId ? 'As planned for this visit' : est?.from ? `The scheduler's estimate: the usual for ${r.categoryLabel ?? 'this kind of job'}, from ${plural(est.from, 'finished visit')}` : `No past visits for ${r.categoryLabel ?? 'this kind of job'} yet: the scheduler starts with ${mins(est?.minutes ?? minutes)}`}</span>
+          {!visitId && (
+            <label className="estimate-change"><span className="sr">Change the time</span>
+              <select value={minutes} onChange={(e) => { setLength(Number(e.target.value)); setPicked(null); }}>{lengths(est?.minutes, minutes).map((m) => <option key={m} value={m}>{mins(m)}</option>)}</select>
+            </label>
+          )}
+        </div>
+      )}
       {!data ? (error ? <p role="alert">{error.message}</p> : <p className="muted">Checking everyone's day…</p>) : (
         <>
-          {data.hold && <p className="draft-note"><strong>The scheduler suggests waiting.</strong> {data.hold.reason}. Or send someone now:</p>}
+          {data.hold && <p className="draft-note"><strong>The scheduler suggests waiting.</strong> {data.hold.reason}. Or assign someone now:</p>}
+          {data.choices.length > 0 && <h3 className="who-heading">Who goes</h3>}
           {data.choices.length ? (
             <ul className="assign-list who-list">{data.choices.map((x, i) => (
               <li key={keyOf(x)}>
@@ -253,10 +283,8 @@ function Person({ p, people, act }) {
 
 /** On a request's page: its field visits, and sending someone. */
 export function RequestVisits({ r, canEdit, lead, act }) {
-  const [sending, setSending] = useState(false);
   const [choosing, setChoosing] = useState(null);
   const [changing, setChanging] = useState(null);
-  const [length, setLength] = useState(r.estimate?.minutes ?? (r.level === 'emergency' ? 90 : 60));
   if (!r.fieldTeam && !r.visits.length) return null;
   const open = r.status !== 'closed';
   return (
@@ -267,11 +295,11 @@ export function RequestVisits({ r, canEdit, lead, act }) {
           {r.visits.map((v) => (
             <li key={v.id}>
               <strong>{dayLabel(v.day)}, {mins(v.minutes)}</strong>
-              <span className="block">{v.vendor?.waiting ? `${v.vendor.name}, once the cost is approved` : v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : !open && !v.arrivedAt ? 'Not needed any more: the request is done' : v.assignee ? v.assignee.name : 'Waiting: choose who goes'}</span>
+              <span className="block">{v.vendor?.waiting ? `${v.vendor.name}, once the cost is approved` : v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : !open && !v.arrivedAt ? 'Not needed any more: the request is done' : v.assignee ? v.assignee.name : v.back ? `Sent back: ${v.back.reason}` : 'Waiting for someone'}</span>
               <span className="muted small block">Due {new Date(v.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{v.dueSet ? ', set by the team lead' : ', when the request must be finished'}</span>
               {v.finishedAt ? <span className="tag good">Done</span> : v.arrivedAt ? <span className="tag">On site</span> : null}
               {v.took != null && <span className="muted small block">Took {mins(v.took)}, estimated {mins(v.minutes)}</span>}
-              {canEdit && open && !v.assignee && !v.vendor && !v.finishedAt && <button type="button" className="button small-button" onClick={() => setChoosing(v.id)}>Choose who goes</button>}
+              {canEdit && open && !v.assignee && !v.vendor && !v.finishedAt && <button type="button" className="button small-button" onClick={() => setChoosing({ visitId: v.id })}>Assign someone</button>}
               {canEdit && open && v.assignee && !v.locked && (v.changeOpen
                 ? <span className="muted small block">Can change until {changeText(v.changeBy)} <button type="button" className="link" onClick={() => setChanging(v)}>Change the plan</button></span>
                 : <span className="muted small block">Too late to change the plan: {v.fixed ? 'a fixed visit changes until a day before its window' : 'a visit changes until 18:00 the evening before'}.</span>)}
@@ -285,17 +313,10 @@ export function RequestVisits({ r, canEdit, lead, act }) {
           ))}
         </ul>
       ) : <p className="muted small">Nobody from the field team has been sent.</p>}
-      {canEdit && open && r.fieldTeam && (sending ? (
-        <div className="send-row">
-          <label className="field inline"><span className="field-label">It takes about</span>
-            <select value={length} onChange={(e) => setLength(Number(e.target.value))}>{[...new Set([15, 30, 45, 60, 75, 90, 120, 180, 240, r.estimate?.minutes].filter(Boolean))].sort((a, b) => a - b).map((m) => <option key={m} value={m}>{mins(m)}</option>)}</select>
-          </label>
-          <span className="muted small">{r.estimate?.from ? `Usual for ${r.categoryLabel ?? 'this kind of job'}: ${mins(r.estimate.minutes)}, from ${plural(r.estimate.from, 'finished visit')}` : `No past visits for ${r.categoryLabel ?? 'this kind of job'} yet: ${mins(r.estimate?.minutes ?? length)} to start with`}</span>
-          <button type="button" className="button primary" onClick={async () => { const v = await act('POST', `/requests/${r.id}/visits`, { minutes: length }); if (v) { setSending(false); setChoosing(v.id); } }}>Find someone</button>
-          <button type="button" className="button" onClick={() => setSending(false)}>Cancel</button>
-        </div>
-      ) : <button type="button" className="button" onClick={() => setSending(true)}>Send someone</button>)}
-      {choosing && <ChooseWho visitId={choosing} onClose={() => setChoosing(null)} act={act} />}
+      {canEdit && open && r.fieldTeam && !r.visits.some((v) => !v.assignee && !v.vendor && !v.finishedAt) && (
+        <button type="button" className="button primary" onClick={() => setChoosing({ r })}><Icon name="person" size={15} />Assign someone</button>
+      )}
+      {choosing && <ChooseWho {...choosing} onClose={() => setChoosing(null)} act={act} />}
       {changing && <ChangePlan visit={changing} people={r.fieldPeople ?? []} onClose={() => setChanging(null)} act={act} />}
       {r.level === 'emergency' && open && <p className="muted small">{LEVEL_LABEL.emergency}: someone must be on site within {ON_SITE_HOURS} hours of it arriving.</p>}
     </section>

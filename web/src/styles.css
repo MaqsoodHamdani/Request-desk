@@ -311,10 +311,25 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .samples { display:
 .field.inline { margin: 0; }
 .who-list .choice[aria-pressed=true] { border-color: var(--blue); background: var(--blue-tint); } .who-list .choice .tag { margin-left: 8px; } .who-list .moves { margin: 8px 0 0 12px; }
 /* The field team's own page: one column, made for a phone. */
-.portal { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; } .portal main { display: flex; flex-direction: column; gap: 14px; }
-.portal-head { display: flex; align-items: center; gap: 12px; } .portal-head > span { flex: 1; display: flex; flex-direction: column; } .portal-head small { color: var(--muted); }
-.portal-days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; } .portal-days .button { flex: none; } .portal-days .button[aria-pressed=true] { border-color: var(--blue); background: var(--blue-tint); }
+.portal .side .acting { margin-top: auto; }
+.numbers.even { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.meter { display: block; height: 6px; border-radius: 999px; background: var(--soft); overflow: hidden; } .meter span { display: block; height: 100%; border-radius: inherit; background: var(--blue); }
+.portal-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; } .section-title { margin: 0; font-size: 15px; }
+.portal-route { list-style: none; margin: 0; padding: 0 0 6px; } .portal-route li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 9px 20px; border-top: 1px solid var(--line); }
+.portal-route .stop-no { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--soft); font-size: 12px; font-weight: 700; }
+.portal-route li.now { background: var(--blue-tint); } .portal-route li.now .stop-no { background: var(--blue); color: #FFF; } .portal-route li.done { color: var(--muted); } .portal-route li.done .strong { text-decoration: line-through; }
+.portal-week { list-style: none; margin: 0; padding: 0 0 6px; } .portal-week button { display: grid; grid-template-columns: 92px minmax(0, 1fr) 110px; align-items: center; gap: 12px; width: 100%; padding: 9px 20px; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; } .portal-week button:hover { background: var(--hover); } .portal-week .n { text-align: right; }
+.portal-changes { list-style: none; margin: 0; padding: 0 0 6px; font-size: 14px; } .portal-changes li { padding: 9px 20px; border-top: 1px solid var(--line); } .pad { padding: 0 20px 16px; margin: 0; }
+.portal-days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; } .portal-days button { flex: 0 0 72px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: inherit; font: inherit; cursor: pointer; } .portal-days button .strong { font-size: 20px; } .portal-days button[aria-pressed=true] { border-color: var(--blue); background: var(--blue-tint); }
 .portal-visits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; } .portal-visit { display: flex; flex-direction: column; gap: 8px; } .portal-visit h3 { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .portal-visit p { margin: 0; }
 .portal-visit.done { opacity: .7; } .portal-problem blockquote { margin: 4px 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
 .portal-place { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; } .portal-place dt { color: var(--muted); } .portal-place dd { margin: 0; }
-.portal-changes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
+@media (max-width: 900px) { .portal .span8, .portal .span4 { grid-column: 1 / -1; } .numbers.even { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numbers.even > * { grid-column: auto !important; border-left: 0; border-top: 1px solid var(--line); } }
+
+/* Assign someone: the scheduler's time for the job, above who goes */
+.estimate-bar { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--head); }
+.estimate-bar .estimate-label { grid-column: 1; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.estimate-bar .estimate-time { grid-column: 1; font-size: 20px; font-variant-numeric: tabular-nums; }
+.estimate-bar > .muted { grid-column: 1; }
+.estimate-bar .estimate-change { grid-column: 2; grid-row: 1 / span 3; }
+.who-heading { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }

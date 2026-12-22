@@ -320,6 +320,26 @@ describe('field: visits through the app', () => {
     assert.equal((await app.detail(id)).visits[0].assignee, null);
   });
 
+  test('assign someone in one step: the scheduler answers before a visit exists, and confirming makes and places it', async () => {
+    const id = await flood();
+    const { status, body: p } = await app.call('GET', `/api/requests/${id}/field-choices?minutes=90`, { staff: ANA });
+    assert.equal(status, 200);
+    assert.equal(p.minutes, 90);
+    assert.ok(p.estimate.minutes >= 15);
+    const [best] = p.choices;
+    assert.equal(best.to.name, 'Marco Dias');
+    assert.equal(best.moves.length, 1);
+    assert.equal((await app.detail(id)).visits.length, 0); // nothing made by looking
+    // A stale choice makes nothing at all.
+    assert.equal((await send(id, { minutes: 90, choice: { toId: best.to.id, day: best.day, expect: 'stale' } }, ANA)).status, 409);
+    assert.equal((await app.detail(id)).visits.length, 0);
+    const { status: made, body: v } = await send(id, { minutes: 90, choice: { toId: best.to.id, day: best.day, expect: best.expect } }, ANA);
+    assert.equal(made, 201);
+    assert.equal(v.assignee.name, 'Marco Dias');
+    const log = (await app.detail(id)).activity.map((a) => a.reason ?? '').join('\n');
+    assert.match(log, /Planned by the scheduler: .*Confirmed by Ana/);
+  });
+
   test('when no plan fits, the board says why and the team lead is alerted', async () => {
     app.db.prepare("UPDATE visits SET fixed = 1, window_from = '09:00', window_to = '18:00' WHERE skill = 'maintenance'").run();
     const id = await flood();
