@@ -230,7 +230,7 @@ function Shell({ who, refresh, onOut }) {
               : route.page === 'vendor' ? <VendorPage key={route.id} id={route.id} act={act} />
               : route.page === 'modes' ? <Modes me={me} act={act} />
               : route.page === 'field' ? <FieldTeam act={act} />
-              : route.page === 'team' ? <Team act={act} />
+              : route.page === 'team' ? <Team query={route.query} act={act} />
                 : route.page === 'alerts' ? <Alerts now={now} filters={readAlertFilters(route.query)} requests={items} act={act} />
                   : route.page === 'outbox' ? <Outbox now={now} status={status} q={new URLSearchParams(route.query).get('q') ?? ''} />
                     : <p>That page does not exist. <a href="#/">Go to the dashboard</a></p>

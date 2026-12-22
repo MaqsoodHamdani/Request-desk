@@ -287,7 +287,8 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .samples { display:
 .mode-switch h3 { margin: 14px 0 4px; font-size: 14px; }
 .date.mode { margin-left: 0; color: inherit; text-decoration: none; }
 .bare { margin: 8px 0 0; padding: 0; list-style: none; } .flush .compare :is(th, td):first-child { padding-left: 20px; } .rows .small-button { margin: 0; }
-.last-day-row { display: flex; gap: 8px; align-items: center; } .team .tag { margin-left: 6px; }
+.team-table { min-width: 820px; } .team-table :is(th, td):is(:first-child, :nth-child(n)) { width: auto; } .team-table :is(th, td):first-child { width: 28%; padding-left: 20px; } .team-table th:last-child { width: 230px; }
+.team-table .tag { margin-left: 6px; } .last-day-cell { display: flex; align-items: center; justify-content: space-between; gap: 8px; } .push-left { margin-right: auto; }
 .last-day { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .mode-switch h3 .button { margin: 0 0 0 10px; vertical-align: middle; }
 
