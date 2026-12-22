@@ -310,3 +310,11 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .samples { display:
 .draft-actions, .send-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .field.inline { margin: 0; }
 .who-list .choice[aria-pressed=true] { border-color: var(--blue); background: var(--blue-tint); } .who-list .choice .tag { margin-left: 8px; } .who-list .moves { margin: 8px 0 0 12px; }
+/* The field team's own page: one column, made for a phone. */
+.portal { max-width: 760px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; } .portal main { display: flex; flex-direction: column; gap: 14px; }
+.portal-head { display: flex; align-items: center; gap: 12px; } .portal-head > span { flex: 1; display: flex; flex-direction: column; } .portal-head small { color: var(--muted); }
+.portal-days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; } .portal-days .button { flex: none; } .portal-days .button[aria-pressed=true] { border-color: var(--blue); background: var(--blue-tint); }
+.portal-visits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; } .portal-visit { display: flex; flex-direction: column; gap: 8px; } .portal-visit h3 { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; } .portal-visit p { margin: 0; }
+.portal-visit.done { opacity: .7; } .portal-problem blockquote { margin: 4px 0; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
+.portal-place { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; } .portal-place dt { color: var(--muted); } .portal-place dd { margin: 0; }
+.portal-changes { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }

@@ -39,6 +39,7 @@ export function Login({ onIn }) {
           <dl>
             <dt>Team lead</dt><dd><code>carmen@desk.test</code></dd>
             <dt>Employees</dt><dd><code>ana@desk.test</code>, <code>javier@desk.test</code></dd>
+            <dt>Field team</dt><dd><code>marco@field.test</code>, <code>nuno@field.test</code></dd>
             <dt>Password</dt><dd><code>demo</code></dd>
           </dl>
         </section>

@@ -24,7 +24,7 @@ export function makeAuth({ repos, password, active = () => true, nowMs = Date.no
     for (const [k, v] of fails) if (nowMs() - v.at > WAIT_MS) fails.delete(k); // old failures are forgotten
     const f = fails.get(key);
     if (f?.until > nowMs()) throw new AppError(429, 'too_many', 'Too many tries. Wait a minute and try again');
-    const staff = key && repos.staff.byEmail(key);
+    const staff = key && repos.staff.accountByEmail(key);
     // Compare digests, so different lengths take the same time.
     if (!staff || !timingSafeEqual(sha256(String(typed ?? '')), sha256(password))) {
       const count = (f && !f.until ? f.count : 0) + 1;
@@ -43,7 +43,7 @@ export function makeAuth({ repos, password, active = () => true, nowMs = Date.no
   function staffFor(token) {
     if (!token) return null;
     const s = repos.sessions.get(hashOf(token));
-    const staff = s && s.expiresAt > nowMs() ? repos.staff.get(s.staffId) : null;
+    const staff = s && s.expiresAt > nowMs() ? repos.staff.account(s.staffId) : null;
     return staff && active(staff) ? staff : null;
   }
 

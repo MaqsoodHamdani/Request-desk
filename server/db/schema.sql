@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS staff (
   id   INTEGER PRIMARY KEY,
   name  TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE, -- lower case; what people type to sign in
-  role  TEXT NOT NULL CHECK (role IN ('coordinator', 'lead', 'field')), -- field: does the physical work; doesn't sign in
+  role  TEXT NOT NULL CHECK (role IN ('coordinator', 'lead', 'field')), -- field: does the physical work; signs in to see only their own visits
   ends_on TEXT, -- seasonal staff: their last working day; empty for everyone else
   starts_on     TEXT, -- seasonal field staff: their first working day
   hours_per_day REAL, -- field staff only, like the three below
@@ -140,6 +140,8 @@ CREATE TABLE IF NOT EXISTS visits (
   assigned_at TEXT,
   arrived_at  TEXT,
   finished_at TEXT,
+  back_at     TEXT, -- the field person sent it back (can't make it, or it needs another visit) and the office hasn't acted yet
+  back_reason TEXT,
   created_at  TEXT NOT NULL,
   CHECK (fixed = 0 OR (window_from IS NOT NULL AND window_to IS NOT NULL))
 );
@@ -259,7 +261,7 @@ CREATE TABLE IF NOT EXISTS activity (
 CREATE TABLE IF NOT EXISTS alerts (
   id         INTEGER PRIMARY KEY,
   request_id INTEGER NOT NULL REFERENCES requests(id),
-  type       TEXT NOT NULL CHECK (type IN ('check', 'not_started', 'on_hold', 'decision', 'not_finished', 'ai_answered', 'no_field', 'not_on_site')),
+  type       TEXT NOT NULL CHECK (type IN ('check', 'not_started', 'on_hold', 'decision', 'not_finished', 'ai_answered', 'no_field', 'not_on_site', 'field_back')),
   due_at     TEXT NOT NULL,
   created_at TEXT NOT NULL,
   cleared_at TEXT,

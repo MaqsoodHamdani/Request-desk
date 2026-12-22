@@ -52,6 +52,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
       dueAt: v.dueAt ?? (v.requestId ? finishDueAt(v.level, v.receivedAt, v.mode) : null), dueSet: Boolean(v.dueAt),
       startDueAt: v.requestStatus === 'new' ? startDueAt(v.level, v.receivedAt, v.country, v.mode) : null,
       assignedAt: v.assignedAt, arrivedAt: v.arrivedAt, finishedAt: v.finishedAt, locked: Boolean(v.arrivedAt || v.finishedAt),
+      back: v.backAt ? { at: v.backAt, reason: v.backReason } : null,
       took: v.arrivedAt && v.finishedAt ? Math.round((Date.parse(v.finishedAt) - Date.parse(v.arrivedAt)) / 60_000) : null,
       changeBy: changeBy(v), changeOpen: Boolean(changeBy(v) && Date.parse(changeBy(v)) > clock.now().getTime()),
       // The vendor goes only if the cost isn't turned down. Until it is approved, they are still waiting.
@@ -166,7 +167,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
   function start(v, actor) {
     const r = v.requestId && repos.requests.get(v.requestId);
     if (r?.status !== 'new') return;
-    take(r, actor);
+    if (actor.role !== 'field') take(r, actor); // the field team never owns a request
     const at = clock.now().toISOString();
     repos.requests.update(r.id, { status: 'in_progress', respondedAt: r.respondedAt ?? at });
     repos.activity.insert({ requestId: r.id, actorId: actor.id, type: 'status_changed', fromValue: 'new', toValue: 'in_progress', createdAt: at });
@@ -175,7 +176,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
   /** Gives a visit to someone, or to nobody, on a day. Runs inside the caller's transaction. `by` is who the log names. */
   function place(v, toId, day, reason, actor, by = actor) {
     const name = toId && repos.field.people().find((p) => p.id === toId).name;
-    repos.visits.update(v.id, { assigneeId: toId, day, ...(toId && { contractorId: null, decisionId: null }), ...(toId !== v.assigneeId && { assignedAt: toId ? clock.now().toISOString() : null }) });
+    repos.visits.update(v.id, { assigneeId: toId, day, ...(toId && { contractorId: null, decisionId: null, backAt: null, backReason: null }), ...(toId !== v.assigneeId && { assignedAt: toId ? clock.now().toISOString() : null }) });
     if (toId) start(v, actor);
     log(v, by, { type: 'visit_assigned', fromValue: v.assignee?.name ?? null, toValue: name || null,
       reason: `${v.label}${day !== v.day ? `, moved to ${shownDay(`${day}T12:00:00Z`, v.country)}` : ''}. ${reason}` });
@@ -264,6 +265,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
     const length = minutes ?? guess(r).minutes;
     if (!Number.isInteger(length) || length < 15 || length > 480) throw badRequest('A visit takes between 15 minutes and 8 hours', 'minutes');
     take(r, actor);
+    repos.visits.clearBack(requestId); // someone goes again: what the field team sent back is dealt with
     const id = repos.visits.insert({
       propertyId: p.id, requestId, title: shortSummary(r.summary, 50), skill: 'maintenance', day, minutes: length, createdAt: clock.now().toISOString(),
     });
@@ -297,9 +299,15 @@ export function makeField({ db, repos, clock, access, decisions }) {
   }
 
   /** Marked from the office, when the field person calls in. */
-  function mark(visitId, what, actor) {
-    const v = mustGet(visitId);
+  /** The office, or the person doing it, marks being on site and done. The field team only their own visits. */
+  function mustMark(v, actor) {
+    if (actor.role === 'field') { if (v.assigneeId !== actor.id) throw notFound('That visit does not exist'); return; }
     if (v.requestId) access.mustChange(actor, repos.requests.get(v.requestId));
+  }
+
+  function mark(visitId, what, actor, note = null) {
+    const v = mustGet(visitId);
+    mustMark(v, actor);
     if (!v.assignee) throw conflict('Nobody has been sent yet');
     start(v, actor);
     const at = clock.now().toISOString();
@@ -309,9 +317,66 @@ export function makeField({ db, repos, clock, access, decisions }) {
     }
     if (what === 'finished' && !v.finishedAt) {
       repos.visits.update(v.id, { finishedAt: at, arrivedAt: v.arrivedAt ?? at });
-      log(v, actor, { type: 'visit_finished', toValue: v.assignee.name, reason: v.label });
+      log(v, actor, { type: 'visit_finished', toValue: v.assignee.name, reason: `${v.label}${note ? `. ${note}` : ''}` });
     }
     return toVisit(repos.visits.get(visitId));
+  }
+
+  /**
+   * The field person sends a visit back to the office: they can't make it, so it waits for someone again, or they were
+   * there and it needs another visit. Either way the request's owner gets an alert until someone is sent.
+   */
+  function sendBack(visitId, { reason, again }, actor) {
+    if (actor.role !== 'field') throw forbidden('Only the person doing the visit sends it back');
+    const v = mustGet(visitId);
+    mustMark(v, actor);
+    if (!v.requestId) throw badRequest('This is planned work with no request: call the office');
+    if (v.finishedAt) throw conflict('This visit is done already');
+    if (!again && v.arrivedAt) throw conflict('You are on site already: mark it done, or say it needs another visit');
+    const at = clock.now().toISOString();
+    tx(db, () => {
+      if (again) {
+        repos.visits.update(v.id, { finishedAt: at, arrivedAt: v.arrivedAt ?? at, backAt: at, backReason: `Needs another visit: ${reason}` });
+        log(v, actor, { type: 'visit_finished', toValue: v.assignee.name, reason: `${v.label}. Needs another visit: ${reason}` });
+      } else {
+        place(v, null, v.day, `Sent back by ${actor.name}: ${reason}`, actor);
+        repos.visits.update(v.id, { backAt: at, backReason: `Can't make it: ${reason}` });
+      }
+    });
+    return toVisit(repos.visits.get(visitId));
+  }
+
+  /**
+   * A field person's own page: their visits from today for a week, each day in the order they drive it, with what
+   * they need at the door. What the office changed for them in the last day is listed at the top.
+   */
+  function mine(actor) {
+    if (actor.role !== 'field') throw forbidden('This page is for the field team');
+    const me = repos.field.people().find((p) => p.id === actor.id);
+    const from = today();
+    const days = Array.from({ length: WAIT_DAYS }).reduce((d) => [...d, nextDay(d.at(-1))], [from]);
+    const all = repos.visits.ofPerson(me.id, from, days.at(-1)).map(toVisit);
+    const detail = (v) => {
+      const r = v.requestId && repos.requests.get(v.requestId);
+      const p = repos.properties.get(v.property.id);
+      return {
+        ...v, notNeeded: Boolean(r && r.status === 'closed' && !v.arrivedAt),
+        problem: r ? { summary: r.summary, message: r.rawText, tenant: r.tenantName ? { name: r.tenantName, phone: r.tenantPhone } : null } : null,
+        place: { access: p.accessInfo, shutoff: p.shutoffInfo, heating: p.heatingInfo, notes: repos.notes.forProperty(p.id).filter((n) => !n.invoicing).slice(0, 3).map((n) => n.body) },
+      };
+    };
+    const since = new Date(clock.now().getTime() - 86_400_000).toISOString();
+    return {
+      name: me.name, today: from, hours: me.hoursPerDay, home: ZONES[me.homeZone].label,
+      days: days.map((day) => {
+        const theirs = all.filter((v) => v.day === day).map(detail);
+        const { stops, ...load } = dayLoad(me, theirs.filter((v) => !v.notNeeded));
+        const order = new Map(stops.map((x, i) => [x.id, { i, travelBefore: x.travelBefore }]));
+        return { day, load, visits: theirs.map((v) => ({ ...v, ...order.get(v.id) })).sort((a, b) => (a.i ?? 99) - (b.i ?? 99)) };
+      }),
+      changes: repos.field.changes(me.name, since).map((c) => ({ at: c.createdAt, reason: c.reason,
+        what: c.toValue === me.name && c.fromValue !== me.name ? 'New for you' : c.fromValue === me.name && c.toValue !== me.name ? 'Taken off your day' : 'Changed' })),
+    };
   }
 
   /** The request turned out to be about another property: a visit not begun goes there, and is planned again. Runs inside the caller's transaction. */
@@ -334,5 +399,5 @@ export function makeField({ db, repos, clock, access, decisions }) {
     estimate: guess(r),
   });
 
-  return { board, choicesFor, confirm, update, add, mark, toVendor, follow, forRequest, today };
+  return { board, choicesFor, confirm, update, add, mark, sendBack, mine, toVendor, follow, forRequest, today };
 }

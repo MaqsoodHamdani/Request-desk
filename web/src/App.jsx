@@ -11,6 +11,7 @@ import { PropertyPage } from './PropertyPage.jsx';
 import { Decisions } from './Decisions.jsx';
 import { Modes } from './Modes.jsx';
 import { FieldTeam } from './Field.jsx';
+import { FieldPortal } from './FieldPortal.jsx';
 import { VendorPage, Vendors } from './Vendors.jsx';
 import { Alerts, AlertsBell, Outbox } from './Lists.jsx';
 import { Bone, PageSkeleton } from './skeletons.jsx';
@@ -95,7 +96,8 @@ export function App() {
   }, []);
   if (who === undefined) return null;
   if (!who) return <Login onIn={setWho} />;
-  // A new key for each person: nothing the last one loaded stays on screen.
+  // A new key for each person: nothing the last one loaded stays on screen. The field team has its own page.
+  if (who.role === 'field') return <Refresh.Provider value={value}><FieldPortal key={who.id} who={who} onOut={() => setWho(null)} /></Refresh.Provider>;
   return <Refresh.Provider value={value}><Shell key={who.id} who={who} refresh={refresh} onOut={() => setWho(null)} /></Refresh.Provider>;
 }
 

@@ -16,7 +16,8 @@ import { readFileSync } from 'node:fs';
 // 16, 17: field staff, zones and visits; visits handed to a vendor.
 // 18: two operating modes, Standard and Peak.
 // 19: the decision about a visit's vendor.
-const SCHEMA_VERSION = 19;
+// 20: visits the field team sent back.
+const SCHEMA_VERSION = 20;
 
 const SCHEMA = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 

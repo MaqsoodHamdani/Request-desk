@@ -117,10 +117,16 @@ export function makeRepos(db) {
       get: (id) => one("SELECT * FROM staff WHERE id = ? AND role <> 'field'", id),
       insert: (s) => insert(db, 'staff', s),
       byEmail: (email) => one("SELECT * FROM staff WHERE email = ? AND role <> 'field'", email),
+      // Signing in: the field team too, who then see only their own visits.
+      account: (id) => one('SELECT * FROM staff WHERE id = ?', id),
+      accountByEmail: (email) => one('SELECT * FROM staff WHERE email = ?', email),
       update: (id, patch) => update(db, 'staff', id, patch),
     },
     field: {
       people: () => all("SELECT * FROM staff WHERE role = 'field' ORDER BY name"),
+      /** What the office changed about someone's visits since then: given to them, taken off them, moved. */
+      changes: (name, since) => all(`SELECT a.created_at, a.from_value, a.to_value, a.reason FROM activity a
+        WHERE a.type = 'visit_assigned' AND (a.from_value = ? OR a.to_value = ?) AND a.created_at >= ? ORDER BY a.created_at DESC, a.id DESC LIMIT 20`, name, name, since),
     },
     visits: {
       get: (id) => one(`${VISIT_SELECT} WHERE v.id = ?`, id),
@@ -128,6 +134,11 @@ export function makeRepos(db) {
       /** From earlier days, and nobody was ever given them. */
       leftBefore: (day) => all(`${VISIT_SELECT} WHERE v.day < ? AND v.assignee_id IS NULL AND v.finished_at IS NULL AND ${VISIT_NEEDED} ORDER BY v.id`, day),
       ofDecision: (decisionId) => one('SELECT * FROM visits WHERE decision_id = ?', decisionId),
+      /** Someone's visits from one day to another, done or not, needed or not. */
+      ofPerson: (personId, from, to) => all(`${VISIT_SELECT} WHERE v.assignee_id = ? AND v.day BETWEEN ? AND ? ORDER BY v.day, v.id`, personId, from, to),
+      /** Sent back by the field team, for requests still open: the office has something to do. */
+      sentBack: () => all(`${VISIT_SELECT} WHERE v.back_at IS NOT NULL AND r.status <> 'closed'`),
+      clearBack: (requestId) => db.prepare('UPDATE visits SET back_at = NULL, back_reason = NULL WHERE request_id = ?').run(requestId),
       /** Minutes on site of the latest finished visits for requests of one category, newest first. */
       took: (category, limit) => all(`SELECT CAST(ROUND((julianday(v.finished_at) - julianday(v.arrived_at)) * 1440) AS INTEGER) AS minutes FROM visits v
         JOIN requests r ON r.id = v.request_id WHERE r.category = ? AND v.arrived_at IS NOT NULL AND v.finished_at IS NOT NULL

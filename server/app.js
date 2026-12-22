@@ -22,7 +22,7 @@ import { makeOutbox } from './services/outbox.js';
 import { makeClock } from './services/clock.js';
 import { makeAuth, SESSION_HOURS } from './services/auth.js';
 import { makeAccess } from './services/access.js';
-import { AppError, badRequest, unauthorized, notFound } from './services/errors.js';
+import { AppError, badRequest, forbidden, unauthorized, notFound } from './services/errors.js';
 import { LEVELS } from './domain/weights.js';
 import { isCategory, CATEGORIES } from './domain/categories.js';
 import { ACTIONS, MAX_CENTS, TYPES as DECISION_TYPES } from './domain/decisions.js';
@@ -165,7 +165,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
     auth.logout(tokenOf(req));
     return { status: 204, body: undefined, headers: { 'set-cookie': cookie(req, '', 0) } };
   }, { open: true });
-  on('GET', '/api/me', ({ staff }) => publicStaff(staff));
+  on('GET', '/api/me', ({ staff }) => publicStaff(staff), { field: true });
 
   /** Small enough to ask every second: open pages read everything again when `rev` changes, and reload when `build` does. */
   let rev = 0;
@@ -210,8 +210,13 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   on('POST', '/api/visits/:id/vendor', async ({ params, body, staff }) => field.toVendor(reqId(params), {
     vendorId: id(body.vendorId, 'vendorId', { nullable: false }), costCents: cents(body.costCents, 'costCents'),
   }, staff));
-  on('POST', '/api/visits/:id/arrived', ({ params, staff }) => field.mark(reqId(params), 'arrived', staff));
-  on('POST', '/api/visits/:id/finished', ({ params, staff }) => field.mark(reqId(params), 'finished', staff));
+  on('POST', '/api/visits/:id/arrived', ({ params, staff }) => field.mark(reqId(params), 'arrived', staff), { field: true });
+  on('POST', '/api/visits/:id/finished', ({ params, body, staff }) => field.mark(reqId(params), 'finished', staff, optional(body.note, 'note', 'A note', 500)), { field: true });
+  // The field team's own page, and sending a visit back to the office.
+  on('GET', '/api/my-visits', ({ staff }) => field.mine(staff), { field: true });
+  on('POST', '/api/visits/:id/back', ({ params, body, staff }) => field.sendBack(reqId(params), {
+    reason: text(body.reason, 'reason', { min: 5, max: 300, label: 'A reason' }), again: body.again === true,
+  }, staff), { field: true });
 
   // Not people whose last day has passed: nothing can be given to them.
   on('GET', '/api/staff', () => away.staff().filter(seasons.active));
@@ -474,6 +479,8 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
       const params = Object.fromEntries(route.keys.map((k, i) => [k, decodeURIComponent(match[i + 1])]));
       // Open routes need nobody, so the once-a-second poll costs no database work.
       const staff = route.open ? null : currentStaff(req);
+      // The field team sees only their own visits: everything else is the office's.
+      if (staff?.role === 'field' && !route.field) throw forbidden('This is for the office. Your visits are on your own page');
       // A form on another site (or another localhost port) can POST with the cookie but can't send JSON.
       // Only POST: a browser won't send PATCH or DELETE to another origin without this server's permission.
       // Webhooks are exempt: services call them, not browsers, and they check a signature instead.

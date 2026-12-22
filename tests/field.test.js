@@ -349,14 +349,58 @@ describe('field: visits through the app', () => {
     assert.ok((await app.detail(id)).visits[0].arrivedAt);
   });
 
-  test('field staff don\'t sign in, aren\'t offered for requests, and only take work they do', async () => {
-    const login = await fetch(`${app.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nuno@field.test', password: 'demo' }) });
-    assert.equal(login.status, 401);
+  test('field staff aren\'t offered for requests, and only take work they do', async () => {
     assert.ok(!(await app.call('GET', '/api/staff')).body.some((s) => s.name === 'Nuno Pires'));
     const nuno = person(await board(), 'Nuno Pires');
     assert.notEqual((await app.call('PATCH', `/api/requests/${await requestAt('LIS-007')}`, { body: { assigneeId: nuno.id }, staff: CARMEN })).status, 200);
     const clean = person(await board(), 'Paula Gomes').stops[0];
     assert.equal((await app.call('PATCH', `/api/visits/${clean.id}`, { body: { assigneeId: nuno.id }, staff: CARMEN })).status, 400);
+  });
+
+  test('field staff sign in to their own visits only, and what they do reaches the office', async () => {
+    const login = await fetch(`${app.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nuno@field.test', password: 'demo' }) });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const as = (method, path, body) => fetch(app.base + path, { method, headers: { 'content-type': 'application/json', cookie }, body: body && JSON.stringify(body) })
+      .then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) }));
+    for (const path of ['/api/requests', '/api/field', '/api/properties', '/api/alerts', '/api/status']) assert.equal((await as('GET', path)).status, 403, path);
+    assert.equal((await as('GET', '/api/me')).body.role, 'field');
+
+    const mine = (await as('GET', '/api/my-visits')).body;
+    assert.equal(mine.name, 'Nuno Pires');
+    assert.equal(mine.days[0].day, '2026-12-15');
+    const todays = mine.days[0].visits;
+    assert.deepEqual(todays.map((v) => v.i), todays.map((_, i) => i)); // in the order he drives them
+    const heating = todays.find((v) => v.problem);
+    assert.match(heating.problem.message, /No heating since last night/);
+    assert.ok(heating.problem.tenant.phone && heating.place.access);
+    assert.ok(!JSON.stringify(mine).includes('costCents')); // no money on his page
+
+    const marcos = person(await board(), 'Marco Dias').stops[0];
+    assert.equal((await as('POST', `/api/visits/${marcos.id}/arrived`, {})).status, 404); // not his
+
+    // On site, then it needs another visit: the office sees both, and the request's owner is alerted.
+    assert.equal((await as('POST', `/api/visits/${heating.id}/arrived`, {})).status, 200);
+    assert.ok((await app.detail(heating.requestId)).visits.find((v) => v.id === heating.id).arrivedAt);
+    assert.equal((await as('POST', `/api/visits/${heating.id}/back`, { reason: 'The valve has to be ordered', again: true })).status, 200);
+    let r = await app.detail(heating.requestId);
+    assert.ok(r.activity.some((a) => a.type === 'visit_finished' && /Needs another visit: The valve has to be ordered/.test(a.reason)));
+    const backAlert = async () => (await app.call('GET', '/api/alerts', { staff: r.assignee?.id ?? CARMEN })).body.open.some((a) => a.type === 'field_back' && a.request.id === heating.requestId);
+    assert.equal(await backAlert(), true);
+    await send(heating.requestId, { minutes: 60 }, r.assignee?.id ?? CARMEN); // the office sends someone again
+    assert.equal(await backAlert(), false);
+
+    // Can't make it: the visit waits for someone again, and it shows on his page as taken off.
+    const id = await requestAt('LIS-007');
+    const nuno = person(await board(), 'Nuno Pires').id;
+    const later = Number(app.db.prepare(`INSERT INTO visits (property_id, request_id, title, skill, day, minutes, assignee_id, created_at)
+      VALUES (?, ?, 'Kitchen sink', 'maintenance', '2026-12-16', 60, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId('LIS-007'), id, nuno).lastInsertRowid);
+    assert.equal((await as('POST', `/api/visits/${later}/back`, { reason: 'Van is at the garage' })).status, 200);
+    r = await app.detail(id);
+    assert.equal(r.visits.find((v) => v.id === later).assignee, null);
+    assert.match(r.visits.find((v) => v.id === later).back.reason, /Can't make it: Van is at the garage/);
+    const changes = (await as('GET', '/api/my-visits')).body.changes;
+    assert.ok(changes.some((c) => c.what === 'Taken off your day' && /Sent back by Nuno Pires: Van is at the garage/.test(c.reason)));
   });
 
   test('a property with no field team can\'t have a visit', async () => {

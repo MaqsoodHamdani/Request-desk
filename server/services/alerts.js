@@ -13,6 +13,7 @@ export const ALERT_LABEL = {
   ai_answered: 'Answered by AI',
   no_field: 'Nobody sent',
   not_on_site: 'Nobody on site',
+  field_back: 'Sent back by the field team',
 };
 const PROBLEM = {
   check: 'needs someone to check its priority',
@@ -22,6 +23,7 @@ const PROBLEM = {
   not_finished: 'is not finished',
   no_field: 'needs someone from the field team, and nobody has been given the visit',
   not_on_site: `has nobody on site ${ON_SITE_HOURS} hours after it arrived`,
+  field_back: 'was sent back by the field team: someone has to go again',
 };
 const LEVEL = { emergency: 'Emergency', urgent: 'Urgent', normal: 'Normal', low: 'Low' };
 
@@ -50,8 +52,10 @@ export function makeAlerts({ db, repos, outbox, clock, away, access }) {
     const due = new Map();
     const waiting = new Map(repos.decisions.waiting().map((d) => [d.requestId, d]));
     const visits = Map.groupBy(repos.visits.openForRequests(), (v) => v.requestId);
+    // The field team sent a visit back: the request's owner has to act at once, so it is late from just before then.
+    const back = new Map(repos.visits.sentBack().map((v) => [v.requestId, { type: 'field_back', dueAt: new Date(Date.parse(v.backAt) - 1).toISOString() }]));
     for (const r of repos.requests.list('open')) {
-      for (const l of [...limits({ ...r, country: r.propertyCountry }), ...fieldLimits(r, visits.get(r.id) ?? [])]) {
+      for (const l of [...limits({ ...r, country: r.propertyCountry }), ...fieldLimits(r, visits.get(r.id) ?? []), ...(back.has(r.id) ? [back.get(r.id)] : [])]) {
         if (isPast(l.dueAt, now)) due.set(`${r.id}:${l.type}`, { request: r, ...l });
       }
     }
