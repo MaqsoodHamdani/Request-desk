@@ -68,6 +68,12 @@ describe('what a webhook can receive', () => {
     assert.equal((await app.detail(r.body.requestId)).level, 'emergency');
   });
 
+  test('a usual message is kept whole as the summary, not cut with …', async () => {
+    const text = 'No heating since last night, and we have a baby at home. The living room radiator is completely cold and the boiler shows a flame error again.';
+    const r = await app.inbound({ from: '+34 611 110 777', text });
+    assert.equal((await app.detail(r.body.requestId)).summary, text);
+  });
+
   test('a photo without text becomes a request that someone must check, next to what the person already reported', async () => {
     const from = '+34 611 110 298';
     const first = await app.inbound({ from, text: 'The oven is broken' });

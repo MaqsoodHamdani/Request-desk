@@ -366,7 +366,7 @@ function seedBase(db, repos, now) {
     const channel = daysAgo % 2 ? 'whatsapp' : 'phone';
     const id = repos.requests.insert({
       propertyId: propIdByRef[ref], tenantId: tenantAt(ref) || null, channel,
-      sender: null, rawText: text, summary: shortSummary(text), category, categorySource: 'rules',
+      sender: null, rawText: text, summary: shortSummary(text, 300), category, categorySource: 'rules',
       level: s.level, levelSource: 'score', baseScore: s.baseScore, reasons: s.reasons, status: 'closed',
       assigneeId: by, contractorId: vendor,
       receivedAt, respondedAt: at(daysAgo * DAY - HOUR), closedAt, resolutionNote: note,

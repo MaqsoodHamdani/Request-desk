@@ -96,7 +96,7 @@ export function makeTriage({ repos, llm, llmTimeoutMs = 5000 }) {
       categorySource: aiCategory ? 'model' : 'rules',
       aiConfidence: useAi ? ai.confidence : null,
       needsCheck,
-      summary: shortSummary(text),
+      summary: shortSummary(text, 300), // whole for any usual message; only a long email is cut, and its full text is on the page
       triageNote: ai?.failure ? RULES_ONLY_NOTE : null,
       modelFailure: ai?.failure ?? null,
     };
