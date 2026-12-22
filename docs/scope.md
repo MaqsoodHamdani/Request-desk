@@ -158,21 +158,24 @@ Only the cuts a reader would reasonably expect us to make or question. Each was 
 - **AI-written knowledge.** Notes come from the person who did the work. A generated note can sound right and be wrong, and wrong knowledge is worse than none.
 - **A word-matching fallback for plain-word rules.** In testing it approved "paint the walls black instead of white" under a white-paint rule. When AI is unavailable the question goes to the team lead: slower, but safe.
 - **Suggesting answers from past decisions.** Every decision already stores its facts, answer and reason. Suggestions are worth building once there is enough history to trust.
-- **Full route optimisation.** The scheduler plans one person, one skill and one day at a time, with zone-to-zone travel, and checks that flexible work fits the day rather than timing it around fixed windows. Live traffic, visits that need two people, return trips and planning a whole week at once are the next layer, when the firm's days are tight enough to need them.
-- **A native field app.** The field page works on a phone, without offline mode, notifications or location. Lengths are learned from taps, so a late tap makes a job look longer; acceptable at this scale.
+- **Full route optimisation.** The scheduler plans one person, one skill and one day at a time, with zone-to-zone travel, and checks that flexible work fits the day rather than timing it around fixed windows. Live traffic, visits that need two people and planning a whole week at once are the next layer, when the firm's days are tight enough to need them.
+- **A native field app.** The field page is a web page that works on a phone. A native app earns its cost only if working offline proves essential. Lengths are learned from taps, so a late tap makes a job look longer; acceptable at this scale.
 - **Pricing, inventory and channels by season.** These belong to the firm's booking and revenue tools. This app takes only what it needs from them, the mode and each property's use, so a pricing decision that turns homes into monthly lets shows up here as a change of use.
 - **Deadlines by property use.** A holiday let with guests in it may need a tighter deadline at Peak, not a looser one: a guest staying three days can't wait three working days. The targets need the firm's input before we encode them.
 
 ### What we would change next
 
-In order of impact:
+These are things we held back on purpose to keep the prototype simple. Each works in a basic form today; the next step is known. In order of impact:
 
-1. **Calibrate the AI on the firm's own policy.** Today's priorities, danger words and decision rules are our assumptions, not the firm's. We would start with a working session with the team lead to collect the real rules: what counts as urgent, who approves what, and each owner's exceptions. Then we rewrite the rules and prompts, add examples from the firm's past requests and decisions, and score the result on a labelled set of their messages before switching it on. Fine-tuning comes in only if prompting stops improving and there is enough labelled data.
-2. **Remove single points of failure in approvals.** A sick team lead stalls every decision, and emergency spending waits on one person. Let a second person set a cover, and name a second approver for small emergency amounts.
-3. **Complete cover routing.** Work handed to someone who is away, or a request linked by hand to their property, should go to their cover, not sit with them or stay unassigned.
-4. **Harden the rules.** Check spending limits across linked requests, so one job split in two can't pass under a limit twice. Flag plain-word rules that are vague or contradict each other when they are written.
-5. **Regional calendars.** Public holidays count as working days, so Normal and Low targets run out early. This needs a calendar per country and region.
-6. **Tenant lifecycle.** Moving in, moving out and moving between homes need a tenant page.
+1. **Calibrate the AI on the firm's own policy.** Priorities, danger words and decision rules are our assumptions, not the firm's. Collect the real rules with the team lead, rewrite rules and prompts with examples from the firm's past requests, and score the result on a labelled set of their messages before switching it on. Fine-tuning only if prompting stops improving and there is enough labelled data.
+2. **Take the team lead out of the critical path.** Today only the team lead approves, and nobody else can mark them away. Name a second approver for small emergency amounts, let another person set the lead's cover, and allow an absence to be booked ahead. Work handed to someone who is away, or a request linked by hand to their property, should go straight to their cover.
+3. **Reroute a visit the moment it fails.** When a field person taps **Can't make it**, the visit goes back and the request's owner is alerted to choose again. Next, the scheduler offers the next best person at once, under the same rules, and a visit nobody marked done is flagged the next morning instead of staying on its own day. We kept one path for every move until that path was trusted.
+4. **Harden the decision rules.** Check limits across linked requests, so one job split in two can't pass under a limit twice. Warn when a plain-word rule is vague or contradicts another, and let the app, not AI, work out date limits such as "within six months".
+5. **Place without a click when nothing has to move.** We built automatic placing, then went back to one confirming click so a person owns each choice. Once coordinators agree with the recommendation most of the time, a visit that moves nothing else can be placed directly and logged.
+6. **Return visits.** A job waiting for parts needs a second visit: the time left, the day the parts arrive, and the same person if possible. We left it out because each of those is its own edge case; real visit data will show how often it happens.
+7. **A field page for daily use.** Push notifications when the office changes someone's day, and photos on the done note. The one-second refresh is enough for a demo, not for a van.
+8. **A tenant page.** Moving in, moving out and moving between homes, with a check when a phone number already belongs to another tenant. Today the first match wins, and a former tenant is matched to their old home.
+9. **Regional calendars.** Public holidays count as working days, so Normal and Low targets run out early. This needs a calendar per country and region.
 
 ## 4. What deploying this for a firm would take
 
