@@ -125,7 +125,13 @@ export function RequestPage({ id, me, staff, now, act }) {
                 <option value="waiting:other">On hold: other reason</option>
                 <option value="closed" disabled={Boolean(asked)}>Done</option>
               </Select>
-              {me.role === 'lead' ? (
+              {me.role === 'lead' && r.assignee && r.assignee.id !== me.id ? (
+                // Locked to whoever has it: they may already have sent the field team. Only they give it back.
+                <div className="field"><span className="field-label">Assignee</span>
+                  <div className="assignee-row"><span className="locked"><Icon name="lock" size={15} />{r.assignee.name}</span></div>
+                  <span className="muted small">Locked: {r.assignee.name.split(' ')[0]} is handling it. Only {r.assignee.name.split(' ')[0]} can give it back.</span>
+                </div>
+              ) : me.role === 'lead' ? (
                 <Select label="Assignee" value={r.assignee?.id ?? ''} onChange={(v) => patch({ assigneeId: v ? Number(v) : null }, 'Assignee changed')}>
                   <option value="">Unassigned</option>{staff.map((s) => <option key={s.id} value={s.id}>{staffOption(s)}</option>)}
                 </Select>
@@ -147,7 +153,7 @@ export function RequestPage({ id, me, staff, now, act }) {
               </Select>
             </section>
           )}
-          <RequestVisits r={r} canEdit={canEdit} lead={me.role === 'lead'} act={act} />
+          <RequestVisits r={r} canEdit={canEdit} act={act} />
           <section className="card">
             <div className="with-tile"><Tile property={r.property} /><div><h2>{r.property ? <a className="strong" href={`#/property/${r.property.id}`}>{r.property.ref}</a> : 'No property matched'}</h2><span className="muted small">{r.property ? `Property, ${r.property.city}` : r.sender ? `${contact(r.sender)} is not in the tenant list` : 'Nobody chose one yet'}</span></div>{canEdit && r.property && <button type="button" className="link push" disabled={Boolean(asked)} title={first} onClick={() => setDialog({ pick: null })}>Change</button>}</div>
             {r.property ? (

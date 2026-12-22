@@ -288,15 +288,19 @@ describe('acting on a request', () => {
   before(async () => { app = await startApp(); });
   after(() => app.close());
 
-  test('only a lead can reassign someone else\'s request (T6)', async () => {
+  test('only a lead assigns, and once a coordinator has a request it is locked to them until they give it back (T6)', async () => {
     const toilet = await app.find('MAD-019'); // Javier's
     const asAna = await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: ANA }, staff: ANA });
     assert.equal(asAna.status, 403);
     assert.match(asAna.body.error.message, /You can read it, not change it/);
+    const locked = await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: ANA }, staff: CARMEN });
+    assert.equal(locked.status, 409); // he may already have sent the field team
+    assert.match(locked.body.error.message, /Javier Ruiz is handling this request. Only Javier can give it back/);
+    assert.equal((await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: null }, staff: JAVIER })).status, 200);
     const asCarmen = await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: ANA }, staff: CARMEN });
     assert.equal(asCarmen.status, 200);
     const entry = asCarmen.body.activity.at(-1);
-    assert.deepEqual([entry.type, entry.fromValue, entry.toValue, entry.actor.name], ['assigned', 'Javier Ruiz', 'Ana Costa', 'Carmen López']);
+    assert.deepEqual([entry.type, entry.fromValue, entry.toValue, entry.actor.name], ['assigned', null, 'Ana Costa', 'Carmen López']);
     // Javier can no longer move it back. Ana can give her own back, but only the lead hands it to someone.
     assert.equal((await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: JAVIER }, staff: JAVIER })).status, 403);
     assert.equal((await app.call('PATCH', `/api/requests/${toilet.id}`, { body: { assigneeId: JAVIER }, staff: ANA })).status, 403);

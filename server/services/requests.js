@@ -203,6 +203,10 @@ export function makeRequests({ db, repos, triage, outbox, clock, properties, not
       if (actor.role !== 'lead' && patch.assigneeId !== null && patch.assigneeId !== actor.id) {
         throw forbidden('Only the team lead can assign a request to someone else');
       }
+      // Once a coordinator has it, it is locked to them: they may already have sent the field team. Only they give it back.
+      if (actor.role === 'lead' && r.assigneeId && r.assigneeId !== actor.id && !away.covers(actor.id, r.assigneeId)) {
+        throw conflict(`${r.assigneeName} is handling this request. Only ${r.assigneeName.split(' ')[0]} can give it back`);
+      }
       // T6: anyone can take unassigned work or give back their own; only a lead, or whoever covers, moves someone else's.
       if (!mayMove(actor, r.assigneeId) && !away.covers(actor.id, r.assigneeId)) {
         throw forbidden(`Only a lead can reassign a request that belongs to ${r.assigneeName}`);

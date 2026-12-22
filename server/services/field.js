@@ -125,7 +125,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
   }
 
   function board(day, actor) {
-    mustLead(actor, "see the field team's day");
+    // Everyone in the office sees who is busy with what; field staff have their own page.
     if (!isDay(day)) throw badRequest('Give the day as a date', 'day');
     const team = repos.field.people();
     const visits = dayVisits(day, team);
@@ -352,16 +352,16 @@ export function makeField({ db, repos, clock, access, decisions }) {
       log(v, actor, { type: 'visit_arrived', toValue: v.assignee.name, reason: v.label });
     }
     if (what === 'finished' && !v.finishedAt) {
-      repos.visits.update(v.id, { finishedAt: at, arrivedAt: v.arrivedAt ?? at });
+      repos.visits.update(v.id, { finishedAt: at }); // marked done by the office: no time on site to learn from
       log(v, actor, { type: 'visit_finished', toValue: v.assignee.name, reason: `${v.label}${note ? `. ${note}` : ''}` });
     }
     return toVisit(repos.visits.get(visitId));
   }
 
   /**
-   * The field person sends a visit back to the office before going: they can't make it, so it waits for someone again,
-   * and the request's owner gets an alert until someone is sent.
-   * ponytail: no "needs another visit" once on site; a return trip needs its own time, day and person, so left out for now.
+   * The field person sends a visit back to the office: they can't make it, or can't do it once there. It waits for
+   * someone again, as if nobody had gone, and the request's owner gets an alert until someone is sent.
+   * ponytail: no return trip with its own time, day and person; the office simply sends someone again.
    */
   function sendBack(visitId, { reason }, actor) {
     if (actor.role !== 'field') throw forbidden('Only the person doing the visit sends it back');
@@ -369,11 +369,10 @@ export function makeField({ db, repos, clock, access, decisions }) {
     mustMark(v, actor);
     if (!v.requestId) throw badRequest('This is planned work with no request: call the office');
     if (v.finishedAt) throw conflict('This visit is done already');
-    if (v.arrivedAt) throw conflict('You are on site already: mark it done');
     const at = clock.now().toISOString();
     tx(db, () => {
-      place(v, null, v.day, `Sent back by ${actor.name}: ${reason}`, actor);
-      repos.visits.update(v.id, { backAt: at, backReason: `Can't make it: ${reason}` });
+      place(v, null, v.day, `Sent back by ${actor.name}${v.arrivedAt ? ' after going there' : ''}: ${reason}`, actor);
+      repos.visits.update(v.id, { arrivedAt: null, backAt: at, backReason: `Can't make it: ${reason}` });
     });
     return toVisit(repos.visits.get(visitId));
   }
@@ -392,7 +391,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
       const r = v.requestId && repos.requests.get(v.requestId);
       const p = repos.properties.get(v.property.id);
       return {
-        ...v, notNeeded: Boolean(r && r.status === 'closed' && !v.arrivedAt),
+        ...v, notNeeded: Boolean(r && r.status === 'closed' && !v.arrivedAt && !v.finishedAt),
         problem: r ? { summary: r.summary, message: r.rawText, tenant: r.tenantName ? { name: r.tenantName, phone: r.tenantPhone } : null } : null,
         place: { access: p.accessInfo, shutoff: p.shutoffInfo, heating: p.heatingInfo, notes: repos.notes.forProperty(p.id).filter((n) => !n.invoicing).slice(0, 3).map((n) => n.body) },
       };

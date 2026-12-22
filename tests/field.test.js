@@ -237,7 +237,7 @@ describe('field: visits through the app', () => {
     assert.ok(marco.load.travel > 0);
     assert.ok(marco.stops.every((s) => s.why));
     assert.match(marco.stops.find((s) => s.fixed).why, /Fixed/);
-    assert.equal((await app.call('GET', '/api/field?day=2026-12-15', { staff: ANA })).status, 403);
+    assert.equal((await app.call('GET', '/api/field?day=2026-12-15', { staff: ANA })).status, 200); // coordinators see who is busy too
   });
 
   test('an emergency gets a draft that moves a flexible visit, and nothing changes until the request\'s owner confirms', async () => {
@@ -399,27 +399,28 @@ describe('field: visits through the app', () => {
     const marcos = person(await board(), 'Marco Dias').stops[0];
     assert.equal((await as('POST', `/api/visits/${marcos.id}/arrived`, {})).status, 404); // not his
 
-    // On site, the office sees it; from then on it can only be marked done, not sent back.
+    // On site, the office sees it; then Done with a note.
     assert.equal((await as('POST', `/api/visits/${heating.id}/arrived`, {})).status, 200);
     assert.ok((await app.detail(heating.requestId)).visits.find((v) => v.id === heating.id).arrivedAt);
-    assert.equal((await as('POST', `/api/visits/${heating.id}/back`, { reason: 'The valve has to be ordered', again: true })).status, 409);
     assert.equal((await as('POST', `/api/visits/${heating.id}/finished`, { note: 'Bled the radiators' })).status, 200);
     let r = await app.detail(heating.requestId);
     assert.ok(r.activity.some((a) => a.type === 'visit_finished' && /Bled the radiators/.test(a.reason)));
 
-    // Can't make it: the visit waits for someone again, and it shows on his page as taken off.
+    // Can't make it, even after going there: the visit waits for someone again, as if nobody had gone, and it shows on his page as taken off.
     const id = await requestAt('LIS-007');
     const nuno = person(await board(), 'Nuno Pires').id;
     const later = Number(app.db.prepare(`INSERT INTO visits (property_id, request_id, title, skill, day, minutes, assignee_id, created_at)
       VALUES (?, ?, 'Kitchen sink', 'maintenance', '2026-12-16', 60, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId('LIS-007'), id, nuno).lastInsertRowid);
+    assert.equal((await as('POST', `/api/visits/${later}/arrived`, {})).status, 200);
     assert.equal((await as('POST', `/api/visits/${later}/back`, { reason: 'Van is at the garage' })).status, 200);
     r = await app.detail(id);
     const backAlert = async () => (await app.call('GET', '/api/alerts', { staff: r.assignee?.id ?? CARMEN })).body.open.some((a) => a.type === 'field_back' && a.request.id === id);
     assert.equal(await backAlert(), true); // the request's owner is alerted
     assert.equal(r.visits.find((v) => v.id === later).assignee, null);
+    assert.equal(r.visits.find((v) => v.id === later).arrivedAt, null);
     assert.match(r.visits.find((v) => v.id === later).back.reason, /Can't make it: Van is at the garage/);
     const changes = (await as('GET', '/api/my-visits')).body.changes;
-    assert.ok(changes.some((c) => c.what === 'Taken off your day' && /Sent back by Nuno Pires: Van is at the garage/.test(c.reason)));
+    assert.ok(changes.some((c) => c.what === 'Taken off your day' && /Sent back by Nuno Pires after going there: Van is at the garage/.test(c.reason)));
     await send(id, { minutes: 60 }, r.assignee?.id ?? CARMEN); // the office sends someone again
     assert.equal(await backAlert(), false);
   });

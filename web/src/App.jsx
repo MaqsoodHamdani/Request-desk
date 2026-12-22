@@ -175,7 +175,7 @@ function Shell({ who, refresh, onOut }) {
         <NavLink to="vendors" icon="wrench" current={['vendors', 'vendor'].includes(route.page)}>Vendors</NavLink>
         <NavLink to="alerts" icon="bell" current={route.page === 'alerts'} count={status?.openAlerts} hot>Alerts</NavLink>
         <NavLink to="outbox" icon="send" current={route.page === 'outbox'}>Outbox</NavLink>
-        {me?.role === 'lead' && <NavLink to="field" icon="route" current={route.page === 'field'}>Field team</NavLink>}
+        {me && <NavLink to="field" icon="route" current={route.page === 'field'}>Field team</NavLink>}
         {me?.role === 'lead' && <NavLink to="modes" icon="calendar" current={route.page === 'modes'}>Operating modes</NavLink>}
         {status?.demoMode && <>
           <p className="nav-head">Demo</p>

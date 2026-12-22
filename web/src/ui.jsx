@@ -28,6 +28,7 @@ const PATHS = {
   moon: <path d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7z" />,
   route: <path d="M6 20.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM6 16.5V10a3 3 0 0 1 3-3h4M18 7.5V14a3 3 0 0 1-3 3h-4" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  lock: <><path d="M6 11h12v9H6z" /><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></>,
   logout: <path d="M14 4.5h4.5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H14M10 8l-4 4 4 4M6 12h9" />,
 };
 PATHS.in_person = PATHS.person;

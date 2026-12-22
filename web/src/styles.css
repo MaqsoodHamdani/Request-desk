@@ -333,3 +333,4 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .samples { display:
 .estimate-bar > .muted { grid-column: 1; }
 .estimate-bar .estimate-change { grid-column: 2; grid-row: 1 / span 3; }
 .who-heading { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.locked { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }

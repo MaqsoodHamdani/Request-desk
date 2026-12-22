@@ -56,7 +56,7 @@ const VISIT_SELECT = `
   LEFT JOIN requests r ON r.id = v.request_id`;
 
 // A request that is done needs nobody any more, unless they were already there.
-const VISIT_NEEDED = "(v.request_id IS NULL OR r.status <> 'closed' OR v.arrived_at IS NOT NULL)";
+const VISIT_NEEDED = "(v.request_id IS NULL OR r.status <> 'closed' OR v.arrived_at IS NOT NULL OR v.finished_at IS NOT NULL)";
 
 const NOTE_SELECT = `
   SELECT n.*, a.name AS author_name, x.name AS remover_name, c.name AS contractor_name, t.full_name AS tenant_name,

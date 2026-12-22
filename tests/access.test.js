@@ -203,7 +203,8 @@ describe('left for later, now fixed', () => {
 
   test('once the lead moves a request to someone else, the asker can no longer withdraw its decision', async () => {
     const d = (await app.call('GET', '/api/decisions', { staff: ANA })).body.waiting.find((x) => x.askedBy.id === ANA);
-    await app.call('PATCH', `/api/requests/${d.request.id}`, { body: { assigneeId: JAVIER }, staff: CARMEN });
+    await app.call('PATCH', `/api/requests/${d.request.id}`, { body: { assigneeId: null }, staff: ANA }); // Ana gives it back
+    assert.equal((await app.call('PATCH', `/api/requests/${d.request.id}`, { body: { assigneeId: JAVIER }, staff: CARMEN })).status, 200);
     assert.equal((await app.call('POST', `/api/decisions/${d.id}/withdraw`, { staff: ANA })).status, 403);
     assert.equal((await app.call('POST', `/api/decisions/${d.id}/withdraw`, { staff: CARMEN })).status, 200); // the lead still can
   });

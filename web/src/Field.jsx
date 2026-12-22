@@ -23,7 +23,7 @@ export function FieldTeam({ act }) {
       <div className="page-head">
         <div>
           <h1>Field team</h1>
-          <p className="lead">One day at a time. A day counts the work and the drive: from home to the first visit, between visits and back home. Coordinators choose who goes from the scheduler's list on each request; fixed visits never move by themselves.</p>
+          <p className="lead">One day at a time. A day counts the work and the drive: from home to the first visit, between visits and back home. Who is busy with what. Whoever owns a request assigns someone, or changes the plan, on the request itself; fixed visits never move by themselves.</p>
         </div>
         <div className="filters" role="group" aria-label="Day">
           <button type="button" className="button" onClick={() => go(shift(day, -1))} aria-label="Day before">‹</button>
@@ -42,7 +42,7 @@ export function FieldTeam({ act }) {
 
       <h2 className="section-title">{dayLabel(day)}{day === today && ' (today)'}: {plural(people.length, 'person', 'people')} working</h2>
       {people.length ? (
-        <div className="field-grid">{people.map((p) => <Person key={p.id} p={p} people={people} act={act} />)}</div>
+        <div className="field-grid">{people.map((p) => <Person key={p.id} p={p} />)}</div>
       ) : <section className="card"><Empty title="Nobody works that day">Seasonal people work only between their first and last day.</Empty></section>}
     </>
   );
@@ -82,7 +82,7 @@ function Draft({ visit, proposal, day, people, act }) {
         </div>
       )}
       {!hold && fails.length > 0 && <ul className="small muted why-not">{fails.map((f) => <li key={f.id}>Not {f.name}: {f.why}</li>)}</ul>}
-      <div className="draft-actions">
+      {visit.requestId ? <p className="small"><a className="link" href={`#/request/${visit.requestId}`}>Open the request</a> <span className="muted">to assign someone: its owner does that.</span></p> : <div className="draft-actions">
         {to && <button type="button" className={`button${hold ? '' : ' primary'}`} onClick={() => act('POST', '/field/confirm', { visitId: visit.id, toId: to.id, day: proposal.day, expect },
           `Confirmed: ${to.name} goes${proposal.day !== day ? ` on ${dayLabel(proposal.day)}` : ''}${moves.length ? ` and ${plural(moves.length, 'visit')} moved` : ''}`)}>{hold ? `Send ${to.name} now` : <><Icon name="check" size={15} />Confirm</>}</button>}
         {!to && !hold && visit.requestId && <button type="button" className="button primary" onClick={() => setVendor(true)}>Send a vendor</button>}
@@ -91,7 +91,7 @@ function Draft({ visit, proposal, day, people, act }) {
             <option value="">Choose…</option>{choices.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.load.over ? `over by ${mins(p.load.total - p.load.capacity)}` : `${mins(p.load.capacity - p.load.total)} free`})</option>)}
           </select>
         </label>
-      </div>
+      </div>}
       {vendor && <SendVendor visit={visit} onClose={() => setVendor(false)} act={act} />}
     </div>
   );
@@ -240,8 +240,8 @@ function ChangePlan({ visit, people, onClose, act }) {
   );
 }
 
-function Person({ p, people, act }) {
-  const [moving, setMoving] = useState(null);
+/** One person's day, to see who is busy with what. Changes are made on each request, by whoever owns it. */
+function Person({ p }) {
   const { load } = p;
   return (
     <section className="card person-day" aria-label={p.name}>
@@ -266,36 +266,35 @@ function Person({ p, people, act }) {
                 {s.level && <Level level={s.level} />}
               </span>
               <span className="muted small block">{mins(s.minutes)}. {s.why}</span>
-              <span className="stop-state">
-                {s.took != null && <span className="muted small">took {mins(s.took)} of {mins(s.minutes)}</span>}
-                {s.finishedAt ? <span className="tag good">Done</span> : s.arrivedAt ? <><span className="tag">On site</span><button type="button" className="button small-button" onClick={() => act('POST', `/visits/${s.id}/finished`, undefined, 'Marked done')}>Done</button></>
-                  : <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${s.id}/arrived`, undefined, `${p.name} is on site`)}>On site</button>}
-                {!s.locked && <button type="button" className="button small-button" onClick={() => setMoving(s)}>Change</button>}
-              </span>
+              {(s.finishedAt || s.arrivedAt) && (
+                <span className="stop-state">
+                  {s.finishedAt ? <span className="tag good">Done</span> : <span className="tag">On site</span>}
+                  {s.took != null && <span className="muted small">took {mins(s.took)} of {mins(s.minutes)}</span>}
+                </span>
+              )}
             </li>
           ))}
         </ol>
       ) : <p className="muted small">Nothing planned.</p>}
-      {moving && <ChangePlan visit={moving} people={people} onClose={() => setMoving(null)} act={act} />}
     </section>
   );
 }
 
 /** On a request's page: its field visits, and sending someone. */
-export function RequestVisits({ r, canEdit, lead, act }) {
+export function RequestVisits({ r, canEdit, act }) {
   const [choosing, setChoosing] = useState(null);
   const [changing, setChanging] = useState(null);
   if (!r.fieldTeam && !r.visits.length) return null;
   const open = r.status !== 'closed';
   return (
     <section className="card">
-      <div className="card-title-row"><h2>Field team</h2>{lead && <a className="link" href="#/field">Open the day</a>}</div>
+      <div className="card-title-row"><h2>Field team</h2><a className="link" href="#/field">Open the day</a></div>
       {r.visits.length ? (
         <ul className="visits">
           {r.visits.map((v) => (
             <li key={v.id}>
               <strong>{dayLabel(v.day)}, {mins(v.minutes)}</strong>
-              <span className="block">{v.vendor?.waiting ? `${v.vendor.name}, once the cost is approved` : v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : !open && !v.arrivedAt ? 'Not needed any more: the request is done' : v.assignee ? v.assignee.name : v.back ? `Sent back: ${v.back.reason}` : 'Waiting for someone'}</span>
+              <span className="block">{v.vendor?.waiting ? `${v.vendor.name}, once the cost is approved` : v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : !open && !v.arrivedAt && !v.finishedAt ? 'Not needed any more: the request is done' : v.assignee ? v.assignee.name : v.back ? `Sent back: ${v.back.reason}` : 'Waiting for someone'}</span>
               <span className="muted small block">Due {new Date(v.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{v.dueSet ? ', set by the team lead' : ', when the request must be finished'}</span>
               {v.finishedAt ? <span className="tag good">Done</span> : v.arrivedAt ? <span className="tag">On site</span> : null}
               {v.took != null && <span className="muted small block">Took {mins(v.took)}, estimated {mins(v.minutes)}</span>}
@@ -303,10 +302,10 @@ export function RequestVisits({ r, canEdit, lead, act }) {
               {canEdit && open && v.assignee && !v.locked && (v.changeOpen
                 ? <span className="muted small block">Can change until {changeText(v.changeBy)} <button type="button" className="link" onClick={() => setChanging(v)}>Change the plan</button></span>
                 : <span className="muted small block">Too late to change the plan: {v.fixed ? 'a fixed visit changes until a day before its window' : 'a visit changes until 18:00 the evening before'}.</span>)}
+              {/* On site is the field person's to mark; the owner can still mark the visit done, and their page shows it. */}
               {canEdit && open && v.assignee && !v.finishedAt && (
                 <span className="stop-state">
-                  {!v.arrivedAt && <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${v.id}/arrived`, undefined, `${v.assignee.name} is on site`)}>On site</button>}
-                  <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${v.id}/finished`, undefined, 'Marked done')}>Done</button>
+                  <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${v.id}/finished`, undefined, `Visit marked as done. ${v.assignee.name}'s page shows it`)}>Mark visit as done</button>
                 </span>
               )}
             </li>

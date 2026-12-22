@@ -210,7 +210,7 @@ function Visit({ v, today, onDialog, act }) {
             {!v.arrivedAt ? <button type="button" className="button primary" disabled={!today} title={today ? undefined : 'On the day'} onClick={() => act('POST', `/visits/${v.id}/arrived`, {}, 'On site. The office can see it')}>On site</button>
               : <span className="tag">On site since {clock(v.arrivedAt)}</span>}
             {v.arrivedAt && <button type="button" className="button primary" onClick={() => onDialog({ v, kind: 'done' })}>Done</button>}
-            {!v.arrivedAt && v.requestId && <button type="button" className="button" onClick={() => onDialog({ v, kind: 'cant' })}>Can't make it</button>}
+            {v.requestId && <button type="button" className="button" onClick={() => onDialog({ v, kind: 'cant' })}>Can't make it</button>}
           </div>
         )}
     </li>
