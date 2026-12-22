@@ -100,7 +100,8 @@ const what = (v) => [v.level ? LEVEL[v.level] : null, v.dueAt ? `due ${shownDay(
  * A moved visit goes to a colleague with room that day, else to the first later day with room before its deadline.
  * @param {{day: string, people: object[], visits: object[], visit: object, ahead?: {day: string, visits: object[]}[]}} input
  *   visits: the day's, with assigneeId. ahead: the next days, in order
- * @returns {{to: {id: number, name: string}|null, reason: string, moves: {visitId: number, label: string, toId: number|null, toName: string|null, day: string, reason: string}[], fails: {id: number, name: string, why: string}[]}}
+ * @returns {{to: {id: number, name: string}|null, reason: string, moves: {visitId: number, label: string, toId: number|null, toName: string|null, day: string, reason: string}[], fails: {id: number, name: string, why: string}[],
+ *   options: {to: {id: number, name: string}, moves: object[], drive: number, free: number, reason: string}[]}} options: everyone who could go, best first; to, moves and reason are the first's
  */
 export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(day), visits: [] }] }) {
   const working = people.filter((p) => activeOn(p, day));
@@ -161,16 +162,18 @@ export function propose({ day, people, visits, visit, ahead = [{ day: nextDay(da
   // Fewest moves; then fewest visits pushed to tomorrow, as handing work to a colleague delays nothing;
   // then the least extra driving, so visits in one zone go to one person; then the most room left.
   const late = (o) => o.moves.filter((m) => m.day !== day).length;
-  const best = options.sort((a, b) => a.moves.length - b.moves.length || late(a) - late(b) || a.drive - b.drive
-    || (b.load.capacity - b.load.total) - (a.load.capacity - a.load.total))[0];
-  if (!best) {
-    return { to: null, moves: [], fails,
+  options.sort((a, b) => a.moves.length - b.moves.length || late(a) - late(b) || a.drive - b.drive
+    || (b.load.capacity - b.load.total) - (a.load.capacity - a.load.total));
+  if (!options.length) {
+    return { to: null, moves: [], fails, options: [],
       reason: candidates.length ? `No plan works: everyone who could go is full${clashed ? ' or already busy in that window' : ''}, and nothing in their day can move`
         : `Nobody in the field team who does ${visit.skill} works near there that day` };
   }
-  return { to: { id: best.p.id, name: best.p.name }, moves: best.moves, fails,
-    reason: best.moves.length ? `${best.p.name} has room once ${best.moves.length === 1 ? '1 visit moves' : `${best.moves.length} visits move`}${late(best) ? '' : ', and nothing waits until tomorrow'}. Nobody needs fewer moves`
-      : `${best.p.name} ${of(best.p).some((v) => v.zone === visit.zone) ? `is in ${zoneName(visit)} already and ` : ''}has room: ${minutes(best.load.total)} of ${minutes(best.load.capacity)} planned with it` };
+  const drive = (o) => (o.drive ? `, and it adds ${minutes(o.drive)} of driving` : ', and it adds no driving');
+  const shown = options.map((o, i) => ({ to: { id: o.p.id, name: o.p.name }, moves: o.moves, drive: o.drive, free: o.load.capacity - o.load.total,
+    reason: o.moves.length ? `${o.p.name} has room once ${o.moves.length === 1 ? '1 visit moves' : `${o.moves.length} visits move`}${late(o) ? '' : ', and nothing waits until tomorrow'}${i ? '' : '. Nobody needs fewer moves'}`
+      : `${o.p.name} ${of(o.p).some((v) => v.zone === visit.zone) ? `is in ${zoneName(visit)} already and ` : ''}has room: ${minutes(o.load.total)} of ${minutes(o.load.capacity)} planned with it${drive(o)}` }));
+  return { ...shown[0], fails, options: shown };
 }
 
 /**

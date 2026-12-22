@@ -309,3 +309,4 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; } .samples { display:
 .why-not { margin: 8px 0 0; padding-left: 18px; }
 .draft-actions, .send-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .field.inline { margin: 0; }
+.who-list .choice[aria-pressed=true] { border-color: var(--blue); background: var(--blue-tint); } .who-list .choice .tag { margin-left: 8px; } .who-list .moves { margin: 8px 0 0 12px; }

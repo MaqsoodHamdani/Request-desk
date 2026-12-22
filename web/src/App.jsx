@@ -124,13 +124,13 @@ function Shell({ who, refresh, onOut }) {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  /** Runs a change, reads everything again and reports the result. `done` may build its text from the answer. Returns false when it failed. */
+  /** Runs a change, reads everything again and reports the result. `done` may build its text from the answer. Returns the answer, or false when it failed. */
   const act = useCallback(async (method, path, body, done) => {
     try {
       const answer = await api(method, path, body);
       refresh();
       if (done) setToast({ text: typeof done === 'function' ? done(answer) : done });
-      return true;
+      return answer ?? true;
     } catch (err) {
       refresh();
       setToast({ text: err.message, bad: true });

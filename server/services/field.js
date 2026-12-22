@@ -1,6 +1,6 @@
-// The field team's day: who does which visit, and a draft for each visit waiting for someone.
-// A visit that fits someone's day without moving other work is placed at once. Anything that would move other work
-// waits as a draft: only the team lead's confirm moves anyone, and it is logged with the reasons.
+// The field team's day: who does which visit, and the scheduler's choices for each visit waiting for someone.
+// The scheduler lists everyone who could go, best first, with what would move for each and why. Whoever owns the
+// request confirms one; nothing is placed or moved before that, and the log keeps the scheduler's reasons.
 import { tx } from '../db/connection.js';
 import { activeOn, dayLoad, holdFor, lastHoldDay, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
 import { dangerToLife } from '../domain/queue.js';
@@ -62,21 +62,54 @@ export function makeField({ db, repos, clock, access, decisions }) {
   }
 
   /**
-   * Where a visit waiting for someone should go: a later day when its zone fills, else today, moving others if it must.
-   * `hold` says a small Low job is better left waiting for more work there. The rest is what happens if it is sent anyway.
+   * Everyone who could do a visit waiting for someone, best first: the first is the scheduler's recommendation.
+   * A later day comes first when someone already works in its zone then; otherwise today, moving others if it must.
+   * Each choice says how busy that person is, what it adds and what would move. `hold` says a small Low job is better
+   * left waiting for more work there; the choices are what happens if it is sent anyway.
    */
-  function plan(day, team, visits, visit) {
+  function choose(day, team, visits, visit) {
     const ahead = Array.from({ length: WAIT_DAYS }).reduce((days) => [...days, nextDay(days.at(-1) ?? day)], []).map((d) => ({ day: d, visits: dayVisits(d, team) }));
     const wait = zoneDay({ day, people: team, visits, visit, ahead });
-    if (wait) return { ...wait, moves: [], fails: [], hold: null };
-    const last = lastHoldDay(visit);
-    const hold = last && holdFor({ day, people: team, visits, visit, lastVisits: dayVisits(last, team) });
-    return { ...propose({ day, people: team, visits, visit, ahead }), day, hold };
+    const last = !wait && lastHoldDay(visit);
+    const hold = (last && holdFor({ day, people: team, visits, visit, lastVisits: dayVisits(last, team) })) || null;
+    const now = propose({ day, people: team, visits, visit, ahead });
+    const later = wait && ahead.find((a) => a.day === wait.day).visits;
+    const choices = [
+      ...(wait ? [{ to: wait.to, day: wait.day, moves: [], reason: wait.reason, on: later }] : []),
+      // A later day with nothing to move beats every option today, whatever their reasons say about each other.
+      ...now.options.map((o) => ({ ...o, reason: wait ? o.reason.replace('. Nobody needs fewer moves', '') : o.reason, day, on: visits })),
+    ].map(({ on, free, drive, ...c }) => {
+      const p = team.find((x) => x.id === c.to.id);
+      const theirs = on.filter((v) => v.assigneeId === p.id);
+      const before = dayLoad(p, theirs);
+      const added = drive ?? dayLoad(p, [...theirs, visit]).travel - before.travel;
+      return { ...c, expect: signature(c), visits: theirs.length, free: before.capacity - before.total,
+        freeAfter: free ?? before.capacity - dayLoad(p, [...theirs, visit]).total, drive: added,
+        zones: [...new Set(theirs.map((v) => ZONES[v.zone]?.label).filter(Boolean))], home: ZONES[p.homeZone].label };
+    });
+    const best = choices[0];
+    return { to: best?.to ?? null, day: best?.day ?? day, moves: best?.moves ?? [], reason: best?.reason ?? now.reason,
+      expect: best?.expect ?? null, hold, fails: now.fails, choices };
   }
 
-  function draft(day, team, visits, visit) {
-    const p = plan(day, team, visits, visit);
-    return { ...p, expect: signature(p) };
+  /** Who decides where a visit goes: whoever may change its request, the team lead, or for scheduled work the property's people. */
+  function mustPlan(actor, visit) {
+    if (actor.role === 'lead') return;
+    if (visit.requestId) { access.mustChange(actor, repos.requests.get(visit.requestId)); return; }
+    const p = repos.properties.get(visit.property.id);
+    if (![p.mainStaffId, p.backupStaffId].includes(actor.id)) throw forbidden(`Only ${p.ref}'s main person, its backup or the team lead plans this visit`);
+  }
+
+  /** The scheduler's choices for one visit, for its request page. */
+  function choicesFor(visitId, actor) {
+    const found = mustGet(visitId);
+    mustPlan(actor, found);
+    const day = found.day < today() ? today() : found.day;
+    const team = repos.field.people();
+    const visits = dayVisits(day, team);
+    const visit = visits.find((v) => v.id === visitId);
+    if (!visit || visit.assigneeId) throw conflict(visit?.assignee ? `${visit.assignee.name} already does this visit` : 'This visit is no longer waiting for someone');
+    return { visit: { ...visit, why: visit.why ?? why(visit) }, ...choose(day, team, visits, visit), planDay: day };
   }
 
   function board(day, actor) {
@@ -97,7 +130,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
       }),
       // A past day can't be planned any more: what nobody was given waits on today's page.
       waiting: day < today() ? [] : visits.filter((v) => !v.assigneeId && !v.finishedAt).sort(placingOrder)
-        .map((v) => ({ visit: { ...v, why: v.why ?? why(v) }, proposal: draft(day, team, visits, v) })),
+        .map((v) => ({ visit: { ...v, why: v.why ?? why(v) }, proposal: choose(day, team, visits, v) })),
     };
   }
 
@@ -128,56 +161,38 @@ export function makeField({ db, repos, clock, access, decisions }) {
     repos.activity.insert({ requestId: r.id, actorId: actor.id, type: 'status_changed', fromValue: 'new', toValue: 'in_progress', createdAt: at });
   }
 
-  /** Gives a visit to someone, or to nobody, on a day. Runs inside the caller's transaction. */
-  function place(v, toId, day, reason, actor) {
+  /** Gives a visit to someone, or to nobody, on a day. Runs inside the caller's transaction. `by` is who the log names. */
+  function place(v, toId, day, reason, actor, by = actor) {
     const name = toId && repos.field.people().find((p) => p.id === toId).name;
     repos.visits.update(v.id, { assigneeId: toId, day, ...(toId && { contractorId: null, decisionId: null }), ...(toId !== v.assigneeId && { assignedAt: toId ? clock.now().toISOString() : null }) });
     if (toId) start(v, actor);
-    log(v, actor, { type: 'visit_assigned', fromValue: v.assignee?.name ?? null, toValue: name || null,
+    log(v, by, { type: 'visit_assigned', fromValue: v.assignee?.name ?? null, toValue: name || null,
       reason: `${v.label}${day !== v.day ? `, moved to ${shownDay(`${day}T12:00:00Z`, v.country)}` : ''}. ${reason}` });
   }
 
   /**
-   * Places what needs nobody's judgement: a waiting visit that fits someone's day without moving other work, and isn't
-   * held for more work in its area. One at a time in placing order, since each one placed changes the room left.
-   * A visit whose request has nobody to answer for it is left to the team lead, as is everything else.
+   * Places a visit with the person chosen from the scheduler's list, and makes the moves that choice needs. It still
+   * stands only if nothing changed since the list was shown. The log speaks for the scheduler and names who confirmed.
    */
-  function settle(day, actor) {
-    for (let placed = true; placed;) {
-      placed = false;
-      const team = repos.field.people();
-      const visits = dayVisits(day, team);
-      for (const v of visits.filter((x) => !x.assigneeId && !x.finishedAt).sort(placingOrder)) {
-        const owner = v.requestId ? repos.requests.get(v.requestId).assigneeId : actor.id;
-        if (!owner) continue;
-        const p = plan(day, team, visits, v);
-        if (!p.to || p.moves.length || p.hold) continue;
-        tx(db, () => place(v, p.to.id, p.day, `Planned automatically: nothing else had to move. ${p.reason}`, repos.staff.get(owner)));
-        placed = true;
-        break;
-      }
-    }
-  }
-
-  /** Applies the draft the team lead saw, if it still stands. */
-  function confirm(visitId, expect, actor) {
-    mustLead(actor, 'confirm a plan');
+  function confirm(visitId, { toId, day: onDay, expect }, actor) {
     const found = mustGet(visitId);
+    mustPlan(actor, found);
     const day = found.day < today() ? today() : found.day;
     const team = repos.field.people();
     const visits = dayVisits(day, team);
     const visit = visits.find((v) => v.id === visitId);
     if (!visit) throw conflict(found.vendor ? `${found.vendor.name} does this visit` : 'This visit is no longer needed: its request is done');
     if (visit.assigneeId) throw conflict(`${visit.assignee.name} already does this visit`);
-    const p = plan(day, team, visits, visit);
-    if (!p.to) throw conflict(p.reason);
-    if (signature(p) !== expect) throw conflict('The day changed while you looked. Check the new draft and confirm again');
+    const p = choose(day, team, visits, visit);
+    const c = p.choices.find((x) => x.to.id === toId && (!onDay || x.day === onDay));
+    if (!c) throw conflict(p.fails.find((f) => f.id === toId)?.why ? `${p.fails.find((f) => f.id === toId).name} can't take it now: ${p.fails.find((f) => f.id === toId).why}` : 'That person can no longer take it. Check the new list');
+    if (c.expect !== expect) throw conflict('The day changed while you looked. Check the new list and confirm again');
+    const by = `Confirmed by ${actor.name}`;
     tx(db, () => {
-      place(visit, p.to.id, p.day, `${p.hold ? 'Sent now instead of waiting for more work there. ' : ''}${p.reason}`, actor);
-      for (const m of p.moves) place(visits.find((v) => v.id === m.visitId), m.toId, m.day, m.reason, actor);
+      place(visit, c.to.id, c.day, `Planned by the scheduler${p.hold ? ', sent now instead of waiting for more work there' : ''}: ${c.reason}. ${by}`, actor);
+      for (const m of c.moves) place(visits.find((v) => v.id === m.visitId), m.toId, m.day, `Rescheduled by the scheduler to make room for ${visit.label}: ${m.reason}. ${by}`, actor, null);
     });
-    settle(day, actor); // what waited may fit now
-    return { to: p.to, day: p.day, moves: p.moves };
+    return { to: c.to, day: c.day, moves: c.moves };
   }
 
   /**
@@ -217,7 +232,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
     return toVisit(repos.visits.get(visitId));
   }
 
-  /** Someone from the office sends the field team to a request. It is placed at once if that moves no other work; otherwise it waits for the team lead. */
+  /** Someone from the office sends the field team to a request. It waits until they choose who goes from the scheduler's list. */
   function add(requestId, { day = today(), minutes }, actor) {
     const r = repos.requests.get(requestId);
     if (r.status === 'closed') throw conflict('This request is finished');
@@ -233,8 +248,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
     });
     const v = toVisit(repos.visits.get(id));
     log(v, actor, { type: 'visit_planned', toValue: shownDay(`${day}T12:00:00Z`, v.country), reason: v.label });
-    settle(day, actor);
-    return toVisit(repos.visits.get(id));
+    return v;
   }
 
   /**
@@ -294,5 +308,5 @@ export function makeField({ db, repos, clock, access, decisions }) {
     fieldTeam: Boolean(r.propertyId && repos.properties.get(r.propertyId).zone),
   });
 
-  return { board, confirm, update, add, mark, toVendor, follow, forRequest, today };
+  return { board, choicesFor, confirm, update, add, mark, toVendor, follow, forRequest, today };
 }

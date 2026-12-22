@@ -190,7 +190,11 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
 
   // ---------- The field team ----------
   on('GET', '/api/field', ({ query, staff }) => field.board(query.get('day') ?? field.today(), staff));
-  on('POST', '/api/field/confirm', ({ body, staff }) => field.confirm(id(body.visitId, 'visitId', { nullable: false }), text(body.expect, 'expect', { max: 10_000, label: 'The draft' }), staff));
+  on('POST', '/api/field/confirm', ({ body, staff }) => field.confirm(id(body.visitId, 'visitId', { nullable: false }), {
+    toId: id(body.toId, 'toId', { nullable: false }), day: body.day == null ? null : text(body.day, 'day', { max: 10, label: 'The day' }),
+    expect: text(body.expect, 'expect', { max: 10_000, label: 'The choice' }),
+  }, staff));
+  on('GET', '/api/visits/:id/choices', ({ params, staff }) => field.choicesFor(reqId(params), staff));
   on('POST', '/api/requests/:id/visits', ({ params, body, staff }) => ({ status: 201, body: field.add(reqId(params), {
     day: body.day ?? undefined, minutes: body.minutes ?? undefined,
   }, staff) }), { request: true });

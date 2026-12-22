@@ -83,7 +83,7 @@ function Draft({ visit, proposal, day, people, act }) {
       )}
       {!hold && fails.length > 0 && <ul className="small muted why-not">{fails.map((f) => <li key={f.id}>Not {f.name}: {f.why}</li>)}</ul>}
       <div className="draft-actions">
-        {to && <button type="button" className={`button${hold ? '' : ' primary'}`} onClick={() => act('POST', '/field/confirm', { visitId: visit.id, expect },
+        {to && <button type="button" className={`button${hold ? '' : ' primary'}`} onClick={() => act('POST', '/field/confirm', { visitId: visit.id, toId: to.id, day: proposal.day, expect },
           `Confirmed: ${to.name} goes${proposal.day !== day ? ` on ${dayLabel(proposal.day)}` : ''}${moves.length ? ` and ${plural(moves.length, 'visit')} moved` : ''}`)}>{hold ? `Send ${to.name} now` : <><Icon name="check" size={15} />Confirm</>}</button>}
         {!to && !hold && visit.requestId && <button type="button" className="button primary" onClick={() => setVendor(true)}>Send a vendor</button>}
         <label className="field inline"><span className="field-label">Or give it to</span>
@@ -94,6 +94,68 @@ function Draft({ visit, proposal, day, people, act }) {
       </div>
       {vendor && <SendVendor visit={visit} onClose={() => setVendor(false)} act={act} />}
     </div>
+  );
+}
+
+const keyOf = (c) => `${c.to.id}:${c.day}`;
+
+/**
+ * The scheduler's list for one visit: everyone who could go, how busy they are, what it adds and what would move.
+ * The recommended one comes first and is chosen; the person who owns the request confirms.
+ */
+export function ChooseWho({ visitId, onClose, act }) {
+  const { data, error } = useData(`/visits/${visitId}/choices`);
+  const [picked, setPicked] = useState(null);
+  const [vendor, setVendor] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const c = data && (data.choices.find((x) => keyOf(x) === picked) ?? data.choices[0]);
+  async function confirm() {
+    setBusy(true);
+    const done = await act('POST', '/field/confirm', { visitId, toId: c.to.id, day: c.day, expect: c.expect },
+      `${c.to.name} goes, ${dayLabel(c.day)}${c.moves.length ? `. ${plural(c.moves.length, 'visit')} rescheduled` : ''}`);
+    if (done) onClose(); else setBusy(false);
+  }
+  if (vendor) return <SendVendor visit={data.visit} onClose={onClose} act={act} />;
+  return (
+    <Dialog title="Who goes" subtitle={data ? `${data.visit.label}, ${mins(data.visit.minutes)}. The scheduler recommends the first; choose another if you know better.` : 'Asking the scheduler…'}
+      onClose={onClose} onSubmit={() => c && !busy && confirm()}
+      footer={<>
+        <button type="button" className="button" onClick={onClose}>Not now</button>
+        {c ? <button type="submit" className="button primary" disabled={busy}><Icon name="check" size={15} />Confirm {c.to.name}</button>
+          : data && data.visit.requestId && <button type="button" className="button primary" onClick={() => setVendor(true)}>Send a vendor</button>}
+      </>}>
+      {!data ? (error ? <p role="alert">{error.message}</p> : <p className="muted">Checking everyone's day…</p>) : (
+        <>
+          {data.hold && <p className="draft-note"><strong>The scheduler suggests waiting.</strong> {data.hold.reason}. Or send someone now:</p>}
+          {data.choices.length ? (
+            <ul className="assign-list who-list">{data.choices.map((x, i) => (
+              <li key={keyOf(x)}>
+                <button type="button" className="choice" aria-pressed={keyOf(x) === keyOf(c)} onClick={() => setPicked(keyOf(x))}>
+                  <span>
+                    <span className="strong">{x.to.name}{x.day !== data.planDay ? `, ${dayLabel(x.day)}` : ''}</span>
+                    {i === 0 && <span className="tag good">Recommended</span>}
+                    <span className={`tag${x.moves.length ? '' : ' good'}`}>{x.moves.length ? `Fits if ${plural(x.moves.length, 'visit')} ${x.moves.length === 1 ? 'moves' : 'move'}` : 'Fits'}</span>
+                    <span className="muted small block">
+                      {plural(x.visits, 'visit')} {x.day === data.planDay ? 'that day' : `on ${dayLabel(x.day)}`}, {mins(Math.max(0, x.free))} free{x.zones.length ? `, working in ${x.zones.join(' and ')}` : `, starts from ${x.home}`}. Adds {x.drive ? mins(x.drive) : 'no'} driving.
+                    </span>
+                    <span className="small block">{x.reason}.</span>
+                  </span>
+                </button>
+                {keyOf(x) === keyOf(c) && x.moves.length > 0 && (
+                  <ol className="moves">{x.moves.map((m) => (
+                    <li key={m.visitId}>{m.label} <span aria-hidden="true">→</span><span className="sr">to</span> <strong>{m.toName ?? 'nobody yet'}{m.day !== x.day && `, ${dayLabel(m.day)}`}</strong>
+                      <span className="muted small block">{m.reason}</span></li>
+                  ))}</ol>
+                )}
+              </li>
+            ))}</ul>
+          ) : (
+            <div className="no-plan" role="alert"><strong>{data.reason}.</strong> Send a vendor instead: the cost goes through the spending rules. Fixed visits are never moved.</div>
+          )}
+          {data.fails.length > 0 && <ul className="small muted why-not">{data.fails.map((f) => <li key={f.id}>Not {f.name}: {f.why}</li>)}</ul>}
+        </>
+      )}
+    </Dialog>
   );
 }
 
@@ -188,6 +250,7 @@ function Person({ p, people, act }) {
 /** On a request's page: its field visits, and sending someone. */
 export function RequestVisits({ r, canEdit, lead, act }) {
   const [sending, setSending] = useState(false);
+  const [choosing, setChoosing] = useState(null);
   const [length, setLength] = useState(r.level === 'emergency' ? 90 : 60);
   if (!r.fieldTeam && !r.visits.length) return null;
   const open = r.status !== 'closed';
@@ -199,9 +262,10 @@ export function RequestVisits({ r, canEdit, lead, act }) {
           {r.visits.map((v) => (
             <li key={v.id}>
               <strong>{dayLabel(v.day)}, {mins(v.minutes)}</strong>
-              <span className="block">{v.vendor?.waiting ? `${v.vendor.name}, once the cost is approved` : v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : !open && !v.arrivedAt ? 'Not needed any more: the request is done' : v.assignee ? v.assignee.name : 'Waiting for someone: the team lead places it'}</span>
+              <span className="block">{v.vendor?.waiting ? `${v.vendor.name}, once the cost is approved` : v.vendor ? `Handed to ${v.vendor.name}: the field team had no room` : !open && !v.arrivedAt ? 'Not needed any more: the request is done' : v.assignee ? v.assignee.name : 'Waiting: choose who goes'}</span>
               <span className="muted small block">Due {new Date(v.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{v.dueSet ? ', set by the team lead' : ', when the request must be finished'}</span>
               {v.finishedAt ? <span className="tag good">Done</span> : v.arrivedAt ? <span className="tag">On site</span> : null}
+              {canEdit && open && !v.assignee && !v.vendor && !v.finishedAt && <button type="button" className="button small-button" onClick={() => setChoosing(v.id)}>Choose who goes</button>}
               {canEdit && open && v.assignee && !v.finishedAt && (
                 <span className="stop-state">
                   {!v.arrivedAt && <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${v.id}/arrived`, undefined, `${v.assignee.name} is on site`)}>On site</button>}
@@ -217,10 +281,11 @@ export function RequestVisits({ r, canEdit, lead, act }) {
           <label className="field inline"><span className="field-label">It takes about</span>
             <select value={length} onChange={(e) => setLength(Number(e.target.value))}>{[30, 45, 60, 90, 120, 180, 240].map((m) => <option key={m} value={m}>{mins(m)}</option>)}</select>
           </label>
-          <button type="button" className="button primary" onClick={async () => { if (await act('POST', `/requests/${r.id}/visits`, { minutes: length }, (v) => (v.assignee ? `${v.assignee.name} goes, ${dayLabel(v.day)}` : 'Visit added. Other work would have to move, so the team lead decides'))) setSending(false); }}>Send today</button>
+          <button type="button" className="button primary" onClick={async () => { const v = await act('POST', `/requests/${r.id}/visits`, { minutes: length }); if (v) { setSending(false); setChoosing(v.id); } }}>Find someone</button>
           <button type="button" className="button" onClick={() => setSending(false)}>Cancel</button>
         </div>
       ) : <button type="button" className="button" onClick={() => setSending(true)}>Send someone</button>)}
+      {choosing && <ChooseWho visitId={choosing} onClose={() => setChoosing(null)} act={act} />}
       {r.level === 'emergency' && open && <p className="muted small">{LEVEL_LABEL.emergency}: someone must be on site within {ON_SITE_HOURS} hours of it arriving.</p>}
     </section>
   );
