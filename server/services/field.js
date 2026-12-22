@@ -359,25 +359,21 @@ export function makeField({ db, repos, clock, access, decisions }) {
   }
 
   /**
-   * The field person sends a visit back to the office: they can't make it, so it waits for someone again, or they were
-   * there and it needs another visit. Either way the request's owner gets an alert until someone is sent.
+   * The field person sends a visit back to the office before going: they can't make it, so it waits for someone again,
+   * and the request's owner gets an alert until someone is sent.
+   * ponytail: no "needs another visit" once on site; a return trip needs its own time, day and person, so left out for now.
    */
-  function sendBack(visitId, { reason, again }, actor) {
+  function sendBack(visitId, { reason }, actor) {
     if (actor.role !== 'field') throw forbidden('Only the person doing the visit sends it back');
     const v = mustGet(visitId);
     mustMark(v, actor);
     if (!v.requestId) throw badRequest('This is planned work with no request: call the office');
     if (v.finishedAt) throw conflict('This visit is done already');
-    if (!again && v.arrivedAt) throw conflict('You are on site already: mark it done, or say it needs another visit');
+    if (v.arrivedAt) throw conflict('You are on site already: mark it done');
     const at = clock.now().toISOString();
     tx(db, () => {
-      if (again) {
-        repos.visits.update(v.id, { finishedAt: at, arrivedAt: v.arrivedAt ?? at, backAt: at, backReason: `Needs another visit: ${reason}` });
-        log(v, actor, { type: 'visit_finished', toValue: v.assignee.name, reason: `${v.label}. Needs another visit: ${reason}` });
-      } else {
-        place(v, null, v.day, `Sent back by ${actor.name}: ${reason}`, actor);
-        repos.visits.update(v.id, { backAt: at, backReason: `Can't make it: ${reason}` });
-      }
+      place(v, null, v.day, `Sent back by ${actor.name}: ${reason}`, actor);
+      repos.visits.update(v.id, { backAt: at, backReason: `Can't make it: ${reason}` });
     });
     return toVisit(repos.visits.get(visitId));
   }

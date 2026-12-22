@@ -399,16 +399,13 @@ describe('field: visits through the app', () => {
     const marcos = person(await board(), 'Marco Dias').stops[0];
     assert.equal((await as('POST', `/api/visits/${marcos.id}/arrived`, {})).status, 404); // not his
 
-    // On site, then it needs another visit: the office sees both, and the request's owner is alerted.
+    // On site, the office sees it; from then on it can only be marked done, not sent back.
     assert.equal((await as('POST', `/api/visits/${heating.id}/arrived`, {})).status, 200);
     assert.ok((await app.detail(heating.requestId)).visits.find((v) => v.id === heating.id).arrivedAt);
-    assert.equal((await as('POST', `/api/visits/${heating.id}/back`, { reason: 'The valve has to be ordered', again: true })).status, 200);
+    assert.equal((await as('POST', `/api/visits/${heating.id}/back`, { reason: 'The valve has to be ordered', again: true })).status, 409);
+    assert.equal((await as('POST', `/api/visits/${heating.id}/finished`, { note: 'Bled the radiators' })).status, 200);
     let r = await app.detail(heating.requestId);
-    assert.ok(r.activity.some((a) => a.type === 'visit_finished' && /Needs another visit: The valve has to be ordered/.test(a.reason)));
-    const backAlert = async () => (await app.call('GET', '/api/alerts', { staff: r.assignee?.id ?? CARMEN })).body.open.some((a) => a.type === 'field_back' && a.request.id === heating.requestId);
-    assert.equal(await backAlert(), true);
-    await send(heating.requestId, { minutes: 60 }, r.assignee?.id ?? CARMEN); // the office sends someone again
-    assert.equal(await backAlert(), false);
+    assert.ok(r.activity.some((a) => a.type === 'visit_finished' && /Bled the radiators/.test(a.reason)));
 
     // Can't make it: the visit waits for someone again, and it shows on his page as taken off.
     const id = await requestAt('LIS-007');
@@ -417,10 +414,14 @@ describe('field: visits through the app', () => {
       VALUES (?, ?, 'Kitchen sink', 'maintenance', '2026-12-16', 60, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId('LIS-007'), id, nuno).lastInsertRowid);
     assert.equal((await as('POST', `/api/visits/${later}/back`, { reason: 'Van is at the garage' })).status, 200);
     r = await app.detail(id);
+    const backAlert = async () => (await app.call('GET', '/api/alerts', { staff: r.assignee?.id ?? CARMEN })).body.open.some((a) => a.type === 'field_back' && a.request.id === id);
+    assert.equal(await backAlert(), true); // the request's owner is alerted
     assert.equal(r.visits.find((v) => v.id === later).assignee, null);
     assert.match(r.visits.find((v) => v.id === later).back.reason, /Can't make it: Van is at the garage/);
     const changes = (await as('GET', '/api/my-visits')).body.changes;
     assert.ok(changes.some((c) => c.what === 'Taken off your day' && /Sent back by Nuno Pires: Van is at the garage/.test(c.reason)));
+    await send(id, { minutes: 60 }, r.assignee?.id ?? CARMEN); // the office sends someone again
+    assert.equal(await backAlert(), false);
   });
 
   test('a property with no field team can\'t have a visit', async () => {

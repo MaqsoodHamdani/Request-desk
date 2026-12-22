@@ -12,7 +12,7 @@ const pct = (n, of) => `${Math.min(100, Math.round((n / Math.max(1, of)) * 100))
 
 /**
  * A field person's own page. Dashboard: today at a glance, what is next, today's route and the week ahead.
- * My week: each day's visits in driving order, what they need at the door, and On site, Done, Needs another visit
+ * My week: each day's visits in driving order, what they need at the door, and On site, Done
  * and Can't make it. It reads the same data as the office, so each side sees the other's changes within a second.
  */
 export function FieldPortal({ who, onOut }) {
@@ -210,7 +210,6 @@ function Visit({ v, today, onDialog, act }) {
             {!v.arrivedAt ? <button type="button" className="button primary" disabled={!today} title={today ? undefined : 'On the day'} onClick={() => act('POST', `/visits/${v.id}/arrived`, {}, 'On site. The office can see it')}>On site</button>
               : <span className="tag">On site since {clock(v.arrivedAt)}</span>}
             {v.arrivedAt && <button type="button" className="button primary" onClick={() => onDialog({ v, kind: 'done' })}>Done</button>}
-            {v.arrivedAt && v.requestId && <button type="button" className="button" onClick={() => onDialog({ v, kind: 'again' })}>Needs another visit</button>}
             {!v.arrivedAt && v.requestId && <button type="button" className="button" onClick={() => onDialog({ v, kind: 'cant' })}>Can't make it</button>}
           </div>
         )}
@@ -220,7 +219,6 @@ function Visit({ v, today, onDialog, act }) {
 
 const REPORTS = {
   done: { title: 'Done', label: 'What did you do? (optional)', button: 'Mark as done', toast: 'Done. The office can see it' },
-  again: { title: 'Needs another visit', label: 'Why? What is needed?', button: 'Send it back', toast: 'Sent back. The office will send someone again' },
   cant: { title: "Can't make it", label: 'Why?', button: 'Send it back', toast: "Sent back. It's off your day, and the office has an alert" },
 };
 
@@ -232,7 +230,7 @@ function Report({ v, kind, onClose, act }) {
   async function send() {
     setBusy(true);
     const ok = kind === 'done' ? await act('POST', `/visits/${v.id}/finished`, { note: text.trim() || null }, r.toast)
-      : await act('POST', `/visits/${v.id}/back`, { reason: text, again: kind === 'again' }, r.toast);
+      : await act('POST', `/visits/${v.id}/back`, { reason: text }, r.toast);
     if (ok) onClose(); else setBusy(false);
   }
   return (

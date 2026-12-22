@@ -219,7 +219,7 @@ export function createApp({ db, llm, messaging, mail, config, now = () => new Da
   // The field team's own page, and sending a visit back to the office.
   on('GET', '/api/my-visits', ({ staff }) => field.mine(staff), { field: true });
   on('POST', '/api/visits/:id/back', ({ params, body, staff }) => field.sendBack(reqId(params), {
-    reason: text(body.reason, 'reason', { min: 5, max: 300, label: 'A reason' }), again: body.again === true,
+    reason: text(body.reason, 'reason', { min: 5, max: 300, label: 'A reason' }),
   }, staff), { field: true });
 
   // Not people whose last day has passed: nothing can be given to them.
