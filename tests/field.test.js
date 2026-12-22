@@ -205,7 +205,8 @@ describe('field: visits through the app', () => {
     assert.equal(status, 201);
     assert.equal(added.assignee, null);
     const nuno = person(await board(), 'Nuno Pires');
-    assert.equal((await app.call('PATCH', `/api/visits/${added.id}`, { body: { assigneeId: nuno.id }, staff: CARMEN })).status, 200);
+    assert.equal((await app.call('PATCH', `/api/visits/${added.id}`, { body: { assigneeId: nuno.id }, staff: CARMEN })).status, 400); // his day is full
+    assert.equal((await app.call('PATCH', `/api/visits/${added.id}`, { body: { assigneeId: nuno.id, day: '2026-12-16' }, staff: CARMEN })).status, 200);
     assert.deepEqual((await app.detail(id)).visits.map((v) => v.assignee?.name), ['Marco Dias', 'Nuno Pires']);
   });
 
@@ -268,6 +269,20 @@ describe('field: visits through the app', () => {
     assert.match(moved.reason, /room.*Confirmed by Ana Costa/);
     assert.equal(moved.actor ?? moved.actorName ?? null, null); // the scheduler's doing, not a colleague's
     assert.ok((await app.detail(id)).activity.some((a) => a.type === 'visit_assigned' && /^.*Planned by the scheduler: Marco Dias has room once 1 visit moves/.test(a.reason)));
+  });
+
+  test('a flexible visit can change until 18:00 the evening before, and never once someone is on site', async () => {
+    const id = await requestAt('LIS-007');
+    const [v] = (await app.detail(id)).visits; // Marco's, today
+    assert.match((await app.call('PATCH', `/api/visits/${v.id}`, { body: { day: '2026-12-16', reason: 'Tenant is out today' }, staff: ANA })).body.error.message, /until 18:00 the evening before/);
+    const v2 = (await send(id, { minutes: 30, day: '2026-12-16' }, ANA)).body;
+    const nuno = person(await board(), 'Nuno Pires').id, marco = person(await board(), 'Marco Dias').id;
+    assert.equal((await app.call('PATCH', `/api/visits/${v2.id}`, { body: { assigneeId: nuno }, staff: ANA })).status, 200); // placing: no reason needed
+    assert.ok((await app.detail(id)).visits.find((x) => x.id === v2.id).changeBy.startsWith('2026-12-15T18:00'));
+    assert.equal((await app.call('PATCH', `/api/visits/${v2.id}`, { body: { assigneeId: marco }, staff: ANA })).status, 400); // changing: say why
+    assert.equal((await app.call('PATCH', `/api/visits/${v2.id}`, { body: { assigneeId: marco, reason: 'Marco knows this boiler' }, staff: ANA })).status, 200);
+    await app.call('POST', `/api/visits/${v2.id}/arrived`, { staff: ANA });
+    assert.equal((await app.call('PATCH', `/api/visits/${v2.id}`, { body: { assigneeId: nuno, reason: 'Swap after all' }, staff: CARMEN })).status, 409);
   });
 
   test('the scheduler lists everyone who could go, recommended first, with what each would change', async () => {
@@ -461,19 +476,30 @@ describe('field: out of capacity', () => {
     assert.equal((await toVendor(stop.id, { vendorId: vendor('Fixa Lda'), costCents: 12000 })).status, 400);
   });
 
-  test('moving a fixed visit is the team lead\'s decision, with a reason in the log', async () => {
-    const fixed = (await board()).people.find((p) => p.name === 'Nuno Pires').stops.find((s) => s.fixed);
-    const move = (body, staff = CARMEN) => app.call('PATCH', `/api/visits/${fixed.id}`, { body, staff });
-    assert.equal((await move({ day: '2026-12-16' })).status, 400);
-    assert.equal((await move({ day: '2026-12-16', reason: 'Tenant asked to move the boiler service' }, ANA)).status, 403);
-    assert.equal((await move({ day: '2026-12-16', reason: 'Tenant asked to move the boiler service' })).status, 200);
-    const tomorrow = (await board('2026-12-16')).people.find((p) => p.name === 'Nuno Pires').stops.find((s) => s.id === fixed.id);
-    assert.equal(tomorrow.windowFrom, fixed.windowFrom);
-    const log = (await app.call('GET', `/api/properties/${fixed.property.id}`)).body.log;
-    assert.ok(log.some((a) => a.type === 'visit_assigned' && /Tenant asked to move/.test(a.reason)));
+  test('a fixed visit changes only with a reason, a day before its window at the latest, by whoever plans it', async () => {
+    const today = (await board()).people.find((p) => p.name === 'Nuno Pires').stops.find((s) => s.fixed);
+    const move = (v, body, staff = CARMEN) => app.call('PATCH', `/api/visits/${v}`, { body, staff });
+    const late = await move(today.id, { day: '2026-12-17', reason: 'Tenant asked to move the boiler service' });
+    assert.equal(late.status, 409);
+    assert.match(late.body.error.message, /Too late to change: a fixed visit can change until 24 hours before its window opens/);
+
+    const ref = 'LIS-022';
+    const { main, backup } = app.db.prepare('SELECT main_staff_id AS main, backup_staff_id AS backup FROM properties WHERE ref = ?').get(ref);
+    const stranger = [ANA, JAVIER].find((x) => x !== main && x !== backup);
+    const nuno = app.db.prepare("SELECT id FROM staff WHERE name = 'Nuno Pires'").get().id;
+    const ahead = Number(app.db.prepare(`INSERT INTO visits (property_id, title, skill, fixed, day, window_from, window_to, minutes, assignee_id, created_at)
+      VALUES (?, 'Boiler service', 'maintenance', 1, '2026-12-17', '10:00', '11:00', 60, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId(ref), nuno).lastInsertRowid);
+    if (stranger) assert.equal((await move(ahead, { day: '2026-12-18', reason: 'Tenant asked to move the boiler service' }, stranger)).status, 403);
+    assert.equal((await move(ahead, { day: '2026-12-18' }, main ?? CARMEN)).status, 400); // no reason
+    assert.equal((await move(ahead, { day: '2026-12-18', reason: 'Tenant asked to move the boiler service' }, main ?? CARMEN)).status, 200);
+    const moved = (await board('2026-12-18')).people.find((p) => p.name === 'Nuno Pires').stops.find((s) => s.id === ahead);
+    assert.equal(moved.windowFrom, '10:00');
+    const log = (await app.call('GET', `/api/properties/${app.propertyId(ref)}`)).body.log;
+    assert.ok(log.some((a) => a.type === 'visit_assigned' && /Plan changed by .*: Tenant asked to move/.test(a.reason)));
   });
 
   const confirm = (visitId, c) => app.call('POST', '/api/field/confirm', { body: { visitId, toId: c.to.id, day: c.day, expect: c.expect }, staff: CARMEN });
+
   test('a Normal visit in a zone nobody works in today is recommended for the day someone is there', async () => {
     const id = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-044') }, staff: CARMEN })).body.id;
     const { body: v } = await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: CARMEN });

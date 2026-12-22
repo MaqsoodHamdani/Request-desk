@@ -57,6 +57,11 @@ export const TRAVEL_MINUTES = { sameZone: 15, otherZone: 45 };
 
 // A small Low job waiting for more work in its area goes at least this many days before it is due.
 export const HOLD_SPARE_DAYS = 2;
+// Changing the plan by hand: people were told when someone comes. A fixed visit's window was agreed with the tenant
+// or guest, so it can change until a day before it opens; flexible work until the evening before its day.
+// Never once someone is on site. Placeholders to tune with the firm.
+export const CHANGE_FIXED_HOURS = 24;
+export const CHANGE_FLEXIBLE_BY = '18:00';
 
 // An Emergency someone is sent to: they must be there within this many hours of it arriving.
 export const ON_SITE_HOURS = 2;

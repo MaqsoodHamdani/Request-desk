@@ -2,10 +2,10 @@
 // The scheduler lists everyone who could go, best first, with what would move for each and why. Whoever owns the
 // request confirms one; nothing is placed or moved before that, and the log keeps the scheduler's reasons.
 import { tx } from '../db/connection.js';
-import { activeOn, dayLoad, holdFor, lastHoldDay, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
+import { activeOn, dayLoad, holdFor, lastHoldDay, minutes, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
 import { dangerToLife } from '../domain/queue.js';
-import { dueAt as startDueAt, finishDueAt, localDate } from '../domain/targets.js';
-import { ZONES } from '../domain/weights.js';
+import { dueAt as startDueAt, finishDueAt, localDate, wallTime } from '../domain/targets.js';
+import { CHANGE_FIXED_HOURS, CHANGE_FLEXIBLE_BY, ZONES } from '../domain/weights.js';
 import { shortSummary } from '../domain/text.js';
 import { badRequest, conflict, forbidden, notFound } from './errors.js';
 import { isDay } from './modes.js';
@@ -21,7 +21,16 @@ function why(v) {
   return `Flexible${key ? `, ${key}` : ''}: can move to another day`;
 }
 
+/** Until when someone may change who does a visit, or its day: null once someone is on site, or before anyone has it. */
+function changeBy(v) {
+  if (!v.assigneeId || v.arrivedAt || v.finishedAt) return null;
+  if (v.fixed) return new Date(Date.parse(wallTime(v.day, v.windowFrom, v.country)) - CHANGE_FIXED_HOURS * 3600_000).toISOString();
+  const eve = new Date(Date.parse(`${v.day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  return wallTime(eve, CHANGE_FLEXIBLE_BY, v.country);
+}
+
 /** What the planner compares: a draft still stands if the same visits go to the same people on the same days. */
+const when = (iso, country) => `${shownDay(iso, country)}, ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: country === 'ES' ? 'Europe/Madrid' : 'Europe/Lisbon' })}`;
 const signature = (p) => JSON.stringify([p.to?.id ?? null, p.day, p.moves.map((m) => [m.visitId, m.toId, m.day])]);
 // How far ahead a visit may wait: for its zone to fill, or for a day with room. Its deadline usually comes first.
 const WAIT_DAYS = 7;
@@ -43,6 +52,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
       dueAt: v.dueAt ?? (v.requestId ? finishDueAt(v.level, v.receivedAt, v.mode) : null), dueSet: Boolean(v.dueAt),
       startDueAt: v.requestStatus === 'new' ? startDueAt(v.level, v.receivedAt, v.country, v.mode) : null,
       assignedAt: v.assignedAt, arrivedAt: v.arrivedAt, finishedAt: v.finishedAt, locked: Boolean(v.arrivedAt || v.finishedAt),
+      changeBy: changeBy(v), changeOpen: Boolean(changeBy(v) && Date.parse(changeBy(v)) > clock.now().getTime()),
       // The vendor goes only if the cost isn't turned down. Until it is approved, they are still waiting.
       vendor: v.contractorId && !['declined', 'withdrawn'].includes(v.costStatus) ? { id: v.contractorId, name: v.vendorName, waiting: v.costStatus === 'waiting' } : null,
     };
@@ -196,30 +206,40 @@ export function makeField({ db, repos, clock, access, decisions }) {
   }
 
   /**
-   * The team lead changes a draft by hand, moves a visit, or sets its deadline. A fixed visit never moves by itself:
-   * giving it to someone else or another day is the team lead's decision, and the reason goes in the log.
+   * Changing the plan by hand: who does a visit, or its day. Whoever plans the visit may, with a reason, until its
+   * cut-off: people were told when someone comes. The new person must do that work, be working that day, have room
+   * and fit any window, which stays as agreed. Placing a visit nobody has yet needs no reason and has no cut-off.
+   * Setting a visit's own deadline stays with the team lead.
    */
   function update(visitId, patch, actor) {
-    mustLead(actor, 'change who does a visit or when it is due');
     const v = mustGet(visitId);
+    if ('dueAt' in patch) mustLead(actor, 'set when a visit is due');
+    if ('assigneeId' in patch || 'day' in patch) mustPlan(actor, v);
     if (v.vendor) throw conflict(`${v.vendor.name} does this visit`);
     tx(db, () => {
       const toId = 'assigneeId' in patch ? patch.assigneeId : v.assigneeId;
       // Given to someone by hand after its day has passed: they go today.
       const day = patch.day ?? (patch.assigneeId && v.day < today() ? today() : v.day);
       if (toId !== v.assigneeId || day !== v.day) {
+        if (v.locked) throw conflict(`${v.assignee?.name ?? 'Someone'} is on site already: the plan for this visit can't change`);
         if (day !== v.day && (!isDay(day) || day < today())) throw badRequest('Choose today or a day ahead', 'day');
         const f = toId && repos.field.people().find((p) => p.id === toId);
         if (toId && !f) throw badRequest('That person is not in the field team', 'assigneeId');
         if (f && f.skill !== v.skill) throw badRequest(`${f.name} doesn't do ${SKILL[v.skill]}`, 'assigneeId');
         if (f && !activeOn(f, day)) throw badRequest(`${f.name} isn't working that day`, 'assigneeId');
         if (f && travel(f.homeZone, v.zone) === null) throw badRequest(`${f.name} doesn't work in that city`, 'assigneeId');
-        const problem = f && windowProblem(f, dayVisits(day, repos.field.people()).filter((x) => x.assigneeId === toId && x.id !== v.id), v);
+        const theirs = f ? dayVisits(day, repos.field.people()).filter((x) => x.assigneeId === toId && x.id !== v.id) : [];
+        const problem = f && windowProblem(f, theirs, v);
         if (problem) throw badRequest(`${f.name} ${problem}`, 'assigneeId');
-        // Placing a fixed visit nobody has yet is not moving it.
-        const moving = v.fixed && (v.assigneeId || (patch.day && patch.day !== v.day));
-        if (moving && !patch.reason) throw badRequest('A fixed visit moves only for a reason. Say why', 'reason');
-        place(v, toId, day, moving ? `Fixed visit moved by the team lead: ${patch.reason}` : 'Chosen by the team lead', actor);
+        const load = f && dayLoad(f, [...theirs, v]);
+        if (load?.over) throw badRequest(`${f.name} has no room that day: ${minutes(load.total - v.minutes)} of ${minutes(load.capacity)} already planned, and this takes ${minutes(v.minutes)} more`, 'assigneeId');
+        const changing = Boolean(v.assigneeId);
+        if (changing && Date.parse(v.changeBy) <= clock.now().getTime()) {
+          throw conflict(`Too late to change: ${v.fixed ? `a fixed visit can change until ${CHANGE_FIXED_HOURS} hours before its window opens` : `a visit can change until ${CHANGE_FLEXIBLE_BY} the evening before its day`}, and that was ${when(v.changeBy, v.country)}`);
+        }
+        // Placing a fixed visit nobody has yet is not changing it.
+        if ((changing || (v.fixed && patch.day && patch.day !== v.day)) && !patch.reason) throw badRequest('Say why the plan changes', 'reason');
+        place(v, toId, day, changing || v.fixed ? `Plan changed by ${actor.name}: ${patch.reason}` : `Chosen by ${actor.name}`, actor);
       }
       if ('dueAt' in patch) {
         if (patch.dueAt !== null && (typeof patch.dueAt !== 'string' || Number.isNaN(Date.parse(patch.dueAt)))) throw badRequest('Give the deadline as a date and time', 'dueAt');
@@ -306,6 +326,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
   const forRequest = (r) => ({
     visits: repos.visits.ofRequest(r.id).map(toVisit),
     fieldTeam: Boolean(r.propertyId && repos.properties.get(r.propertyId).zone),
+    fieldPeople: repos.field.people().map((p) => ({ id: p.id, name: p.name, skill: p.skill })),
   });
 
   return { board, choicesFor, confirm, update, add, mark, toVendor, follow, forRequest, today };

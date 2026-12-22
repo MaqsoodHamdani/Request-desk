@@ -23,7 +23,7 @@ export function FieldTeam({ act }) {
       <div className="page-head">
         <div>
           <h1>Field team</h1>
-          <p className="lead">One day at a time. A day counts the work and the drive: from home to the first visit, between visits and back home. Fixed visits never move. A draft changes nothing until you confirm it.</p>
+          <p className="lead">One day at a time. A day counts the work and the drive: from home to the first visit, between visits and back home. Coordinators choose who goes from the scheduler's list on each request; fixed visits never move by themselves.</p>
         </div>
         <div className="filters" role="group" aria-label="Day">
           <button type="button" className="button" onClick={() => go(shift(day, -1))} aria-label="Day before">‹</button>
@@ -184,25 +184,28 @@ function SendVendor({ visit, onClose, act }) {
 }
 
 /** Fixed visits never move by themselves: the team lead moves one, and says why. */
-function MoveFixed({ visit, people, onClose, act }) {
+const changeText = (iso) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** Changing the plan by hand: another person or day, with a reason, until the visit's cut-off. A fixed visit keeps its window. */
+function ChangePlan({ visit, people, onClose, act }) {
   const [form, setForm] = useState({ assigneeId: String(visit.assigneeId ?? ''), day: visit.day, reason: '' });
   const [busy, setBusy] = useState(false);
   async function save() {
     setBusy(true);
-    const moved = await act('PATCH', `/visits/${visit.id}`, { assigneeId: Number(form.assigneeId) || null, day: form.day, reason: form.reason }, 'Fixed visit moved. The reason is in the log');
+    const moved = await act('PATCH', `/visits/${visit.id}`, { assigneeId: Number(form.assigneeId) || null, day: form.day, reason: form.reason }, 'Plan changed. The reason is in the log');
     if (moved) onClose(); else setBusy(false);
   }
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   return (
-    <Dialog title={`Move ${visit.label}`} subtitle={`Fixed, ${visit.windowFrom}–${visit.windowTo}. The window stays; the person or the day changes.`} onClose={onClose} onSubmit={save}
-      footer={<><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy}>Move it</button></>}>
+    <Dialog title="Change the plan" subtitle={`${visit.label}. ${visit.fixed ? `Fixed, ${visit.windowFrom}–${visit.windowTo}: the window stays; the person or the day changes. ` : ''}${visit.changeBy ? `Can change until ${changeText(visit.changeBy)}. ` : ''}The new person must have room that day.`} onClose={onClose} onSubmit={save}
+      footer={<><button type="button" className="button" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={busy}>Change it</button></>}>
       <div className="two">
         <Field label="Who">
           <select value={form.assigneeId} onChange={set('assigneeId')}><option value="">Nobody yet</option>{people.filter((p) => p.skill === visit.skill).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
         </Field>
         <Field label="Day"><input type="date" required value={form.day} onChange={set('day')} /></Field>
       </div>
-      <Field label="Why" hint="Goes in the property's log."><textarea required minLength={5} rows={2} value={form.reason} onChange={set('reason')} autoFocus /></Field>
+      <Field label="Why" hint="Goes in the log."><textarea required minLength={5} rows={2} value={form.reason} onChange={set('reason')} autoFocus /></Field>
     </Dialog>
   );
 }
@@ -236,13 +239,13 @@ function Person({ p, people, act }) {
               <span className="stop-state">
                 {s.finishedAt ? <span className="tag good">Done</span> : s.arrivedAt ? <><span className="tag">On site</span><button type="button" className="button small-button" onClick={() => act('POST', `/visits/${s.id}/finished`, undefined, 'Marked done')}>Done</button></>
                   : <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${s.id}/arrived`, undefined, `${p.name} is on site`)}>On site</button>}
-                {s.fixed && !s.locked && <button type="button" className="button small-button" onClick={() => setMoving(s)}>Move</button>}
+                {!s.locked && <button type="button" className="button small-button" onClick={() => setMoving(s)}>Change</button>}
               </span>
             </li>
           ))}
         </ol>
       ) : <p className="muted small">Nothing planned.</p>}
-      {moving && <MoveFixed visit={moving} people={people} onClose={() => setMoving(null)} act={act} />}
+      {moving && <ChangePlan visit={moving} people={people} onClose={() => setMoving(null)} act={act} />}
     </section>
   );
 }
@@ -251,6 +254,7 @@ function Person({ p, people, act }) {
 export function RequestVisits({ r, canEdit, lead, act }) {
   const [sending, setSending] = useState(false);
   const [choosing, setChoosing] = useState(null);
+  const [changing, setChanging] = useState(null);
   const [length, setLength] = useState(r.level === 'emergency' ? 90 : 60);
   if (!r.fieldTeam && !r.visits.length) return null;
   const open = r.status !== 'closed';
@@ -266,6 +270,9 @@ export function RequestVisits({ r, canEdit, lead, act }) {
               <span className="muted small block">Due {new Date(v.dueAt).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{v.dueSet ? ', set by the team lead' : ', when the request must be finished'}</span>
               {v.finishedAt ? <span className="tag good">Done</span> : v.arrivedAt ? <span className="tag">On site</span> : null}
               {canEdit && open && !v.assignee && !v.vendor && !v.finishedAt && <button type="button" className="button small-button" onClick={() => setChoosing(v.id)}>Choose who goes</button>}
+              {canEdit && open && v.assignee && !v.locked && (v.changeOpen
+                ? <span className="muted small block">Can change until {changeText(v.changeBy)} <button type="button" className="link" onClick={() => setChanging(v)}>Change the plan</button></span>
+                : <span className="muted small block">Too late to change the plan: {v.fixed ? 'a fixed visit changes until a day before its window' : 'a visit changes until 18:00 the evening before'}.</span>)}
               {canEdit && open && v.assignee && !v.finishedAt && (
                 <span className="stop-state">
                   {!v.arrivedAt && <button type="button" className="button small-button" onClick={() => act('POST', `/visits/${v.id}/arrived`, undefined, `${v.assignee.name} is on site`)}>On site</button>}
@@ -286,6 +293,7 @@ export function RequestVisits({ r, canEdit, lead, act }) {
         </div>
       ) : <button type="button" className="button" onClick={() => setSending(true)}>Send someone</button>)}
       {choosing && <ChooseWho visitId={choosing} onClose={() => setChoosing(null)} act={act} />}
+      {changing && <ChangePlan visit={changing} people={r.fieldPeople ?? []} onClose={() => setChanging(null)} act={act} />}
       {r.level === 'emergency' && open && <p className="muted small">{LEVEL_LABEL.emergency}: someone must be on site within {ON_SITE_HOURS} hours of it arriving.</p>}
     </section>
   );
