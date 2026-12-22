@@ -150,23 +150,18 @@ The test messages were written for testing, not taken from real tenants, so accu
 
 ### What we cut
 
-- **Merging duplicates automatically.** The app flags a likely duplicate, and a person merges it. A wrong merge would hide a tenant's second problem, which costs more than a minute of a person's time.
-- **Tenant and vendor portals.** Tenants already message the firm by WhatsApp and email, and each portal is a product of its own.
-- **Invoices and payments.** That is the accounting system's job. Only invoicing exceptions are kept, as knowledge.
-- **AI in knowledge**, such as generated notes or a chat assistant. Knowledge is only useful if it is right. Notes come from the person who did the work; a generated note can sound right and be wrong.
-- **Word matching as a fallback for plain-word rules.** In our test it approved "paint the walls black instead of white" under a white-paint rule. Sending the question to the team lead is slower, but safe.
-- **Learning from past decisions.** Each decision already keeps its facts, answer and reason, so the data is building up. Suggesting answers from it is worth doing once there is enough history to trust.
-- **A timeline for flexible work.** Fixed visits are checked against each other's windows, with the drive between them. Flexible work is only checked to fit in the day, not around those windows by the clock. That is the next step once the firm's days are that tight.
-- **A field app.** The field page works on a phone, but there is no offline mode, no notifications and no location tracking. A visit that is never marked done stays on its own day. Lengths are learned from what people tap, so a late tap makes a job look longer.
-- **The sample field team works in Lisbon only.** Elsewhere the request page says to send a vendor.
-- **Return trips.** Once someone is on site, a visit can only be marked done. A second visit would need its own time, a day the parts arrive, and the same person preferred, so it is left out.
-- **Planning beyond one person, one skill and one day.** Real routing and live traffic. Several people on one visit, which needs an assignment table. Matching on more than one skill. Vendors' own calendars. Planning a whole week at once: today each day is planned on its own, and later days are only checked for room.
-- **Importance by client.** Today each property is marked key on its own. Marking an owner key would mark all their homes at once, with the same tie-break rule.
-- **Pricing and inventory positioning** stay in the firm's booking and revenue tools: this app handles requests and the people who do the work. What it needs from them is the mode and each property's use, so a pricing change that turns homes into monthly lets shows here as a change of use.
-- **Booking channels by mode** (Airbnb, Booking.com, direct). Each active channel is also a source of requests: a new mock behind the existing channel interface.
-- **Whether a change of use paid off.** Occupancy, revenue and operating costs before and after, which needs the firm's booking and accounting data.
-- **Deadlines by property use.** A holiday let with guests in it needs a tighter deadline at peak, not a looser one: a guest staying three days can't wait three working days.
-- **Use-aware notes and targets.** Notes tagged with the use they were written under, and targets that depend on use, such as a faster turnaround between holiday guests.
+Only the cuts a reader would reasonably expect us to make or question. Each was a decision, not an oversight.
+
+- **Automatic duplicate merging.** The app flags a likely duplicate and a person merges it. A wrong merge hides a tenant's second problem, which costs far more than a minute of someone's time.
+- **Tenant and vendor portals.** Tenants already reach the firm on WhatsApp and email. A portal is a product of its own, and another channel to watch.
+- **Invoices and payments.** That is the accounting system's job. We keep only invoicing exceptions, as knowledge.
+- **AI-written knowledge.** Notes come from the person who did the work. A generated note can sound right and be wrong, and wrong knowledge is worse than none.
+- **A word-matching fallback for plain-word rules.** In testing it approved "paint the walls black instead of white" under a white-paint rule. When AI is unavailable the question goes to the team lead: slower, but safe.
+- **Suggesting answers from past decisions.** Every decision already stores its facts, answer and reason. Suggestions are worth building once there is enough history to trust.
+- **Full route optimisation.** The scheduler plans one person, one skill and one day at a time, with zone-to-zone travel, and checks that flexible work fits the day rather than timing it around fixed windows. Live traffic, visits that need two people, return trips and planning a whole week at once are the next layer, when the firm's days are tight enough to need them.
+- **A native field app.** The field page works on a phone, without offline mode, notifications or location. Lengths are learned from taps, so a late tap makes a job look longer; acceptable at this scale.
+- **Pricing, inventory and channels by season.** These belong to the firm's booking and revenue tools. This app takes only what it needs from them, the mode and each property's use, so a pricing decision that turns homes into monthly lets shows up here as a change of use.
+- **Deadlines by property use.** A holiday let with guests in it may need a tighter deadline at Peak, not a looser one: a guest staying three days can't wait three working days. The targets need the firm's input before we encode them.
 
 ### What we would change next
 
