@@ -217,7 +217,7 @@ export function RequestVisits({ r, canEdit, lead, act }) {
           <label className="field inline"><span className="field-label">It takes about</span>
             <select value={length} onChange={(e) => setLength(Number(e.target.value))}>{[30, 45, 60, 90, 120, 180, 240].map((m) => <option key={m} value={m}>{mins(m)}</option>)}</select>
           </label>
-          <button type="button" className="button primary" onClick={async () => { if (await act('POST', `/requests/${r.id}/visits`, { minutes: length }, 'Visit added for today. The team lead places it')) setSending(false); }}>Send today</button>
+          <button type="button" className="button primary" onClick={async () => { if (await act('POST', `/requests/${r.id}/visits`, { minutes: length }, (v) => (v.assignee ? `${v.assignee.name} goes, ${dayLabel(v.day)}` : 'Visit added. Other work would have to move, so the team lead decides'))) setSending(false); }}>Send today</button>
           <button type="button" className="button" onClick={() => setSending(false)}>Cancel</button>
         </div>
       ) : <button type="button" className="button" onClick={() => setSending(true)}>Send someone</button>)}

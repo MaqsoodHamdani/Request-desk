@@ -453,13 +453,12 @@ describe('field: out of capacity', () => {
     assert.ok(log.some((a) => a.type === 'visit_assigned' && /Tenant asked to move/.test(a.reason)));
   });
 
-  test('a Normal visit in a zone nobody works in today is drafted for the day someone is there', async () => {
+  test('a Normal visit in a zone nobody works in today is placed at once on the day someone is there', async () => {
     const id = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-044') }, staff: CARMEN })).body.id;
     const { body: v } = await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: CARMEN });
-    const { proposal } = (await board()).waiting.find((w) => w.visit.id === v.id);
-    assert.deepEqual([proposal.to.name, proposal.day], ['Marco Dias', '2026-12-16']);
-    assert.equal((await app.call('POST', '/api/field/confirm', { body: { visitId: v.id, expect: proposal.expect }, staff: CARMEN })).status, 200);
-    assert.deepEqual([(await app.detail(id)).visits[0].day, (await app.detail(id)).visits[0].assignee.name], ['2026-12-16', 'Marco Dias']);
+    assert.deepEqual([v.day, v.assignee.name], ['2026-12-16', 'Marco Dias']); // nothing else had to move, so nobody had to confirm
+    assert.equal((await board()).waiting.length, 0);
+    assert.ok((await app.detail(id)).activity.some((a) => a.type === 'visit_assigned' && /Planned automatically: nothing else had to move/.test(a.reason)));
   });
 });
 
@@ -476,18 +475,16 @@ describe('field: a visit stays in step with its request', () => {
   const planned = (ref, name, day, minutes, fixed = 1) => app.db.prepare(`INSERT INTO visits (property_id, title, skill, fixed, day, window_from, window_to, minutes, assignee_id, created_at)
     VALUES (?, 'Work', 'maintenance', ?, ?, '09:00', '18:00', ?, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId(ref), fixed, day, minutes, personId(name)).lastInsertRowid;
   const request = async (ref, text = 'The bathroom extractor fan is noisy') => (await post('/api/requests', { text, channel: 'phone', propertyId: app.propertyId(ref) })).body.id;
-  /** A request with a visit nobody has been given yet. */
+  /** A request someone sent the field team to: placed at once when that moves no other work. */
   const sent = async (ref, text) => { const id = await request(ref, text); return { id, visit: (await post(`/api/requests/${id}/visits`)).body }; };
-  const confirm = async (visitId) => {
-    const w = (await board()).waiting.find((x) => x.visit.id === visitId);
-    return post('/api/field/confirm', { visitId, expect: w.proposal.expect });
-  };
 
   const lowIn = async (ref) => {
-    const { id, visit: v } = await sent(ref);
+    const id = await request(ref);
     app.db.prepare("UPDATE requests SET level = 'low' WHERE id = ?").run(id);
-    return { id, visit: v };
+    return { id, visit: (await post(`/api/requests/${id}/visits`)).body };
   };
+  /** As if nobody had been given the visit: it waits on the board for the team lead. */
+  const unplaced = (visitId) => app.db.prepare('UPDATE visits SET assignee_id = NULL, assigned_at = NULL WHERE id = ?').run(visitId);
   const draftOf = async (visitId, day) => (await board(day)).waiting.find((w) => w.visit.id === visitId)?.proposal;
 
   test('a small Low job is held, day after day, and goes with the next one there', async () => {
@@ -499,12 +496,10 @@ describe('field: a visit stays in step with its request', () => {
     assert.ok((await draftOf(a.visit.id)).hold); // left from yesterday: still on the list, still waiting
 
     const b = await lowIn('LIS-044');
-    const [first, second] = [await draftOf(a.visit.id), await draftOf(b.visit.id)];
-    assert.deepEqual([first.hold, second.hold], [null, null]);
-    assert.equal((await post('/api/field/confirm', { visitId: a.visit.id, expect: first.expect })).status, 200);
-    const then = await draftOf(b.visit.id);
-    assert.equal(then.hold, null);
-    assert.equal(then.to.name, first.to.name); // one person, one trip
+    const [first, second] = [(await app.detail(a.id)).visits[0], (await app.detail(b.id)).visits[0]];
+    assert.equal((await board()).waiting.length, 0); // enough work there now: both placed without asking anyone
+    assert.ok(first.assignee);
+    assert.equal(second.assignee.name, first.assignee.name); // one person, one trip
   });
 
   test('the team lead can send a held job now, and the log says so', async () => {
@@ -521,18 +516,16 @@ describe('field: a visit stays in step with its request', () => {
     const id = await request('LIS-007');
     assert.equal((await app.detail(id)).assignee, null);
     const v = (await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: ANA })).body;
-    let r = await app.detail(id);
-    assert.deepEqual([r.assignee.name, r.status], ['Ana Costa', 'new']); // hers, and started once someone goes
+    const r = await app.detail(id);
+    assert.deepEqual([r.assignee.name, r.status], ['Ana Costa', 'in_progress']); // hers, and started since someone goes
+    assert.ok(v.assignee);
     assert.ok(r.activity.some((a) => a.type === 'assigned' && a.toValue === 'Ana Costa'));
-    await confirm(v.id);
-    r = await app.detail(id);
-    assert.deepEqual([r.assignee.name, r.status], ['Ana Costa', 'in_progress']);
   });
 
   test('giving the visit to someone starts the request', async () => {
-    const { id, visit: v } = await sent('LIS-007');
+    const id = await request('LIS-007');
     assert.equal((await app.detail(id)).status, 'new');
-    assert.equal((await confirm(v.id)).status, 200);
+    assert.ok((await post(`/api/requests/${id}/visits`)).body.assignee);
     const r = await app.detail(id);
     assert.equal(r.status, 'in_progress');
     assert.ok(r.activity.some((a) => a.type === 'status_changed' && a.toValue === 'in_progress'));
@@ -545,6 +538,7 @@ describe('field: a visit stays in step with its request', () => {
     planned('LIS-011', 'Marco Dias', TOMORROW, 440);
     planned('LIS-022', 'Nuno Pires', TOMORROW, 440);
     const { visit: v } = await sent('LIS-019', 'Water is pouring through the bathroom ceiling');
+    assert.equal(v.assignee, null); // other work has to move: that is the team lead's call
     const { proposal } = (await board()).waiting.find((w) => w.visit.id === v.id);
     assert.deepEqual(proposal.moves.map((m) => [m.visitId, m.day]), [[Number(inspection), '2026-12-17']]);
     assert.match(proposal.moves[0].reason, /waits until Thu 17 Dec/);
@@ -584,6 +578,7 @@ describe('field: a visit stays in step with its request', () => {
 
   test('a visit nobody was given yesterday waits today, and is placed today', async () => {
     const { id, visit: v } = await sent('LIS-007');
+    unplaced(v.id);
     await post('/api/demo/skip', { hours: 24 });
     const w = (await board(TOMORROW)).waiting.find((x) => x.visit.id === v.id);
     assert.match(w.visit.why, /Planned for Tue 15 Dec/);
@@ -592,15 +587,16 @@ describe('field: a visit stays in step with its request', () => {
     assert.ok((await app.detail(id)).visits[0].day >= TOMORROW);
 
     const second = await sent('LIS-011');
+    unplaced(second.visit.id);
     await post('/api/demo/skip', { hours: 24 });
     assert.equal((await app.call('PATCH', `/api/visits/${second.visit.id}`, { body: { assigneeId: personId('Marco Dias') }, staff: CARMEN })).status, 200);
     assert.equal((await app.detail(second.id)).visits[0].day, '2026-12-17');
   });
 
   test('a finished request sends nobody, and its visit can no longer be confirmed', async () => {
-    const { id, visit: v } = await sent('LIS-007');
-    await confirm(v.id);
+    const { id } = await sent('LIS-007');
     const { id: other, visit: open } = await sent('LIS-011');
+    unplaced(open.id);
     const { proposal } = (await board()).waiting.find((w) => w.visit.id === open.id);
     for (const x of [id, other]) assert.equal((await post(`/api/requests/${x}/close`, { note: 'The tenant fixed it' })).status, 200);
     const after = await board();
@@ -611,7 +607,7 @@ describe('field: a visit stays in step with its request', () => {
 
   test('a visit follows its request to another property, and waits for someone again', async () => {
     const { id, visit: v } = await sent('LIS-007');
-    await confirm(v.id);
+    assert.ok(v.assignee);
     assert.equal((await app.call('PATCH', `/api/requests/${id}`, { body: { propertyId: app.propertyId('LIS-011') }, staff: CARMEN })).status, 200);
     const [moved] = (await app.detail(id)).visits;
     assert.deepEqual([moved.property.ref, moved.assignee], ['LIS-011', null]);
@@ -636,6 +632,7 @@ describe('field: a visit stays in step with its request', () => {
     assert.deepEqual([status, body.importance], [200, 'key']);
     assert.ok(body.log.some((e) => e.reason === 'Importance' && e.toValue === 'Key property'));
     const { visit: v } = await sent('LIS-007');
+    unplaced(v.id);
     assert.match((await board()).waiting.find((w) => w.visit.id === v.id).visit.why, /key property/);
   });
 
@@ -658,6 +655,7 @@ describe('field: a visit stays in step with its request', () => {
     const flood = await sent('LIS-007', 'Water is pouring through the bathroom ceiling');
     await post('/api/demo/skip', { hours: 1 });
     const gas = await sent('LIS-011', 'There is a strong smell of gas in the kitchen');
+    for (const x of [flood, gas]) unplaced(x.visit.id);
     const w = (await board()).waiting;
     assert.deepEqual(w.map((x) => x.visit.id), [gas.visit.id, flood.visit.id]);
     assert.match(w[0].visit.why, /danger to life/i);

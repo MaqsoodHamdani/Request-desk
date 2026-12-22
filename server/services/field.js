@@ -1,5 +1,6 @@
 // The field team's day: who does which visit, and a draft for each visit waiting for someone.
-// A draft changes nothing. Only the team lead's confirm moves anyone, and it is logged with the reasons.
+// A visit that fits someone's day without moving other work is placed at once. Anything that would move other work
+// waits as a draft: only the team lead's confirm moves anyone, and it is logged with the reasons.
 import { tx } from '../db/connection.js';
 import { activeOn, dayLoad, holdFor, lastHoldDay, nextDay, placingOrder, propose, shownDay, travel, windowClash, windowOf, windowProblem, zoneDay } from '../domain/plan.js';
 import { dangerToLife } from '../domain/queue.js';
@@ -136,6 +137,28 @@ export function makeField({ db, repos, clock, access, decisions }) {
       reason: `${v.label}${day !== v.day ? `, moved to ${shownDay(`${day}T12:00:00Z`, v.country)}` : ''}. ${reason}` });
   }
 
+  /**
+   * Places what needs nobody's judgement: a waiting visit that fits someone's day without moving other work, and isn't
+   * held for more work in its area. One at a time in placing order, since each one placed changes the room left.
+   * A visit whose request has nobody to answer for it is left to the team lead, as is everything else.
+   */
+  function settle(day, actor) {
+    for (let placed = true; placed;) {
+      placed = false;
+      const team = repos.field.people();
+      const visits = dayVisits(day, team);
+      for (const v of visits.filter((x) => !x.assigneeId && !x.finishedAt).sort(placingOrder)) {
+        const owner = v.requestId ? repos.requests.get(v.requestId).assigneeId : actor.id;
+        if (!owner) continue;
+        const p = plan(day, team, visits, v);
+        if (!p.to || p.moves.length || p.hold) continue;
+        tx(db, () => place(v, p.to.id, p.day, `Planned automatically: nothing else had to move. ${p.reason}`, repos.staff.get(owner)));
+        placed = true;
+        break;
+      }
+    }
+  }
+
   /** Applies the draft the team lead saw, if it still stands. */
   function confirm(visitId, expect, actor) {
     mustLead(actor, 'confirm a plan');
@@ -153,6 +176,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
       place(visit, p.to.id, p.day, `${p.hold ? 'Sent now instead of waiting for more work there. ' : ''}${p.reason}`, actor);
       for (const m of p.moves) place(visits.find((v) => v.id === m.visitId), m.toId, m.day, m.reason, actor);
     });
+    settle(day, actor); // what waited may fit now
     return { to: p.to, day: p.day, moves: p.moves };
   }
 
@@ -193,7 +217,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
     return toVisit(repos.visits.get(visitId));
   }
 
-  /** Someone from the office sends the field team to a request. It waits on the board until the team lead places it. */
+  /** Someone from the office sends the field team to a request. It is placed at once if that moves no other work; otherwise it waits for the team lead. */
   function add(requestId, { day = today(), minutes }, actor) {
     const r = repos.requests.get(requestId);
     if (r.status === 'closed') throw conflict('This request is finished');
@@ -209,7 +233,8 @@ export function makeField({ db, repos, clock, access, decisions }) {
     });
     const v = toVisit(repos.visits.get(id));
     log(v, actor, { type: 'visit_planned', toValue: shownDay(`${day}T12:00:00Z`, v.country), reason: v.label });
-    return v;
+    settle(day, actor);
+    return toVisit(repos.visits.get(id));
   }
 
   /**
