@@ -289,6 +289,7 @@ describe('operating modes: rules by mode', () => {
 
   const ask = async () => {
     const r = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-007') }, staff: CARMEN })).body;
+    await app.own(r.id, CARMEN);
     return (await app.call('POST', `/api/requests/${r.id}/decisions`, { body: { type: 'spending', question: 'Replace the fan', costCents: 70000 }, staff: CARMEN })).body;
   };
 
@@ -319,6 +320,7 @@ describe('operating modes: rules by mode', () => {
   test('the sample rules approve more at Peak', async () => {
     const answer = async (costCents) => {
       const r = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-007') }, staff: CARMEN })).body;
+      await app.own(r.id, CARMEN);
       return (await app.call('POST', `/api/requests/${r.id}/decisions`, { body: { type: 'spending', question: 'Replace the fan', costCents }, staff: CARMEN })).body.status;
     };
     const all = async () => [await answer(8000), await answer(15000), await answer(35000), await answer(45000)];

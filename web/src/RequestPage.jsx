@@ -113,10 +113,15 @@ export function RequestPage({ id, me, staff, now, act }) {
           {canEdit && (
             <section className="card controls">
               <h2>Handle it</h2>
-              {!r.assignee ? (me.role === 'lead' ? <button type="button" className="button primary" onClick={() => setDialog('assign')}>Assign</button>
-                : <button type="button" className="button primary" onClick={() => patch({ assigneeId: me.id }, 'Assigned to you')}>Assign to me</button>)
-                : r.status === 'new' && mine && <button type="button" className="button primary" onClick={() => patch({ status: 'in_progress' }, 'Work started')}>Start work</button>}
-              <button type="button" className="button" disabled={Boolean(asked)} title={first} onClick={() => setDialog('ask')}><Icon name="fork" size={15} />Ask for a decision</button>
+              {/* Work starts with an owner: until then there is only the button to give it one. */}
+              {!r.assignee ? <>
+                {me.role === 'lead' ? <button type="button" className="button primary" onClick={() => setDialog('assign')}>Assign</button>
+                  : <button type="button" className="button primary" onClick={() => patch({ assigneeId: me.id }, 'Assigned to you')}>Assign to me</button>}
+                <p className="muted small none">Nobody has it yet. Once someone does, they can change the status, vendor and category, ask for a decision and send the field team.</p>
+              </> : <>
+              {r.status === 'new' && mine && <button type="button" className="button primary" onClick={() => patch({ status: 'in_progress' }, 'Work started')}>Start work</button>}
+              {/* Only whoever has the request asks: they know the job. */}
+              {mine && <button type="button" className="button" disabled={Boolean(asked)} title={first} onClick={() => setDialog('ask')}><Icon name="fork" size={15} />Ask for a decision</button>}
               <Select label="Status" disabled={!r.assignee} title={r.assignee ? undefined : 'Assign it to someone first'} value={statusValue(r)} onChange={changeStatus}>
                 {r.status === 'new' && <option value="new">New</option>}
                 <option value="in_progress">In progress</option>
@@ -151,6 +156,7 @@ export function RequestPage({ id, me, staff, now, act }) {
               <Select label="Category" disabled={Boolean(asked)} title={first} value={r.category} onChange={(v) => patch({ category: v }, 'Category changed')}>
                 {(options?.categories ?? [{ key: r.category, label: r.categoryLabel }]).map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
               </Select>
+              </>}
             </section>
           )}
           <RequestVisits r={r} canEdit={canEdit} act={act} />

@@ -316,7 +316,8 @@ export function RequestVisits({ r, canEdit, act }) {
       {canEdit && open && r.fieldTeam && r.visits.length > 0 && r.visits.every((v) => v.finishedAt) && (
         <p className="muted small">The field team is done. Mark the request as done once it is fixed.</p>
       )}
-      {canEdit && open && r.fieldTeam && !r.visits.length && (
+      {canEdit && open && r.fieldTeam && !r.visits.length && !r.assignee && <p className="muted small">Assign the request first: then its owner sends the field team.</p>}
+      {canEdit && open && r.fieldTeam && !r.visits.length && r.assignee && (
         <button type="button" className="button primary" onClick={() => setChoosing({ r })}><Icon name="person" size={15} />Assign someone</button>
       )}
       {choosing && <ChooseWho {...choosing} onClose={() => setChoosing(null)} act={act} />}

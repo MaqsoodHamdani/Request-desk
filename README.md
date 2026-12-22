@@ -32,7 +32,7 @@ Sample data is created on the first start: 50 properties, 12 vendors, 16 open re
 | Account | Role | Sees and does |
 |---|---|---|
 | Carmen López, `carmen@desk.test` | Team lead | Every request and alert. Assigns unassigned work to anyone, answers decisions. Once a coordinator has a request it is locked to them: only they can give it back. |
-| Ana Costa, `ana@desk.test`<br>Javier Ruiz, `javier@desk.test` | Coordinators | Their own requests, unassigned ones, and a colleague's while covering for them. A colleague's request in progress, on hold or done shows read only on its property page. |
+| Ana Costa, `ana@desk.test`<br>Javier Ruiz, `javier@desk.test` | Coordinators | Their own requests, unassigned ones, and a colleague's while covering for them. Only whoever has a request changes it, asks for a decision on it or sends the field team. A colleague's request in progress, on hold or done shows read only on its property page. |
 | Rui Santos, `rui@desk.test` | Seasonal coordinator | The same as a coordinator, until his last day, when the planned Peak ends (48 days after the sample data is created). After it he can't sign in, and work handed to him goes back. |
 | Nuno Pires `nuno@field.test`, Marco Dias `marco@field.test` (seasonal), Inês Rocha `ines@field.test`, Paula Gomes `paula@field.test` | Field team, Lisbon | Their own visits for the week and nothing else. They mark when they are on site and done, and can send a visit back to the office. |
 
@@ -53,11 +53,11 @@ Sign in as **Ana Costa**. **Simulate message** in the sidebar plays the part of 
 
 ### 2. Decisions that don't wait for the leader
 
-1. On **Requests**, set the assignee to **All** and open "Water dripping under the kitchen sink". Click **Ask for a decision** and ask for €120. A rule approves it at once.
-2. Open "No hot water since yesterday evening" and ask for €600. It goes to Carmen.
+1. On **Requests**, set the assignee to **All** and open "Water dripping under the kitchen sink". Nobody has it yet, so the page shows only **Assign to me**. Click it: the status, vendor, category, **Ask for a decision** and the field team appear. Only whoever has a request asks for a decision on it. Ask for €120. A rule approves it at once.
+2. Open "No hot water since yesterday evening", click **Assign to me** and ask for €600. It goes to Carmen.
 3. Sign in as **Carmen López** and open **Decisions**. The card shows the cost, invoicing exceptions and similar past decisions. Approve it, tick **Use this as a rule next time** and choose **Any property**.
-4. Sign in as Ana again, open "El radiador del cuarto de invitados no calienta" and ask for €580. The new rule approves it.
-5. Open Marta Silva's "No heating since last night" and ask for €250. At this property the owner must agree, so Ana records the answer with **Owner agreed**.
+4. Sign in as Ana again, open "El radiador del cuarto de invitados no calienta", click **Assign to me** and ask for €580. The new rule approves it.
+5. Open Marta Silva's "No heating since last night", click **Assign to me** and ask for €250. At this property the owner must agree, so Ana records the answer with **Owner agreed**.
 6. **Decisions** shows what share the team lead still answers, every answer rules gave (to check and take back), and every rule.
 
 ### 3. Knowledge that stays when people leave

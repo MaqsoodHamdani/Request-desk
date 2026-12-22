@@ -21,7 +21,7 @@ const post = (path, body, staff = ANA) => app.call('POST', path, { body, staff }
 const rule = async (o) => { const r = await post('/api/rules', o, CARMEN); assert.equal(r.status, 201, JSON.stringify(r.body)); return r.body; };
 const PAINT = { body: 'Tenants may paint if they use white', action: 'approve' };
 const at = async (ref) => (await app.find(ref)).id;
-const ask = async (o = {}, ref = 'OPO-022', staff = ANA) => (await post(`/api/requests/${await at(ref)}/decisions`, { type: 'exception', question: 'May the tenant paint it white?', ...o }, staff)).body;
+const ask = async (o = {}, ref = 'OPO-022', staff = ANA) => { const id = await at(ref); await app.own(id, staff); return (await post(`/api/requests/${id}/decisions`, { type: 'exception', question: 'May the tenant paint it white?', ...o }, staff)).body; };
 const took = (d) => [d.status, d.rule?.action ?? null];
 
 describe('what AI finds', () => {
@@ -53,7 +53,7 @@ describe('what AI finds', () => {
   test('sure, and the rule needs the owner: the property\'s people record the owner\'s answer', async () => {
     await rule({ body: 'Rent in two parts needs the owner\'s yes', action: 'owner' });
     picks('two parts');
-    const d = await ask({ question: 'May they pay the rent in two parts?' }, 'OPO-022', CARMEN);
+    const d = await ask({ question: 'May they pay the rent in two parts?' }, 'OPO-022'); // Ana's request: only she asks
     assert.deepEqual([...took(d), d.sentTo.map((s) => s.id)], ['waiting', 'owner', [ANA, JAVIER]]);
     assert.equal((await app.call('GET', '/api/alerts')).body.open.filter((a) => a.type === 'ai_answered').length, 0); // nothing was answered
   });
@@ -196,8 +196,8 @@ describe('what AI can never do', () => {
 
 test('without AI: the owner\'s rule for exceptions holds, whatever the cost', async () => {
   await rule({ type: 'exception', action: 'owner' });
-  assert.deepEqual(took(await ask({}, 'OPO-022', CARMEN)), ['waiting', 'owner']);
-  assert.deepEqual(took(await ask({ costCents: 90000 }, 'LIS-033', CARMEN)), ['waiting', 'owner']);
+  assert.deepEqual(took(await ask({}, 'OPO-022')), ['waiting', 'owner']);
+  assert.deepEqual(took(await ask({ costCents: 90000 }, 'LIS-033')), ['waiting', 'owner']);
 });
 
 describe('taking an answer back', () => {

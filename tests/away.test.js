@@ -79,6 +79,7 @@ describe('work while someone is away', () => {
     app.db.prepare("UPDATE rules SET removed_at = '2026-01-01' WHERE type = 'exception'").run();
     await send('POST', '/api/rules', { type: 'exception', action }, CARMEN);
     const id = Number(app.db.prepare("INSERT INTO requests (property_id, channel, raw_text, summary, category, category_source, level, level_source, base_score, received_at) VALUES (?, 'phone', 'x', 'x', 'general', 'staff', 'normal', 'staff', 0, '2026-12-15T09:00:00.000Z')").run(app.propertyId('OPO-034')).lastInsertRowid);
+    await app.own(id, staff);
     return (await send('POST', `/api/requests/${id}/decisions`, { type: 'exception', question: 'May they paint the wall?' }, staff)).body;
   }
   const waiting = async (id) => (await app.call('GET', '/api/decisions')).body.waiting.find((d) => d.id === id);

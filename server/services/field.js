@@ -261,6 +261,7 @@ export function makeField({ db, repos, clock, access, decisions }) {
   /** Whether the field team can go to this request at all, and for how long. */
   function fieldable(r, day, minutes) {
     if (r.status === 'closed') throw conflict('This request is finished');
+    if (!r.assigneeId) throw badRequest('Assign this request to someone first', 'assigneeId'); // nobody sends the field team to work nobody owns
     if (!r.propertyId) throw badRequest('Match the request to a property first');
     const p = repos.properties.get(r.propertyId);
     if (!p.zone) throw badRequest(`Nobody from the field team works in ${p.city}. Send a vendor instead`);

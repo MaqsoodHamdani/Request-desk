@@ -190,7 +190,7 @@ describe('field: visits through the app', () => {
   const board = async (day = '2026-12-15', staff = CARMEN) => (await app.call('GET', `/api/field?day=${day}`, { staff })).body;
   const person = (b, name) => b.people.find((p) => p.name === name);
   const requestAt = async (ref) => (await app.find(ref)).id;
-  const send = (requestId, body = {}, staff = CARMEN) => app.call('POST', `/api/requests/${requestId}/visits`, { body, staff });
+  const send = async (requestId, body = {}, staff = CARMEN) => { await app.own(requestId, staff); return app.call('POST', `/api/requests/${requestId}/visits`, { body, staff }); };
   const flood = async () => {
     const { body } = await app.inbound({ from: '+351 916 220 419', text: 'Water is pouring through the bathroom ceiling' });
     return body.requestId;
@@ -199,7 +199,7 @@ describe('field: visits through the app', () => {
   const confirm = (visitId, p, staff = CARMEN) => app.call('POST', '/api/field/confirm', { body: { visitId, toId: p.to?.id ?? 1, day: p.day, expect: p.expect ?? 'none' }, staff });
 
   test('one request can have two visits, done by different people', async () => {
-    const id = await requestAt('LIS-007');
+    const id = await requestAt('LIS-011'); // Ana's, and Marco goes today
     assert.deepEqual((await app.detail(id)).visits.map((v) => v.assignee?.name), ['Marco Dias']);
     const { status, body: added } = await send(id, { minutes: 60 });
     assert.equal(status, 201);
@@ -211,7 +211,7 @@ describe('field: visits through the app', () => {
   });
 
   test('a request\'s visit is due when the request must be finished, also after its priority changes', async () => {
-    const id = await requestAt('LIS-007');
+    const id = await requestAt('LIS-011');
     const r = await app.detail(id);
     assert.equal(r.visits[0].dueAt, finishDueAt(r.level, r.receivedAt, r.mode));
     await app.call('POST', `/api/requests/${id}/level`, { body: { level: 'urgent', reason: 'Water reaching the floor below' }, staff: CARMEN });
@@ -219,7 +219,7 @@ describe('field: visits through the app', () => {
   });
 
   test('a deadline the team lead sets wins, until it is taken off', async () => {
-    const id = await requestAt('LIS-007');
+    const id = await requestAt('LIS-011');
     const [v] = (await app.detail(id)).visits;
     const set = (dueAt, staff = CARMEN) => app.call('PATCH', `/api/visits/${v.id}`, { body: { dueAt }, staff });
     assert.equal((await set('2026-12-20T18:00:00.000Z', ANA)).status, 403);
@@ -272,7 +272,7 @@ describe('field: visits through the app', () => {
   });
 
   test('a flexible visit can change until 18:00 the evening before, and never once someone is on site', async () => {
-    const id = await requestAt('LIS-007');
+    const id = await requestAt('LIS-011');
     const [v] = (await app.detail(id)).visits; // Marco's, today
     assert.match((await app.call('PATCH', `/api/visits/${v.id}`, { body: { day: '2026-12-16', reason: 'Tenant is out today' }, staff: ANA })).body.error.message, /until 18:00 the evening before/);
     const v2 = (await send(id, { minutes: 30, day: '2026-12-16' }, ANA)).body;
@@ -322,7 +322,7 @@ describe('field: visits through the app', () => {
 
   test('assign someone in one step: the scheduler answers before a visit exists, and confirming makes and places it', async () => {
     const id = await flood();
-    const { status, body: p } = await app.call('GET', `/api/requests/${id}/field-choices?minutes=90`, { staff: ANA });
+    await app.own(id, ANA); const { status, body: p } = await app.call('GET', `/api/requests/${id}/field-choices?minutes=90`, { staff: ANA });
     assert.equal(status, 200);
     assert.equal(p.minutes, 90);
     assert.ok(p.estimate.minutes >= 15);
@@ -378,7 +378,7 @@ describe('field: visits through the app', () => {
   });
 
   test('field staff sign in to their own visits only, and what they do reaches the office', async () => {
-    const login = await fetch(`${app.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nuno@field.test', password: 'demo' }) });
+    const login = await fetch(`${app.base}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'marco@field.test', password: 'demo' }) });
     assert.equal(login.status, 200);
     const cookie = login.headers.get('set-cookie').split(';')[0];
     const as = (method, path, body) => fetch(app.base + path, { method, headers: { 'content-type': 'application/json', cookie }, body: body && JSON.stringify(body) })
@@ -387,17 +387,17 @@ describe('field: visits through the app', () => {
     assert.equal((await as('GET', '/api/me')).body.role, 'field');
 
     const mine = (await as('GET', '/api/my-visits')).body;
-    assert.equal(mine.name, 'Nuno Pires');
+    assert.equal(mine.name, 'Marco Dias');
     assert.equal(mine.days[0].day, '2026-12-15');
     const todays = mine.days[0].visits;
     assert.deepEqual(todays.map((v) => v.i), todays.map((_, i) => i)); // in the order he drives them
-    const heating = todays.find((v) => v.problem);
-    assert.match(heating.problem.message, /No heating since last night/);
+    const heating = todays.find((v) => v.problem); // Ana's request at LIS-011
+    assert.match(heating.problem.message, /A luz da casa de banho/);
     assert.ok(heating.problem.tenant.phone && heating.place.access);
     assert.ok(!JSON.stringify(mine).includes('costCents')); // no money on his page
 
-    const marcos = person(await board(), 'Marco Dias').stops[0];
-    assert.equal((await as('POST', `/api/visits/${marcos.id}/arrived`, {})).status, 404); // not his
+    const nunos = person(await board(), 'Nuno Pires').stops[0];
+    assert.equal((await as('POST', `/api/visits/${nunos.id}/arrived`, {})).status, 404); // not his
 
     // On site, the office sees it; then Done with a note.
     assert.equal((await as('POST', `/api/visits/${heating.id}/arrived`, {})).status, 200);
@@ -407,10 +407,10 @@ describe('field: visits through the app', () => {
     assert.ok(r.activity.some((a) => a.type === 'visit_finished' && /Bled the radiators/.test(a.reason)));
 
     // Can't make it, even after going there: the visit waits for someone again, as if nobody had gone, and it shows on his page as taken off.
-    const id = await requestAt('LIS-007');
-    const nuno = person(await board(), 'Nuno Pires').id;
+    const id = heating.requestId;
+    const marco = person(await board(), 'Marco Dias').id;
     const later = Number(app.db.prepare(`INSERT INTO visits (property_id, request_id, title, skill, day, minutes, assignee_id, created_at)
-      VALUES (?, ?, 'Kitchen sink', 'maintenance', '2026-12-16', 60, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId('LIS-007'), id, nuno).lastInsertRowid);
+      VALUES (?, ?, 'Bathroom light', 'maintenance', '2026-12-16', 60, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId('LIS-011'), id, marco).lastInsertRowid);
     assert.equal((await as('POST', `/api/visits/${later}/arrived`, {})).status, 200);
     assert.equal((await as('POST', `/api/visits/${later}/back`, { reason: 'Van is at the garage' })).status, 200);
     r = await app.detail(id);
@@ -420,7 +420,7 @@ describe('field: visits through the app', () => {
     assert.equal(r.visits.find((v) => v.id === later).arrivedAt, null);
     assert.match(r.visits.find((v) => v.id === later).back.reason, /Can't make it: Van is at the garage/);
     const changes = (await as('GET', '/api/my-visits')).body.changes;
-    assert.ok(changes.some((c) => c.what === 'Taken off your day' && /Sent back by Nuno Pires after going there: Van is at the garage/.test(c.reason)));
+    assert.ok(changes.some((c) => c.what === 'Taken off your day' && /Sent back by Marco Dias after going there: Van is at the garage/.test(c.reason)));
     await send(id, { minutes: 60 }, r.assignee?.id ?? CARMEN); // the office sends someone again
     assert.equal(await backAlert(), false);
   });
@@ -529,7 +529,7 @@ describe('field: out of capacity', () => {
   const fillEveryone = () => app.db.prepare("UPDATE visits SET fixed = 1, window_from = '09:00', window_to = '18:00' WHERE skill = 'maintenance'").run();
   const floodVisit = async () => {
     const { body } = await app.inbound({ from: '+351 916 220 419', text: 'Water is pouring through the bathroom ceiling' });
-    const v = (await app.call('POST', `/api/requests/${body.requestId}/visits`, { body: { minutes: 90 }, staff: CARMEN })).body;
+    await app.own(body.requestId, CARMEN); const v = (await app.call('POST', `/api/requests/${body.requestId}/visits`, { body: { minutes: 90 }, staff: CARMEN })).body;
     return { requestId: body.requestId, visit: v };
   };
   const vendor = (name) => app.db.prepare('SELECT id FROM contractors WHERE name = ?').get(name).id;
@@ -587,7 +587,7 @@ describe('field: out of capacity', () => {
 
   test('a Normal visit in a zone nobody works in today is recommended for the day someone is there', async () => {
     const id = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-044') }, staff: CARMEN })).body.id;
-    const { body: v } = await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: CARMEN });
+    await app.own(id, CARMEN); const { body: v } = await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: CARMEN });
     assert.equal(v.assignee, null); // nobody goes before someone chooses
     const { body } = await app.call('GET', `/api/visits/${v.id}/choices`, { staff: CARMEN });
     assert.deepEqual([body.choices[0].to.name, body.choices[0].day], ['Marco Dias', '2026-12-16']);
@@ -598,7 +598,7 @@ describe('field: out of capacity', () => {
 
   test('choosing someone other than the recommended one goes on the record with their reason', async () => {
     const id = (await app.call('POST', '/api/requests', { body: { text: 'The bathroom extractor fan is noisy', channel: 'phone', propertyId: app.propertyId('LIS-044') }, staff: CARMEN })).body.id;
-    const { body: v } = await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: CARMEN });
+    await app.own(id, CARMEN); const { body: v } = await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: CARMEN });
     const { body } = await app.call('GET', `/api/visits/${v.id}/choices`, { staff: CARMEN });
     const other = body.choices.find((c) => c.day === '2026-12-15');
     assert.equal((await confirm(v.id, other)).status, 200);
@@ -622,12 +622,12 @@ describe('field: a visit stays in step with its request', () => {
     VALUES (?, 'Work', 'maintenance', ?, ?, '09:00', '18:00', ?, ?, '2026-12-01T00:00:00Z')`).run(app.propertyId(ref), fixed, day, minutes, personId(name)).lastInsertRowid;
   const request = async (ref, text = 'The bathroom extractor fan is noisy') => (await post('/api/requests', { text, channel: 'phone', propertyId: app.propertyId(ref) })).body.id;
   /** A request with a visit nobody has been given yet. */
-  const sent = async (ref, text) => { const id = await request(ref, text); return { id, visit: (await post(`/api/requests/${id}/visits`)).body }; };
+  const sent = async (ref, text) => { const id = await request(ref, text); await app.own(id, CARMEN); return { id, visit: (await post(`/api/requests/${id}/visits`)).body }; };
 
   const lowIn = async (ref) => {
     const id = await request(ref);
     app.db.prepare("UPDATE requests SET level = 'low' WHERE id = ?").run(id);
-    return { id, visit: (await post(`/api/requests/${id}/visits`)).body };
+    await app.own(id, CARMEN); return { id, visit: (await post(`/api/requests/${id}/visits`)).body };
   };
   /** Confirms the scheduler's recommendation. */
   const confirm = async (visitId) => {
@@ -663,13 +663,15 @@ describe('field: a visit stays in step with its request', () => {
     assert.ok(r.activity.some((x) => x.type === 'visit_assigned' && /sent now instead of waiting/i.test(x.reason)));
   });
 
-  test('sending someone for a request nobody has makes it yours; one that has an owner keeps them', async () => {
+  test('nobody sends the field team to a request nobody owns; once someone takes it, they can', async () => {
     const id = await request('LIS-007');
     assert.equal((await app.detail(id)).assignee, null);
-    const v = (await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: ANA })).body;
+    const refused = await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: ANA });
+    assert.deepEqual([refused.status, refused.body.error.message], [400, 'Assign this request to someone first']);
+    assert.equal((await app.call('GET', `/api/requests/${id}/field-choices`, { staff: ANA })).status, 400);
+    await app.own(id, ANA); const v = (await app.call('POST', `/api/requests/${id}/visits`, { body: {}, staff: ANA })).body;
     let r = await app.detail(id);
     assert.deepEqual([r.assignee.name, r.status], ['Ana Costa', 'new']); // hers, and started once someone goes
-    assert.ok(r.activity.some((a) => a.type === 'assigned' && a.toValue === 'Ana Costa'));
     await confirm(v.id);
     r = await app.detail(id);
     assert.deepEqual([r.assignee.name, r.status], ['Ana Costa', 'in_progress']);
@@ -678,7 +680,7 @@ describe('field: a visit stays in step with its request', () => {
   test('giving the visit to someone starts the request', async () => {
     const id = await request('LIS-007');
     assert.equal((await app.detail(id)).status, 'new');
-    const v = (await post(`/api/requests/${id}/visits`)).body;
+    await app.own(id, CARMEN); const v = (await post(`/api/requests/${id}/visits`)).body;
     assert.equal((await app.detail(id)).status, 'new');
     assert.equal((await confirm(v.id)).status, 200);
     const r = await app.detail(id);

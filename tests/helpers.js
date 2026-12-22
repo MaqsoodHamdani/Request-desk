@@ -50,6 +50,8 @@ export async function startApp({ llm = noneLlm, mail = mockMail, config = {} } =
   const queue = async (q = '') => (await call('GET', `/api/requests${q}`)).body;
   const find = async (ref, q = '') => (await queue(q)).items.find((i) => i.property?.ref === ref);
   const propertyId = (ref) => db.prepare('SELECT id FROM properties WHERE ref = ?').get(ref).id;
+  /** Work starts with an owner: whoever acts takes a request nobody has first, as the app asks them to. */
+  const own = async (id, staff) => { if (staff && !(await detail(id)).assignee) await call('PATCH', `/api/requests/${id}`, { body: { assigneeId: staff }, staff }); };
 
-  return { base, db, call, inbound, detail, handle, queue, find, propertyId, close: () => new Promise((r) => server.close(r)) };
+  return { base, db, call, inbound, detail, handle, queue, find, propertyId, own, close: () => new Promise((r) => server.close(r)) };
 }

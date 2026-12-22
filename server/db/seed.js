@@ -17,7 +17,7 @@ import { CATEGORIES, categorise } from '../domain/categories.js';
 import { TYPES, euros, ruleText } from '../domain/decisions.js';
 import { score } from '../domain/scoring.js';
 import { shortSummary } from '../domain/text.js';
-import { dayStart, localDate } from '../domain/targets.js';
+import { dayStart, finishDueAt, localDate } from '../domain/targets.js';
 import { nextDay } from '../domain/plan.js';
 
 const MIN = 60_000;
@@ -509,12 +509,15 @@ export async function seed(db, now = new Date()) {
   const fixed = (from, to) => ({ fixed: 1, windowFrom: from, windowTo: to });
   visit('LIS-022', 'Boiler service, booked with the tenant', 'maintenance', 60, { assigneeId: NUNO, ...fixed('10:00', '11:00') });
   const forRequest = (text) => ({ requestId: open[text], title: shortSummary(text, 50) });
-  visit('LIS-014', null, 'maintenance', 90, { assigneeId: NUNO, ...forRequest('No heating since last night, and we have a baby at home. The living room radiator is completely cold and the boiler shows a flame error again.') });
+  // Planned work with the deadline of a request: the field team is only sent to requests someone owns, and these two are
+  // New and nobody's, so the work is planned on its own and keeps the day as full.
+  const dueLike = (text) => { const r = repos.requests.get(open[text]); return finishDueAt(r.level, r.receivedAt, r.mode); };
+  visit('LIS-014', 'Radiator valve replacement', 'maintenance', 90, { assigneeId: NUNO, dueAt: dueLike('No heating since last night, and we have a baby at home. The living room radiator is completely cold and the boiler shows a flame error again.') });
   visit('LIS-009', 'Replace a smoke alarm battery', 'maintenance', 20, { assigneeId: NUNO });
   // The tenant hands the keys back today: it can't wait.
   visit('LIS-035', 'Move-out inspection', 'maintenance', 60, { assigneeId: NUNO, dueAt: new Date(+new Date(dayStart(tomorrow, 'PT')) - 6 * HOUR).toISOString() });
   visit('LIS-027', 'Gas safety certificate, inspector booked', 'maintenance', 90, { assigneeId: MARCO, ...fixed('14:00', '15:30') });
-  visit('LIS-007', null, 'maintenance', 60, { assigneeId: MARCO, ...forRequest('Water dripping under the kitchen sink, I put a bucket under it') });
+  visit('LIS-007', 'Dishwasher hose check', 'maintenance', 60, { assigneeId: MARCO, dueAt: dueLike('Water dripping under the kitchen sink, I put a bucket under it') });
   visit('LIS-011', null, 'maintenance', 45, { assigneeId: MARCO, ...forRequest('A luz da casa de banho deixou de funcionar') });
   visit('LIS-003', 'Yearly safety inspection', 'maintenance', 90, { assigneeId: MARCO });
   visit('LIS-024', 'Inventory check before guests arrive', 'maintenance', 30, { assigneeId: MARCO });

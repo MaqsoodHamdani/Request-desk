@@ -98,12 +98,23 @@ describe('asking and answering', () => {
   afterEach(() => app.close());
 
   const post = (path, body, staff) => app.call('POST', path, { body, staff });
-  const ask = (requestId, o, staff = ANA) => post(`/api/requests/${requestId}/decisions`, { type: 'spending', question: 'Replace the valve?', ...o }, staff);
+  const ask = async (requestId, o, staff = ANA) => { await app.own(requestId, staff); return post(`/api/requests/${requestId}/decisions`, { type: 'spending', question: 'Replace the valve?', ...o }, staff); };
   const answer = (id, o, staff = CARMEN) => post(`/api/decisions/${id}/answer`, { answer: 'approved', reason: 'Good price', ...o }, staff);
   const rule = async (o) => (await post('/api/rules', { type: 'spending', action: 'approve', ...o }, CARMEN)).body;
   const list = async () => (await app.call('GET', '/api/decisions')).body;
   const names = (d) => d.sentTo.map((s) => s.name.split(' ')[0]);
   const idAt = async (ref) => (await app.find(ref)).id;
+
+  test('only whoever has the request asks for a decision on it', async () => {
+    const id = await idAt('LIS-007'); // New and nobody's
+    const raw = (staff) => post(`/api/requests/${id}/decisions`, { type: 'spending', question: 'Replace the valve?', costCents: 12000 }, staff);
+    assert.deepEqual([(await raw(ANA)).status, (await raw(ANA)).body.error.message], [400, 'Assign this request to someone first']);
+    await app.own(id, ANA);
+    assert.equal((await raw(JAVIER)).status, 404); // not his: he can't even see it
+    const lead = await raw(CARMEN); // the team lead answers decisions, she doesn't ask on someone else's request
+    assert.deepEqual([lead.status, lead.body.error.message], [403, 'Only Ana Costa, who has this request, can ask for a decision on it']);
+    assert.equal((await raw(ANA)).status, 201);
+  });
 
   test('a rule approves at once, and the log names it', async () => {
     const small = await rule({ upToCents: 20000 });

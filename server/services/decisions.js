@@ -153,10 +153,13 @@ export function makeDecisions({ db, repos, clock, properties, away, modes, llm, 
   const log = (requestId, actorId, entry) => repos.activity.insert({ requestId, actorId, createdAt: clock.now().toISOString(), ...entry });
 
   /** The request as it is now, and what the rules look at. Throws when this can't be asked. */
-  function mayAsk(requestId, { type, costCents }) {
+  function mayAsk(requestId, { type, costCents }, actor) {
     const r = repos.requests.get(requestId);
     if (!r) throw notFound('That request does not exist');
     if (r.status === 'closed') throw conflict('This request is closed and can no longer be changed');
+    // Only whoever has the request asks: they know the job. Whoever covers for them while they are away stands in.
+    if (!r.assigneeId) throw badRequest('Assign this request to someone first', 'assigneeId');
+    if (r.assigneeId !== actor.id && !away.covers(actor.id, r.assigneeId)) throw forbidden(`Only ${r.assigneeName}, who has this request, can ask for a decision on it`);
     if (r.decisionAskedAt) throw conflict('This request already waits for a decision. Answer or withdraw that one first');
     const { approvedCents, askAgain } = approved(r);
     if (type === 'spending') {
@@ -188,9 +191,9 @@ export function makeDecisions({ db, repos, clock, properties, away, modes, llm, 
   /** @param {{type: string, question: string, costCents: number|null}} input costCents is the total for the request */
   async function ask(requestId, input, actor) {
     const { type, question, costCents } = input;
-    const ai = await readRules(mayAsk(requestId, input), question);
+    const ai = await readRules(mayAsk(requestId, input, actor), question);
     // Look again: the request or the rules may have changed while AI was answering.
-    const { r, c, approvedCents, declined } = mayAsk(requestId, input);
+    const { r, c, approvedCents, declined } = mayAsk(requestId, input, actor);
     const live = liveFor(r);
     const chosen = ai && forAi(live, c).find((x) => x.id === ai.ruleId);
     const sure = chosen && ai.confidence >= CONFIDENCE_LIMIT;
@@ -213,10 +216,9 @@ export function makeDecisions({ db, repos, clock, properties, away, modes, llm, 
       });
       // Asking is starting work on it.
       if (r.status === 'new') {
-        repos.requests.update(requestId, { status: 'in_progress', respondedAt: r.respondedAt ?? nowIso, assigneeId: r.assigneeId ?? actor.id });
+        repos.requests.update(requestId, { status: 'in_progress', respondedAt: r.respondedAt ?? nowIso });
         log(requestId, actor.id, { type: 'status_changed', fromValue: 'new', toValue: 'in_progress' });
-      } else if (!r.assigneeId) repos.requests.update(requestId, { assigneeId: actor.id });
-      if (!r.assigneeId) log(requestId, actor.id, { type: 'assigned', toValue: actor.name });
+      }
       log(requestId, actor.id, { type: 'decision_asked', toValue: title({ type, costCents }), reason: question });
       if (byRule) log(requestId, null, { type: 'decision_answered', fromValue: title({ type, costCents }), toValue: status, reason: `Rule: ${ruleOf(rule.id).text}${rule === chosen ? `. AI was ${ai.confidence}% sure that it fits` : ''}` });
       // The team lead sees each answer AI gave, so a wrong one is caught early.
