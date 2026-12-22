@@ -313,8 +313,11 @@ export function RequestVisits({ r, canEdit, lead, act }) {
           ))}
         </ul>
       ) : <p className="muted small">Nobody from the field team has been sent.</p>}
-      {/* Someone is on it, or a visit waits with its own button: a new visit only once every visit is done. */}
-      {canEdit && open && r.fieldTeam && r.visits.every((v) => v.finishedAt) && (
+      {/* Nobody sent yet, or the field team said it needs another visit. A waiting visit has its own button. */}
+      {canEdit && open && r.fieldTeam && r.visits.every((v) => v.finishedAt) && r.visits.length > 0 && !r.visits.some((v) => v.back) && (
+        <p className="muted small">The field team is done. Mark the request as done once it is fixed.</p>
+      )}
+      {canEdit && open && r.fieldTeam && r.visits.every((v) => v.finishedAt) && (!r.visits.length || r.visits.some((v) => v.back)) && (
         <button type="button" className="button primary" onClick={() => setChoosing({ r })}><Icon name="person" size={15} />Assign someone</button>
       )}
       {choosing && <ChooseWho {...choosing} onClose={() => setChoosing(null)} act={act} />}
